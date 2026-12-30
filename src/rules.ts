@@ -98,7 +98,7 @@ export function createGrid(random: () => number = Math.random): TileData[][] {
         baseTerrain: terrain,
         wrrl_quality: water ? startQuality[reach(y)] : 2.2 + random() * 2.5,
         ffh_value: Math.round(18 + random() * 64),
-        flood_risk: water ? 'Hoch' : Math.abs(riverAt(cx, cz)) < 3.4 ? 'Mittel' : 'Niedrig',
+        flood_risk: water ? 'Hoch' : Math.abs(riverAt(cx, cz)) < 4.2 ? 'Mittel' : 'Niedrig',
         moisture: water ? 100 : Math.round(30 + random() * 50),
         biodiversity: terrain === 'Auwald' ? 85 : terrain === 'Siedlung' || terrain === 'Gewerbe' ? 20 : 50,
         buildingId: null,

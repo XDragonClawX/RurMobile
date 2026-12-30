@@ -47,7 +47,7 @@ test('Fortsetzen stellt die ganze Partie wieder her', async ({ page }) => {
   // Build on a river tile: one step to the left of Düren, where the game starts.
   const map = page.locator('canvas[tabindex]');
   await map.press('ArrowLeft');
-  await expect(page.locator('aside.field')).toContainText('Feld 14 / 16 · Gewässer');
+  await expect(page.locator('aside.field')).toContainText('Feld 15 / 16 · Gewässer');
   const actions = page.locator('.rur-actions');
   await actions.getByRole('button', { name: 'Pflanzen' }).click();
   await page.getByRole('button', { name: /Totholz-Eintrag/ }).click();

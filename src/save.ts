@@ -12,7 +12,7 @@ import { COLS, ROWS } from './rurtal';
 
 const KEY = 'rurnova-save';
 /** Raise this when older saves can no longer be read. They are then ignored. */
-const VERSION = 2;
+const VERSION = 3;
 
 export interface SavedGame {
   grid: TileData[][];
@@ -71,7 +71,7 @@ function validStats(stats: GameStats) {
   );
 }
 
-/** A game from before the map followed the real river. Its measures have no place on the new one. */
+/** A game on an earlier map. Its measures have no place on the present one. */
 export function hasOldSave() {
   try {
     return JSON.parse(localStorage.getItem(KEY) ?? 'null')?.version < VERSION;

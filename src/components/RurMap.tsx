@@ -28,7 +28,7 @@ const colors = ['#2dcca0', '#ffd166', '#fb6b56'];
 const board = { left: -0.8, right: (COLS - 0.5) * W + 0.85, top: -0.9, bottom: (ROWS - 1) * 1.5 + 0.9 };
 const middle = [(board.left + board.right) / 2, (board.top + board.bottom) / 2];
 /** The game opens between Düren and the paper mill. */
-const home = [14.5 * W, 17.1 * 1.5];
+const home = [15 * W, 17.1 * 1.5];
 /** Below this size a tile is too small to aim at. A tap then brings the place closer instead. */
 const overviewScale = 30;
 const mapWidth = 220,

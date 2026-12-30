@@ -25,6 +25,18 @@ test('Die Rur fließt ohne Lücke vom Rursee bis hinter Linnich', () => {
   expect([...seen].some((t) => t.y === 0)).toBe(true);
 });
 
+test('Die Rur ist überall mindestens zwei Felder breit', () => {
+  const grid = createGrid();
+  const side = (t: { x: number; y: number }) => Math.sign(riverAt(...(center(t.x, t.y) as [number, number])));
+  for (const start of grid.flat()) {
+    if (start.terrain === 'Water') continue;
+    // Water tiles next to the bank must not touch the opposite bank.
+    for (const water of neighbors(grid, start.x, start.y).filter((t) => t.terrain === 'Water'))
+      for (const t of neighbors(grid, water.x, water.y))
+        if (t.terrain !== 'Water') expect(side(t), `${start.x}/${start.y} und ${t.x}/${t.y}`).toBe(side(start));
+  }
+});
+
 test('Orte und Fabriken liegen am richtigen Ufer und in der richtigen Reihenfolge', () => {
   for (const name of ['Heimbach', 'Nideggen', 'Kreuzau', 'Schoellershammer', 'Düren', 'Jülich', 'Zuckerfabrik Jülich'])
     expect(bank(name), name).toBe('rechts');

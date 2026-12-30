@@ -19,9 +19,9 @@ async function endRound(page: Page) {
   await page.getByRole('button', { name: 'Runde beenden' }).click();
   await page.getByRole('button', { name: 'Weiter' }).click();
 }
-/** Average colour of the middle of the map. */
+/** Average colour of the fields, woods and houses west of the river. */
 async function colour(page: Page) {
-  const shot = await page.screenshot({ clip: { x: 230, y: 230, width: 340, height: 230 } });
+  const shot = await page.screenshot({ clip: { x: 100, y: 250, width: 200, height: 200 } });
   return page.evaluate(async (data) => {
     const image = new Image();
     image.src = 'data:image/png;base64,' + data;

@@ -19,9 +19,9 @@ export const BALANCE = {
   /** Only this many measures of each kind earn money. */
   earningCopies: 1,
   /** Share of a river measure's effect that also reaches the water tiles next to it. */
-  waterSpread: 0.2,
+  waterSpread: 0.4,
   /** Quality class lost per quarter and % climate risk on river tiles without a measure. */
-  riverPressure: 0.0001,
+  riverPressure: 0.00006,
   /** Chance of an event per quarter: base + climate risk (in %) * perRisk. */
   events: { base: 0.15, perRisk: 0.004 },
 };

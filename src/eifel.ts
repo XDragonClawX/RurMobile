@@ -27,7 +27,7 @@ const isWater = (grid: TileData[][], x: number, y: number) => {
   const t = grid[y]?.[x];
   if (t) return t.terrain === 'Water';
   const key = x + ',' + y;
-  if (!beyond.has(key)) beyond.set(key, Math.abs(bankOf(x, y)) < 0.95);
+  if (!beyond.has(key)) beyond.set(key, Math.abs(bankOf(x, y)) < 1.7);
   return beyond.get(key)!;
 };
 const DIRECTIONS = [0, 1, 2, 3, 4, 5].map((i) => (i * Math.PI) / 3);
@@ -70,8 +70,8 @@ function buildingSite(grid: TileData[][]) {
 }
 
 /** The field texture: its place in the world and its texels, about eleven per unit. */
-const FIELD = { x: -9, z: -9, w: 54, h: 69 };
-const NX = 592,
+const FIELD = { x: -9, z: -9, w: 56, h: 69 };
+const NX = 614,
   NZ = 768;
 type Course = { tile: Int16Array; along: Float32Array; across: Float32Array };
 let course: Course | undefined;
@@ -103,7 +103,7 @@ function riverCourse(): Course {
   const steps = RIVER.map(([x, z], i) => (i ? Math.hypot(x - RIVER[i - 1][0], z - RIVER[i - 1][1]) : 0));
   // Counted from the middle of the course, where half floats are finest.
   let start = -steps.reduce((a, b) => a + b) / 2;
-  const reach = 3.6;
+  const reach = 4.6;
   for (let k = 1; k < RIVER.length; k++) {
     const [ax, az] = RIVER[k - 1],
       [bx, bz] = RIVER[k];
@@ -1410,7 +1410,7 @@ export function eifelLandscape(
     origin(hx, -0.2, hz, 5150 + i);
     const w = 2.6 + rand() * 1.2;
     // The river needs its gap between the hills.
-    if (Math.abs(riverAt(hx, hz)) < w + 0.9) continue;
+    if (Math.abs(riverAt(hx, hz)) < w + 1.7) continue;
     add('hill', pick(look.meadow), 0, 0, 0, w, 1.7 + (i % 3) * 0.5, 2);
     for (let k = 0; k < (compact ? 7 : 14); k++) {
       const a = rand() * 6.28,
