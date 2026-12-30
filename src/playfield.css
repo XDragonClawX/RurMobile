@@ -1,0 +1,820 @@
+.game {
+  --ink: #122a27;
+  --line: #ffffff21;
+  --mint: #bcebb2;
+  position: fixed;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  background: #102421;
+  color: #f5faf7;
+  letter-spacing: 0;
+  font:
+    14px/1.4 system-ui,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.game button {
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 7px;
+  min-height: 44px;
+  min-width: 44px;
+  border-radius: 7px;
+}
+.game button:hover:not(:disabled) {
+  background-color: #33534a;
+  color: white;
+}
+.game button:disabled {
+  opacity: 0.52;
+  cursor: default;
+}
+.game button:focus-visible,
+.game canvas:focus-visible {
+  outline: 3px solid #ffc561;
+  outline-offset: -3px;
+}
+.game button[aria-pressed='true'] {
+  background: #365b47;
+  color: var(--mint);
+  opacity: 1;
+}
+.game svg {
+  width: 21px;
+  height: 21px;
+  flex-shrink: 0;
+}
+.game small {
+  font-size: 12px;
+  color: #bccdc7;
+  display: block;
+  font-weight: 450;
+}
+.rur-head,
+.rur-foot,
+.rur-stats,
+.rur-date,
+.rur-brand,
+.rur-options,
+.rur-actions,
+.rur-foot nav,
+.rur-sheet header,
+.rur-sheet h3,
+.rur-sheet b,
+.placing,
+.rur-key,
+.rur-key span,
+.rur-goal strong {
+  display: flex;
+  align-items: center;
+}
+.rur-head,
+.rur-foot {
+  padding: 10px 24px;
+  gap: 24px;
+  justify-content: space-between;
+  z-index: 3;
+  box-shadow: 0 3px 16px #132f3033;
+}
+.rur-head {
+  padding-top: max(10px, env(safe-area-inset-top));
+  border-bottom: 1px solid var(--line);
+}
+.rur-brand {
+  font-weight: 800;
+  font-size: 23px;
+  gap: 10px;
+  color: #f2fae9;
+}
+.rur-brand span {
+  display: grid;
+  justify-items: center;
+  gap: 0;
+  color: #aff294;
+}
+.rur-brand span svg + svg {
+  height: 13px;
+  width: 28px;
+  color: #74e6d9;
+  margin-top: -3px;
+}
+.rur-date {
+  gap: 10px;
+  padding-left: 22px;
+  border-left: 1px solid var(--line);
+  white-space: nowrap;
+}
+.rur-dial {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+}
+.game .rur-dial svg {
+  width: 19px;
+  height: 19px;
+}
+.game .rur-dial svg:first-child {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+}
+.rur-dial circle {
+  fill: none;
+  stroke-width: 2.5;
+  opacity: 0.36;
+}
+.rur-dial .now {
+  stroke-width: 5;
+  opacity: 1;
+}
+/* The scene only: labels, panels and buttons keep their tested text contrast. */
+#rur-3d {
+  filter: contrast(1.07) saturate(1.16);
+}
+.rur-season {
+  --season: #888;
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  top: 27%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 26px 14px 14px;
+  border-radius: 99px;
+  background: var(--surface, #122a27);
+  color: var(--text, #f5faf7);
+  box-shadow: 0 8px 30px #1a201a59;
+  pointer-events: none;
+  white-space: nowrap;
+  animation: rur-season 3s ease both;
+}
+.game .rur-season svg {
+  width: 52px;
+  height: 52px;
+  padding: 11px;
+  border-radius: 50%;
+  background: var(--season);
+  color: white;
+}
+.rur-season strong {
+  display: block;
+  font-size: 23px;
+  line-height: 1.2;
+}
+.rur-season span {
+  font-size: 14px;
+}
+@keyframes rur-season {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 14px);
+  }
+  12%,
+  82% {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
+}
+.rur-stats {
+  justify-content: space-evenly;
+  flex: 1;
+}
+.game .rur-stats button {
+  gap: 11px;
+  text-align: left;
+  padding: 0 10px;
+}
+.rur-stats b {
+  font-size: 17px;
+}
+.rur-world {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  isolation: isolate;
+}
+.rur-layer {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+.rur-mini,
+.rur-tools,
+.rur-goal,
+.rur-sheet,
+.placing,
+.rur-key,
+.notice {
+  position: absolute;
+  background: #122a27f7;
+  border: 1px solid #ffffff38;
+  border-radius: 8px;
+  box-shadow: 0 4px 16px #0e282c44;
+}
+.rur-mini {
+  width: 120px;
+  height: 170px;
+  right: 18px;
+  top: 18px;
+  padding: 5px;
+  cursor: crosshair;
+}
+.rur-tools {
+  display: flex;
+  flex-direction: column;
+  padding: 3px;
+}
+.rur-tools.zoom {
+  right: 18px;
+  bottom: 18px;
+}
+.rur-tilt {
+  position: absolute;
+  top: 0;
+  right: calc(100% + 8px);
+  background: #122a27fa;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  box-shadow: 0 4px 16px #0e282c44;
+  width: min(212px, 100vw - 130px);
+  padding: 10px 14px 0;
+}
+.rur-tilt b {
+  float: right;
+  color: var(--mint);
+}
+.rur-tilt input {
+  display: block;
+  width: 100%;
+  height: 44px;
+  accent-color: var(--mint);
+  touch-action: none;
+  cursor: pointer;
+}
+.game .zoom button[aria-expanded='true'] {
+  background: #365b47;
+  color: var(--mint);
+}
+.rur-tools.layers {
+  left: 18px;
+  bottom: 18px;
+}
+.game button.rur-goal {
+  flex-direction: column;
+  align-items: stretch;
+  top: 18px;
+  left: 18px;
+  padding: 14px 16px;
+  width: 238px;
+  gap: 10px;
+}
+.rur-goal strong {
+  gap: 8px;
+  color: #d7f4bf;
+  font-size: 15px;
+}
+.rur-goal strong svg:last-child {
+  margin-left: auto;
+}
+.rur-bar {
+  font-size: 12px;
+  min-width: 0;
+}
+.rur-bar > div:first-child {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+.rur-bar b {
+  white-space: nowrap;
+  font-size: 12px;
+}
+.rur-bar > div + div {
+  height: 5px;
+  background: #ffffff20;
+  border-radius: 3px;
+  overflow: hidden;
+  margin-top: 5px;
+}
+.rur-bar i {
+  display: block;
+  height: 100%;
+}
+.rur-foot {
+  padding-bottom: max(10px, env(safe-area-inset-bottom));
+  border-top: 1px solid var(--line);
+}
+.rur-actions {
+  gap: 7px;
+  flex: 1;
+  max-width: 680px;
+}
+.game .rur-actions button,
+.game .rur-foot nav button {
+  flex-direction: column;
+  gap: 5px;
+  font-size: 13px;
+  font-weight: 600;
+  height: 77px;
+  flex: 1;
+}
+.game .rur-actions button {
+  background: #203b35;
+  border: 1px solid var(--line);
+}
+.game .rur-actions button[aria-pressed='true'] {
+  border-color: #adede0;
+  background: #305847;
+}
+.rur-actions svg {
+  height: 25px;
+  width: 25px;
+}
+.rur-actions button div {
+  display: flex;
+  gap: 3px;
+}
+.rur-actions i {
+  width: 8px;
+  height: 3px;
+  border-radius: 1px;
+}
+.rur-foot nav {
+  gap: 3px;
+  color: #c4d7cf;
+}
+.game .rur-foot nav button {
+  font-weight: 500;
+  min-width: 78px;
+  padding: 0 8px;
+}
+.game .rur-primary,
+.game .ru-btn {
+  background: var(--mint);
+  color: #163026;
+  font-weight: 750;
+  padding: 12px 17px;
+}
+.game .next {
+  height: 56px;
+  white-space: nowrap;
+}
+.rur-key,
+.placing,
+.notice {
+  gap: 14px;
+  left: 50%;
+  transform: translateX(-50%);
+  padding: 10px 14px;
+  font-size: 13px;
+}
+.rur-key {
+  bottom: 18px;
+}
+.rur-key span {
+  gap: 5px;
+  white-space: nowrap;
+}
+.rur-key i {
+  width: 10px;
+  height: 10px;
+  border-radius: 50%;
+}
+.placing {
+  bottom: 14px;
+  padding: 4px;
+  width: max-content;
+  max-width: calc(100% - 166px);
+}
+.placing button:first-child {
+  text-align: left;
+  padding: 0 10px;
+}
+.placing b {
+  white-space: nowrap;
+}
+.notice {
+  top: 90px;
+  z-index: 8;
+  pointer-events: none;
+  background: #16332f;
+  color: #ddffce;
+  text-align: center;
+  width: max-content;
+  max-width: 90%;
+}
+.rur-sheet {
+  top: 14px;
+  right: 14px;
+  bottom: 14px;
+  width: min(380px, 95%);
+  height: fit-content;
+  max-height: calc(100% - 28px);
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #132b28;
+}
+.rur-sheet header {
+  justify-content: space-between;
+  padding: 6px 10px 6px 18px;
+  border-bottom: 1px solid var(--line);
+  background: #203c36;
+}
+.rur-sheet h2,
+.rur-dialog h2 {
+  font-size: 19px;
+  font-weight: 750;
+}
+.rur-sheet section {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  padding: 16px 18px;
+  scrollbar-color: #45655f transparent;
+}
+.rur-sheet .rur-bar,
+.rur-sheet p {
+  margin-bottom: 13px;
+}
+.rur-sheet h3,
+.rur-sheet b {
+  gap: 6px;
+  font-weight: 700;
+  white-space: nowrap;
+}
+.rur-sheet h3 {
+  margin: 8px 0 14px;
+  color: var(--mint);
+  white-space: normal;
+}
+.rur-sheet article,
+.game .rur-row {
+  border-top: 1px solid var(--line);
+  padding: 13px 3px;
+  text-align: left;
+  width: 100%;
+  border-radius: 0;
+  justify-content: space-between;
+  gap: 10px;
+}
+.rur-sheet article p,
+.game .rur-row small,
+.rur-dialog p {
+  color: #c4d6ce;
+  margin: 5px 0;
+  font-size: 13px;
+}
+.game .rur-row span {
+  flex: 1;
+  overflow-wrap: anywhere;
+}
+.game .rur-row svg,
+.rur-sheet article small,
+.game .rur-row b {
+  color: var(--mint);
+}
+.game .rur-row:disabled {
+  opacity: 0.75;
+}
+.filters {
+  display: flex;
+  gap: 3px;
+  flex-wrap: wrap;
+  margin-bottom: 12px;
+}
+.game .filters button {
+  padding: 0 8px;
+  font-size: 13px;
+}
+.rur-dialog {
+  margin: auto;
+  max-height: 88dvh;
+  overflow-y: auto;
+  width: min(460px, 94%);
+  padding: 22px;
+  border: 1px solid #91b0a7;
+  border-radius: 8px;
+  color: white;
+  background: #162f2b;
+  box-shadow: 0 18px 70px #0006;
+}
+.rur-dialog::backdrop {
+  background: #081816aa;
+  backdrop-filter: blur(3px);
+}
+.rur-dialog h2 {
+  margin-bottom: 10px;
+}
+.rur-dialog footer,
+.rur-line {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+  margin-top: 12px;
+}
+.rur-dialog footer button {
+  flex: 1;
+}
+.rur-line {
+  font-size: 13px;
+  border-top: 1px solid var(--line);
+  padding: 9px 0 0;
+}
+.rur-line b {
+  white-space: nowrap;
+  color: #c8fbb5;
+}
+.game .rur-panel {
+  background: white;
+  border-radius: 8px;
+  color: #223a31;
+}
+@media (max-width: 1050px) {
+  .rur-head,
+  .rur-foot {
+    padding-inline: 10px;
+    gap: 10px;
+  }
+  .rur-date {
+    padding-left: 10px;
+  }
+  .game .rur-stats button {
+    padding: 0 5px;
+    gap: 5px;
+  }
+  .game .rur-foot nav button {
+    min-width: 64px;
+    font-size: 12px;
+    padding: 0 4px;
+  }
+  .rur-stats small {
+    display: none;
+  }
+}
+@media (max-width: 890px) {
+  .rur-head,
+  .rur-foot {
+    flex-wrap: wrap;
+    gap: 3px 8px;
+    padding: 6px 10px;
+  }
+  .rur-head {
+    padding-top: max(5px, env(safe-area-inset-top));
+  }
+  .rur-foot {
+    padding-bottom: max(5px, env(safe-area-inset-bottom));
+  }
+  .rur-stats,
+  .rur-actions {
+    flex-basis: 100%;
+    max-width: none;
+    gap: 4px;
+  }
+  .rur-stats {
+    order: 5;
+    justify-content: space-between;
+    border-top: 1px solid var(--line);
+  }
+  .game .rur-stats button {
+    min-height: 36px;
+    padding: 0;
+    gap: 4px;
+  }
+  .rur-stats b {
+    font-size: 14px;
+  }
+  .rur-stats svg {
+    width: 17px;
+  }
+  .rur-date {
+    font-size: 12px;
+    text-align: center;
+    border: 0;
+    padding: 0;
+  }
+  .rur-brand {
+    font-size: 18px;
+    gap: 5px;
+  }
+  .game .rur-actions button {
+    height: 65px;
+    font-size: 11px;
+    gap: 4px;
+  }
+  .rur-actions svg {
+    width: 21px;
+    height: 21px;
+  }
+  .rur-actions i {
+    width: 7px;
+  }
+  .game .rur-foot nav button {
+    height: 48px;
+    font-size: 11px;
+    gap: 2px;
+    min-width: 54px;
+  }
+  .rur-actions {
+    order: -1;
+  }
+  .game .next {
+    height: 44px;
+    font-size: 12px;
+    padding: 0 10px;
+    gap: 4px;
+  }
+  .rur-sheet {
+    top: auto;
+    bottom: 6px;
+    max-height: 74%;
+    width: calc(100% - 12px);
+    right: 6px;
+  }
+  .rur-sheet.field {
+    max-height: 52%;
+  }
+  .rur-sheet section {
+    padding: 10px 15px;
+  }
+  .rur-sheet header {
+    padding-block: 1px;
+  }
+  .rur-sheet h2 {
+    font-size: 16px;
+  }
+  .rur-mini {
+    width: 78px;
+    height: 110px;
+    right: 8px;
+    top: 8px;
+  }
+  .rur-tools.layers {
+    left: 8px;
+    bottom: 8px;
+  }
+  .rur-tools.zoom {
+    right: 8px;
+    bottom: 8px;
+  }
+  .game button.rur-goal {
+    left: 8px;
+    top: 8px;
+    padding: 10px;
+    width: auto;
+  }
+  .rur-goal .rur-bar {
+    display: none;
+  }
+  .rur-goal strong {
+    font-size: 13px;
+  }
+  .rur-key,
+  .placing {
+    max-width: calc(100% - 132px);
+    gap: 2px;
+    bottom: 8px;
+    font-size: 12px;
+  }
+  .rur-key {
+    flex-wrap: wrap;
+    gap: 4px 8px;
+    justify-content: center;
+  }
+  .placing button:first-child {
+    padding: 0 3px;
+    flex-wrap: wrap;
+    justify-content: start;
+    gap: 1px;
+  }
+  .placing button:first-child svg {
+    display: none;
+  }
+  .notice {
+    top: 100px;
+  }
+  .rur-season {
+    gap: 11px;
+    padding: 9px 20px 9px 9px;
+  }
+  .game .rur-season svg {
+    width: 42px;
+    height: 42px;
+    padding: 9px;
+  }
+  .rur-season strong {
+    font-size: 18px;
+  }
+  .rur-season span {
+    font-size: 12px;
+  }
+}
+@media (max-width: 380px) {
+  .next svg {
+    display: none;
+  }
+  .rur-date {
+    gap: 5px;
+  }
+  .rur-dial {
+    width: 26px;
+    height: 26px;
+  }
+  .game .rur-dial svg {
+    width: 13px;
+    height: 13px;
+  }
+  .game .rur-actions button,
+  .game .rur-foot nav button {
+    font-size: 10px;
+    min-width: 44px;
+  }
+  .rur-foot,
+  .rur-head {
+    padding-inline: 5px;
+    column-gap: 2px;
+  }
+  .game .next {
+    font-size: 11px;
+    padding: 0 6px;
+  }
+  .rur-actions i {
+    width: 5px;
+  }
+}
+@media (max-height: 560px) {
+  .rur-head,
+  .rur-foot {
+    flex-wrap: nowrap;
+    padding: 3px 6px;
+  }
+  .rur-stats,
+  .rur-actions {
+    flex-basis: auto;
+    order: 0;
+  }
+  .rur-stats {
+    border: 0;
+  }
+  .rur-brand,
+  .rur-goal,
+  .rur-mini {
+    display: none !important;
+  }
+  .game .next {
+    white-space: normal;
+    width: 80px;
+    padding: 4px;
+    font-size: 12px;
+  }
+  .next svg {
+    display: none;
+  }
+  .rur-sheet {
+    top: 4px;
+    bottom: auto;
+    right: 4px;
+    max-height: calc(100% - 8px) !important;
+    width: min(370px, 80%);
+  }
+  .rur-tools.layers,
+  .rur-tools.zoom {
+    bottom: 5px;
+  }
+  .game .rur-actions button,
+  .game .rur-foot nav button {
+    height: 58px;
+    font-size: 10px;
+    gap: 2px;
+  }
+  .rur-actions i {
+    width: 5px;
+  }
+  .game .rur-foot nav button {
+    min-width: 46px;
+  }
+  .rur-tools {
+    padding: 0;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .game * {
+    transition: none !important;
+    animation: none !important;
+  }
+}

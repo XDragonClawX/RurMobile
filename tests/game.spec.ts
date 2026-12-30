@@ -1,0 +1,360 @@
+import { test, expect } from '@playwright/test';
+import { walls } from '../src/eifel';
+import { createGrid } from '../src/rules';
+import { reach, START } from '../src/rurtal';
+
+test.use({
+  channel: process.platform === 'win32' ? 'msedge' : undefined,
+  launchOptions: { args: ['--enable-unsafe-swiftshader'] },
+});
+test.setTimeout(120000);
+for (const width of [1440, 390, 320]) {
+  test('Designs ' + width, async ({ page }, info) => {
+    const errors: string[] = [];
+    page.on('pageerror', (err) => errors.push(err.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') errors.push(m.text().slice(0, 800));
+    });
+    await page.setViewportSize({ width, height: width === 1440 ? 900 : width === 390 ? 844 : 640 });
+    await page.addInitScript(() => {
+      let seed = 54321;
+      Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+    });
+    await page.goto('http://127.0.0.1:3000');
+    await page.getByTitle('Karte neigen').click();
+    const tilt = page.getByRole('slider');
+    await tilt.press('Home');
+    await tilt.press('Escape');
+    const budget = await page.getByTitle('Budget').locator('b').innerText();
+    for (const [key, label] of [
+      ['morgen', 'Eifelmorgen'],
+      ['chronik', 'Rurchronik'],
+      ['atlas', 'Flussatlas'],
+      ['bluete', 'Blütenfest'],
+    ]) {
+      await page.getByTitle('Design wechseln').click();
+      await page.getByRole('button', { name: label, exact: true }).click();
+      await expect(page.locator('.game')).toHaveAttribute('data-design', key);
+      await expect(page.getByTitle('Budget').locator('b')).toHaveText(budget);
+      await page.screenshot({ path: info.outputPath(key + '.png') });
+      expect(errors).toEqual([]);
+      for (const el of ['.rur-head', '.rur-foot', '.rur-actions']) {
+        expect(
+          await page.locator(el).evaluate((el) => el.scrollWidth - el.clientWidth),
+          el,
+        ).toBeLessThanOrEqual(1);
+      }
+      await page.getByTitle('Missionen').click();
+      await page.screenshot({ path: info.outputPath(key + '-menu.png') });
+      await page.getByTitle('Schließen').click();
+    }
+    await page.getByTitle('Karte neigen').click();
+    await expect(tilt).toHaveValue('38');
+  });
+}
+for (const [width, height] of [
+  [1366, 800],
+  [390, 844],
+  [740, 360],
+]) {
+  test('Diorama ' + width, async ({ page }, info) => {
+    const errors: string[] = [];
+    page.on('pageerror', (e) => errors.push(e.message));
+    page.on('console', (m) => {
+      if (m.type() === 'error') console.log(m.text().slice(0, 320));
+    });
+    await page.setViewportSize({ width, height });
+    await page.addInitScript(() => {
+      let seed = 54321;
+      Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+    });
+    await page.goto('http://127.0.0.1:3000/?design=morgen', { waitUntil: 'domcontentloaded' });
+    const canvas = page.locator('#rur-3d');
+    await expect(canvas).toBeVisible({ timeout: 20000 });
+    const pixels = () =>
+      canvas.evaluate(async (el: HTMLCanvasElement) => {
+        const ctx = el.getContext('webgl2')!;
+        return new Promise<number[]>((resolve) => {
+          let attempts = 0;
+          const read = () => {
+            const data = new Uint8Array(4 * el.width * el.height);
+            ctx.readPixels(0, 0, el.width, el.height, ctx.RGBA, ctx.UNSIGNED_BYTE, data);
+            const samples = [];
+            for (let i = 0; i < data.length; i += 4 * 79)
+              samples.push(data[i] * 65536 + data[i + 1] * 256 + data[i + 2]);
+            if (new Set(samples).size < 32 && attempts++ < 60) requestAnimationFrame(read);
+            else resolve(samples);
+          };
+          requestAnimationFrame(read);
+        });
+      });
+    const first = await pixels();
+    await page.screenshot({ path: info.outputPath('start.png') });
+    const second = await pixels();
+    const distinct = new Set(first).size,
+      moving = second.filter((v, i) => first[i] !== v).length;
+    console.log({ width, distinct, moving, errors });
+    expect(distinct).toBeGreaterThan(100);
+    expect(moving).toBeGreaterThan(20);
+    const map = page.locator('canvas[tabindex]');
+    await page.getByTitle('Vergrößern').click();
+    const zoom = await pixels();
+    expect(second.filter((v, i) => zoom[i] !== v).length).toBeGreaterThan(first.length * 0.25);
+    await page.getByTitle('Karte zentrieren').click();
+    const tilt = page.getByTitle('Karte neigen');
+    const slider = page.getByRole('slider', { name: 'Kartenneigung' });
+    await tilt.click();
+    await expect(slider).toHaveValue('65');
+    await slider.press('End');
+    await expect(slider).toHaveValue('75');
+    const steep = await pixels();
+    await slider.press('Home');
+    await expect(slider).toHaveValue('38');
+    const low = await pixels();
+    expect(steep.filter((value, i) => value !== low[i]).length).toBeGreaterThan(low.length / 2);
+    await page.screenshot({ path: info.outputPath('tilt.png') });
+    await slider.press('Escape');
+    await map.click();
+    await expect(page.locator('aside.field')).toBeVisible();
+    const field = (await page.locator('aside.field').innerText()).match(/Feld \d+ \/ \d+/)?.[0];
+    expect(field).toBeTruthy();
+    await page.getByTitle('Schließen').click();
+    await page.getByTitle('Pflanzen & Aufwerten', { exact: false }).click();
+    await page.getByRole('button', { name: /Totholz-Eintrag/ }).click();
+    await map.click();
+    await expect(page.locator('dialog')).toBeVisible();
+    await expect(page.locator('dialog')).toContainText(field!);
+    await page.getByRole('button', { name: 'Errichten' }).click();
+    await expect(page.getByTitle('Budget')).toContainText('23 €');
+    await page.getByTitle('Karte zentrieren').click();
+    await tilt.click();
+    await expect(slider).toHaveValue('65');
+    await tilt.click();
+    await page.getByTitle('Rückgängig').click();
+    await expect(page.getByTitle('Budget')).toContainText('25 €');
+    await page.evaluate(() => {
+      Math.random = () => 0.01;
+    });
+    await page.getByRole('button', { name: 'Runde beenden' }).click();
+    await page.getByRole('button', { name: 'Weiter' }).click();
+    await page.getByRole('button', { name: /Notdeiche/ }).click();
+    await expect(page.getByTitle('Budget')).toContainText('28 €');
+    await page.getByTitle('Rückgängig').click();
+    await expect(page.getByTitle('Budget')).toContainText('25 €');
+    expect(errors).toEqual([]);
+  });
+}
+
+test('Eine Uferentfesselung entfernt die Betonwand, andere Bauten nicht', () => {
+  const grid = createGrid();
+  const before = walls(grid);
+  expect(before.length).toBeGreaterThan(8);
+  const { x, y } = before[0];
+  const here = () => walls(grid).filter((w) => w.x === x && w.y === y).length;
+  const count = here();
+  grid[y][x].buildingId = 'insektenhotel';
+  expect(here()).toBe(count);
+  grid[y][x].buildingId = 'ufer_entfesselung';
+  expect(here()).toBe(0);
+  expect(walls(grid)).toHaveLength(before.length - count);
+});
+
+test('Die Neigung folgt dem Design, bis man sie selbst einstellt', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 640 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('http://127.0.0.1:3000');
+  const design = async (name: string) => {
+    await page.getByTitle('Design wechseln').click();
+    await page.getByRole('button', { name, exact: true }).click();
+  };
+  const angle = async (value: string) => {
+    await page.getByTitle('Karte neigen').click();
+    await expect(page.getByRole('slider')).toHaveValue(value);
+  };
+  await design('Flussatlas');
+  await angle('53');
+  await page.getByRole('slider').press('Home');
+  await page.getByRole('slider').press('Escape');
+  await design('Eifelmorgen');
+  await angle('38');
+});
+
+test('Förderung und Forschung je einmal pro Quartal, Baukarten bleiben frei', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('http://127.0.0.1:3000');
+  const actions = page.locator('.rur-actions');
+  const funding = actions.getByRole('button', { name: 'Förderung' });
+  const research = actions.getByRole('button', { name: 'Forschung' });
+  const confirm = page.getByRole('button', { name: 'Bestätigen' });
+  const undo = page.getByTitle('Rückgängig');
+  await funding.click();
+  await page.getByRole('button', { name: 'Abbrechen' }).click();
+  await expect(funding).toBeEnabled();
+  await expect(undo).toBeDisabled();
+  await funding.click();
+  await confirm.click();
+  await expect(funding).toBeDisabled();
+  await expect(page.getByTitle('Budget')).toContainText('27 €');
+  await research.click();
+  await confirm.click();
+  await expect(research).toBeDisabled();
+  await expect(page.getByTitle('Forschung', { exact: true })).toContainText('6');
+  await undo.click();
+  await expect(funding).toBeDisabled();
+  await expect(research).toBeEnabled();
+  await research.click();
+  await confirm.click();
+
+  const plants = actions.getByRole('button', { name: 'Pflanzen' });
+  await plants.click();
+  await page.getByRole('button', { name: /Totholz-Eintrag/ }).click();
+  await page.locator('canvas[tabindex]').click();
+  await page.getByRole('button', { name: 'Errichten' }).click();
+  await expect(plants).toBeEnabled();
+  await expect(actions.getByRole('button', { name: 'Bauen' })).toBeEnabled();
+  await expect(actions.getByRole('button', { name: 'Wasser' })).toBeEnabled();
+  await expect(funding).toBeDisabled();
+  await expect(research).toBeDisabled();
+
+  await page.evaluate(() => {
+    Math.random = () => 0.99;
+  });
+  await page.getByRole('button', { name: 'Runde beenden' }).click();
+  await page.getByRole('button', { name: 'Weiter' }).click();
+  await expect(funding).toBeEnabled();
+  await expect(research).toBeEnabled();
+  await undo.click();
+  await expect(funding).toBeDisabled();
+  await expect(research).toBeDisabled();
+});
+
+test('60 Quartale, Fabrik, Forschung und Neustart', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 640 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('http://127.0.0.1:3000');
+  await page.evaluate(() => {
+    Math.random = () => 0.99;
+  });
+  await page.getByTitle('Bilanz').click();
+  const retrofit = page.getByRole('button', { name: /Umrüstung/ });
+  await retrofit.click();
+  await expect(page.getByTitle('Forschung', { exact: true })).toContainText('9');
+  await expect(page.getByRole('button', { name: /Stilllegung/ })).toBeDisabled();
+  await expect(page.getByRole('button', { name: /Renaturierung/ })).toBeDisabled();
+  await page.getByTitle('Technologien').click();
+  await page.getByRole('button', { name: /^Sohlgleiten-Technologie/ }).click();
+  await expect(page.getByTitle('Forschung', { exact: true })).toContainText('3');
+  await page.getByTitle('Bilanz').click();
+  const points = await page.locator('aside p').filter({ hasText: 'Naturpunkte' }).innerText();
+  for (let turn = 1; turn <= 60; turn++) {
+    await page.getByRole('button', { name: 'Runde beenden' }).click();
+    if (turn === 60) break;
+    await page.getByRole('button', { name: 'Weiter' }).click();
+    if (turn === 2) {
+      await page.getByTitle('Bilanz').click();
+      await expect(page.getByRole('button', { name: /Stilllegung/ })).toBeEnabled();
+      await expect(page.locator('aside p').filter({ hasText: 'Naturpunkte' })).toHaveText(points);
+    }
+  }
+  await expect(page.getByRole('heading', { name: 'Ökologischer Kollaps' })).toBeVisible();
+  await page.getByRole('button', { name: /Neues Spiel starten/ }).click();
+  await expect(page.getByTitle('Budget')).toContainText('25 €');
+  await expect(page.getByTitle('Rückgängig')).toBeDisabled();
+  await expect(page.locator('.rur-date')).toContainText('Runde 1 / 60');
+});
+
+test('Ohne Maßnahmen kein Sieg, auch mit guten Antworten', async ({ page }) => {
+  await page.setViewportSize({ width: 560, height: 680 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('http://127.0.0.1:3000');
+  // 0.26 triggers an event every quarter and always picks the drought.
+  await page.evaluate(() => {
+    Math.random = () => 0.26;
+  });
+  for (let turn = 1; turn <= 60; turn++) {
+    await page.getByRole('button', { name: 'Runde beenden' }).click();
+    if (turn === 60) break;
+    await page.getByRole('button', { name: 'Weiter' }).click();
+    await page.getByRole('button', { name: /Tiefenwasser/ }).click();
+  }
+  await expect(page.getByRole('heading', { name: 'Ökologischer Kollaps' })).toBeVisible();
+});
+
+test('Sieg durch Bauen am Fluss und Polder', async ({ page }) => {
+  test.setTimeout(90000);
+  await page.setViewportSize({ width: 800, height: 640 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('http://127.0.0.1:3000');
+  await page.evaluate(() => {
+    Math.random = () => 0.99;
+  });
+  const map = page.locator('canvas[tabindex]');
+  const budget = async () => parseInt(await page.getByTitle('Budget').locator('b').innerText());
+  // The river and its bank forest are the same on every map.
+  const tiles = createGrid().flat();
+  const sites = tiles
+    .filter((t) => t.terrain === 'Water')
+    .sort((a, b) => b.wrrl_quality - a.wrrl_quality);
+  const bank = tiles.filter((t) => t.terrain === 'Auwald' && t.hasRiverConnection && reach(t.y) === 'Mittellauf');
+  // Without polders this strategy misses the water goal by one point.
+  [6, 11, 16, 21].forEach((at, i) => sites.splice(at, 0, bank[i]));
+  const at = { ...START };
+  const build = async (onRiver: boolean) => {
+    await page.locator('.rur-actions').getByRole('button', { name: 'Bauen' }).click();
+    const offers = page
+      .locator('aside.build button.rur-row:enabled')
+      .filter({
+        hasText: onRiver
+          ? /Sohlgleite|Fischpass|Altarm|Totholz|Kieslaichbett|Ufer-Entfesselung/
+          : /Retentionsraum/,
+      });
+    const prices = (await offers.locator('b').allInnerTexts()).map((s) => parseInt(s));
+    if (!prices.length) {
+      await page.getByTitle('Schließen').click();
+      return false;
+    }
+    await offers.nth(prices.indexOf(Math.min(...prices))).click();
+    await map.press('Enter');
+    await page.getByRole('button', { name: 'Errichten' }).click();
+    return true;
+  };
+  const goTo = async (x: number, y: number) => {
+    for (; at.x !== x; at.x += Math.sign(x - at.x)) await map.press(x > at.x ? 'ArrowRight' : 'ArrowLeft');
+    for (; at.y !== y; at.y += Math.sign(y - at.y)) await map.press(y > at.y ? 'ArrowDown' : 'ArrowUp');
+    await map.press('Enter');
+    await expect(page.locator('aside.field')).toContainText('Feld ' + x + ' / ' + y);
+  };
+  await page.getByTitle('Bilanz').click();
+  await page.getByRole('button', { name: /^Umrüstung/ }).click();
+  let built = 0;
+  for (let turn = 1; turn <= 60; turn++) {
+    if (built < sites.length) {
+      await page.locator('.rur-actions').getByRole('button', { name: 'Förderung' }).click();
+      await page.getByRole('button', { name: 'Bestätigen' }).click();
+      while (built < sites.length && (await budget()) >= 3) {
+        const site = sites[built];
+        await goTo(site.x, site.y);
+        if (!(await build(site.terrain === 'Water'))) break;
+        built++;
+      }
+    }
+    await page.getByRole('button', { name: 'Runde beenden' }).click();
+    if (turn < 60) await page.getByRole('button', { name: 'Weiter' }).click();
+  }
+  await expect(page.getByRole('heading', { name: 'Renaturierung erfolgreich!' })).toBeVisible();
+});
+
+test('Ersatzkarte ohne WebGL', async ({ page }) => {
+  await page.addInitScript(() => {
+    const original = HTMLCanvasElement.prototype.getContext;
+    HTMLCanvasElement.prototype.getContext = function (type: string, ...args: unknown[]) {
+      return type === 'webgl2' ? null : Reflect.apply(original, this, [type, ...args]);
+    } as typeof original;
+  });
+  await page.goto('http://127.0.0.1:3000');
+  const map = page.locator('#game-map-canvas');
+  await expect(map).toBeVisible();
+  await map.click();
+  await expect(page.locator('aside.field')).toBeVisible();
+});

@@ -8,6 +8,7 @@ export type TerrainType = 'Water' | 'Wiese' | 'Auwald' | 'Acker' | 'Gewerbe' | '
 export type ActionCardType = 'BUILD' | 'PLANT' | 'HYDROLOGY' | 'FUNDING' | 'RESEARCH';
 
 export interface ActionCard {
+  usedInRound?: number;
   id: string;
   type: ActionCardType;
   name: string;
@@ -41,6 +42,8 @@ export interface BuildingType {
   description: string;
   effect: string;
   researchRequired?: string | null;
+  /** Terrain types this building may be placed on. Undefined = no restriction. */
+  allowedTerrain?: TerrainType[];
 }
 
 export interface ResearchNode {
@@ -51,6 +54,8 @@ export interface ResearchNode {
   requirements: string[]; // ids of predecessor research
   effect: string;
   progress: number; // 0 to 100
+  /** Flat cost reduction (in €) applied to a specific building via getEffectiveCost(). */
+  buildingCostReduction?: { buildingId: string; reduction: number };
 }
 
 export interface GameStats {
@@ -60,6 +65,7 @@ export interface GameStats {
   budget: number;
   researchPoints: number;
   naturePoints: number;
+  bonusNature: number;
   globalWrrl: number; // 0 to 100%
   globalFfh: number; // 0 to 100%
   continuity: number; // 0 to 100%
@@ -69,12 +75,18 @@ export interface GameStats {
   renewableEnergy: number; // 0 to 100%
   co2Footprint: number; // in tons
   paperFactoryMode: 'Vollbetrieb' | 'Umrüstung' | 'Stilllegung' | 'Renaturierung';
+  /** Rounds remaining until factory mode can be changed again (0 = free). */
+  factoryCooldown: number;
+  /** Current game phase — controls which UI layers are visible. */
+  gamePhase: 'playing' | 'end_win' | 'end_collapse';
 }
 
 export interface ClimateEventChoice {
   text: string;
   cost: number;
   researchCost?: number;
+  /** Only available once this building stands on the map. */
+  requiredBuildingId?: string;
   effectText: string;
   effect: {
     budgetChange?: number;
