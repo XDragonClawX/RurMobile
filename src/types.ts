@@ -8,6 +8,7 @@ export type TerrainType = 'Water' | 'Wiese' | 'Auwald' | 'Acker' | 'Gewerbe' | '
 export type ActionCardType = 'BUILD' | 'PLANT' | 'HYDROLOGY' | 'FUNDING' | 'RESEARCH';
 
 export interface ActionCard {
+  usedInRound?: number;
   id: string;
   type: ActionCardType;
   name: string;
@@ -64,6 +65,7 @@ export interface GameStats {
   budget: number;
   researchPoints: number;
   naturePoints: number;
+  bonusNature: number;
   globalWrrl: number; // 0 to 100%
   globalFfh: number; // 0 to 100%
   continuity: number; // 0 to 100%
@@ -83,6 +85,8 @@ export interface ClimateEventChoice {
   text: string;
   cost: number;
   researchCost?: number;
+  /** Only available once this building stands on the map. */
+  requiredBuildingId?: string;
   effectText: string;
   effect: {
     budgetChange?: number;

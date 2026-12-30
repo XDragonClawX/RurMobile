@@ -1,0 +1,361 @@
+.game[data-design] {
+  background: var(--surface);
+  color: var(--text);
+  --line: color-mix(in srgb, var(--text) 19%, transparent);
+  --empty: color-mix(in srgb, var(--text) 20%, transparent);
+}
+.game[data-design]
+  :is(
+    .rur-head,
+    .rur-foot,
+    .rur-mini,
+    .rur-tools,
+    .rur-tilt,
+    .rur-key,
+    .rur-dialog,
+    .rur-sheet,
+    .rur-goal,
+    .placing,
+    .notice,
+    .design-menu > div
+  ) {
+  color: var(--text);
+  background: var(--surface);
+  border-color: var(--edge);
+}
+.game[data-design] :is(.rur-sheet header, .rur-actions button, .design-menu > button) {
+  background: var(--raised);
+  border-color: var(--edge);
+}
+.game[data-design] :is(.rur-sheet article p, .rur-row small, .rur-dialog p, .rur-foot nav, small) {
+  color: var(--muted);
+}
+.game[data-design]
+  :is(.rur-brand, .rur-goal strong, .rur-line b, .rur-brand span, .rur-brand span svg, .rur-date svg) {
+  color: var(--mint);
+}
+.game[data-design] button[aria-pressed='true'],
+.game[data-design] button[aria-expanded='true'],
+.game[data-design] button:hover:not(:disabled) {
+  background: var(--active);
+  color: var(--text);
+  border-color: var(--mint);
+}
+.game[data-design] .rur-primary {
+  background: var(--mint);
+  color: var(--contrast);
+}
+.game[data-design] .rur-primary:hover {
+  background: var(--mint);
+  filter: brightness(1.09);
+  color: var(--contrast);
+}
+.game[data-design] .rur-bar > div + div {
+  background: var(--line);
+}
+.game[data-design] .rur-sheet {
+  scrollbar-color: var(--mint) transparent;
+}
+.design-menu {
+  position: relative;
+}
+.game .design-menu > button {
+  font-weight: 650;
+  font-size: 13px;
+  border: 1px solid var(--line);
+  padding-inline: 10px;
+}
+.design-menu > div {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  padding: 6px;
+  border: 1px solid;
+  border-radius: 8px;
+  min-width: 215px;
+  box-shadow: 0 10px 24px #10141d4d;
+}
+.game .design-menu > div button {
+  padding: 8px;
+  width: 100%;
+  justify-content: start;
+  gap: 12px;
+}
+.design-swatch {
+  display: flex;
+  overflow: hidden;
+  border-radius: 4px;
+  box-shadow: 0 0 0 1px var(--line);
+}
+.design-swatch i {
+  width: 12px;
+  height: 24px;
+}
+.game .design-menu > div svg {
+  width: 16px;
+  margin-left: auto;
+}
+
+.game[data-design='morgen'] {
+  --surface: #fbf5e6;
+  --raised: #f3e9d0;
+  --active: #e6e3bd;
+  --edge: #d9c79c;
+  --text: #2c3a33;
+  --muted: #5c6353;
+  --mint: #2f6b4f;
+  --contrast: #fffaf0;
+}
+.game[data-design='morgen'] :is(.rur-brand, .rur-sheet h2, .rur-goal strong, .rur-dialog h2) {
+  font-family: Georgia, 'Times New Roman', serif;
+  font-weight: 700;
+}
+.game[data-design='morgen'] .rur-brand span svg {
+  color: #b9791f;
+}
+.game[data-design='morgen'] .rur-brand span svg + svg {
+  display: none;
+}
+.game[data-design='morgen'] .rur-stats svg {
+  color: #2f6b4f;
+}
+.game[data-design='morgen'] .rur-bar i {
+  filter: saturate(1.05) brightness(0.76);
+}
+.game[data-design='morgen'] :is(.rur-goal, .rur-mini, .rur-tools, .rur-tilt, .rur-sheet, .rur-dialog) {
+  border-radius: 12px;
+  box-shadow: 0 6px 18px #5a45202e;
+}
+.game[data-design='morgen'] .rur-actions button {
+  border-radius: 10px;
+}
+.game[data-design='morgen'] .rur-actions button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--action);
+}
+/* A soft vignette frames the valley; it lies between the scene and the labels. */
+.game[data-design='morgen'] .rur-world::before {
+  content: '';
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  background: radial-gradient(ellipse at 50% 46%, transparent 58%, #3a2c1433 100%);
+}
+
+.game[data-design='chronik'] {
+  --surface:
+    repeating-linear-gradient(3deg, #ffe6c209 0px, transparent 1px, transparent 4px),
+    linear-gradient(100deg, #331f1b, #553422 45%, #40251d);
+  --raised: linear-gradient(#70462e, #523120);
+  --active: #815136;
+  --edge: #ae8052;
+  --text: #fff3d3;
+  --muted: #ebd1af;
+  --mint: #ffda8a;
+  --contrast: #3b2013;
+}
+.game[data-design='chronik']
+  :is(
+    .rur-brand,
+    .rur-sheet h2,
+    .rur-goal strong,
+    .rur-dialog h2,
+    .rur-actions button,
+    .rur-primary,
+    .rur-stats b
+  ) {
+  font-family: Georgia, serif;
+  font-weight: 700;
+}
+.game[data-design='chronik']
+  :is(.rur-mini, .rur-goal, .rur-tools, .rur-sheet, .rur-actions button, .rur-dialog, .rur-primary) {
+  border-radius: 4px;
+  border: 1px solid #d59d5e;
+  box-shadow:
+    inset 0 0 0 2px #351915,
+    inset 0 0 0 3px #f4c89250,
+    0 3px 6px #27120644;
+}
+.game[data-design='chronik'] :is(.rur-head, .rur-foot) {
+  border-block: 3px double var(--edge);
+}
+.game[data-design='chronik'] .rur-primary {
+  background: linear-gradient(#ffdf9c, #e9aa56);
+}
+.game[data-design='chronik'] .rur-actions i {
+  transform: rotate(45deg);
+  width: 5px;
+  height: 5px;
+}
+.game[data-design='chronik'] .rur-actions button div {
+  gap: 6px;
+}
+.game[data-design='chronik'] .rur-bar i {
+  filter: sepia(0.55);
+}
+.game[data-design='chronik'] .rur-brand {
+  font-style: italic;
+}
+
+.game[data-design='atlas'] {
+  --surface: #f9fcf8;
+  --raised: #eef5f2;
+  --active: #d1ede5;
+  --edge: #b9d1c9;
+  --text: #123433;
+  --muted: #42605c;
+  --mint: #006b5b;
+  --contrast: #fff;
+}
+.game[data-design='atlas'] .rur-stats svg {
+  color: #11685f;
+}
+.game[data-design='atlas'] .rur-stats button:first-child svg {
+  color: #ac6724;
+}
+.game[data-design='atlas'] .rur-bar i {
+  filter: saturate(1.3) brightness(0.71);
+}
+.game[data-design='atlas'] .rur-actions button {
+  border-top: 3px solid var(--action);
+  border-radius: 3px;
+}
+.game[data-design='atlas'] .rur-actions button[aria-pressed='true'] {
+  box-shadow: inset 0 0 0 1px var(--action);
+}
+.game[data-design='atlas'] .rur-bar b,
+.game[data-design='atlas'] .rur-stats b {
+  font-family: Consolas, monospace;
+}
+.game[data-design='atlas'] .rur-goal {
+  border-left: 4px solid var(--mint);
+}
+.game[data-design='atlas'] .rur-brand span svg + svg {
+  display: none;
+}
+.game[data-design='atlas'] .rur-brand svg {
+  width: 28px;
+  height: 28px;
+}
+
+.game[data-design='bluete'] {
+  --surface: #342647;
+  --raised: #503960;
+  --active: #664775;
+  --edge: #9475a3;
+  --text: #fffaff;
+  --muted: #eadff5;
+  --mint: #ffdb54;
+  --contrast: #302144;
+  --pip: #392649;
+  --empty: #39264935;
+  font-family: 'Trebuchet MS', system-ui, sans-serif;
+}
+.game[data-design='bluete'] :is(.rur-brand, .rur-goal strong, .rur-sheet h2) {
+  font-weight: 900;
+}
+.game[data-design='bluete'] .rur-brand span svg {
+  color: #ff88ac;
+}
+.game[data-design='bluete'] .rur-brand span svg + svg {
+  color: #5ce8ff;
+}
+.game[data-design='bluete'] .rur-actions button {
+  background: var(--action);
+  color: #32223f;
+  font-weight: 800;
+  border: 2px solid #fff9;
+  border-bottom: 4px solid #0003;
+  box-shadow: 0 3px 0 #16142c;
+}
+.game[data-design='bluete'] .rur-actions button:is(:hover, [aria-pressed='true']):not(:disabled) {
+  background: color-mix(in srgb, var(--action) 75%, white);
+  color: #32223f;
+  border-color: white;
+}
+.game[data-design='bluete'] .rur-actions svg {
+  color: #382647;
+  stroke-width: 2.6px;
+}
+.game[data-design='bluete'] .rur-actions i {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+}
+.game[data-design='bluete'] :is(.rur-goal, .rur-mini, .rur-tools, .rur-sheet, .rur-dialog, .rur-primary) {
+  border: 2px solid #fff7;
+  box-shadow: 0 4px 0 #301e4988;
+}
+.game[data-design='bluete'] .rur-primary {
+  background: #ffcf43;
+}
+.game[data-design='bluete'] .rur-bar > div + div {
+  height: 7px;
+}
+@media (min-width: 1120px) {
+  .game[data-design='atlas'] .rur-actions button {
+    display: grid;
+    grid-template-columns: 30px auto;
+    grid-template-rows: 1fr 1fr;
+    height: 62px;
+    column-gap: 4px;
+    row-gap: 0;
+    justify-items: start;
+  }
+  .game[data-design='atlas'] .rur-actions svg {
+    grid-row: span 2;
+  }
+  .game[data-design='atlas'] .rur-actions button span {
+    align-self: end;
+  }
+  .game[data-design='atlas'] .rur-actions button div {
+    align-self: start;
+    margin-top: 8px;
+  }
+}
+@media (max-width: 1190px) {
+  .design-menu > button span {
+    display: none;
+  }
+}
+@media (max-width: 995px) {
+  .game .rur-head {
+    gap: 4px;
+  }
+}
+@media (max-width: 890px) {
+  .game .rur-actions i {
+    max-width: 5px;
+  }
+  .game[data-design='chronik'] .rur-actions button div {
+    gap: 4px;
+  }
+}
+@media (max-width: 405px) {
+  .game .rur-date svg {
+    display: none;
+  }
+  .game .rur-options button {
+    min-width: 38px;
+    padding-inline: 5px;
+  }
+  .game .design-menu > div {
+    right: -64px;
+  }
+}
+@media (max-width: 350px) {
+  .game .rur-brand span {
+    display: none;
+  }
+  .game .rur-brand {
+    font-size: 15px;
+  }
+  .game .rur-date {
+    font-size: 11px;
+  }
+}
+@media (max-height: 560px) {
+  .game .design-menu > div {
+    right: -55px;
+  }
+}

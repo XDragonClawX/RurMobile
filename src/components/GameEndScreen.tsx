@@ -3,11 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * GameEndScreen — shown when year >= 2041.
- * WIN  : globalWrrl >= 65% && citizenAcceptance >= 55%
- * LOSS : otherwise (ecological collapse or social collapse)
+ * WIN  : all of BALANCE.goals are met
+ * LOSS : otherwise
  */
 
 import React from 'react';
+import { BALANCE } from '../gameData';
 import { GameStats, Species } from '../types';
 
 interface Props {
@@ -31,13 +32,13 @@ export function GameEndScreen({ won, stats, speciesList, onRestart }: Props) {
     {
       label: 'WRRL Gewässerqualität',
       value: `${stats.globalWrrl}%`,
-      met: stats.globalWrrl >= 65,
+      met: stats.globalWrrl >= BALANCE.goals.water,
       icon: '💧',
     },
     {
       label: 'Bürgerakzeptanz',
       value: `${stats.citizenAcceptance}%`,
-      met: stats.citizenAcceptance >= 55,
+      met: stats.citizenAcceptance >= BALANCE.goals.acceptance,
       icon: '🤝',
     },
     {
@@ -55,7 +56,7 @@ export function GameEndScreen({ won, stats, speciesList, onRestart }: Props) {
     {
       label: 'Durchgängigkeit Rur',
       value: `${stats.continuity}%`,
-      met: stats.continuity >= 40,
+      met: stats.continuity >= BALANCE.goals.continuity,
       icon: '🐟',
     },
     {
@@ -68,7 +69,7 @@ export function GameEndScreen({ won, stats, speciesList, onRestart }: Props) {
 
   const metCount = scoreRows.filter(r => r.met).length;
   const starRating = won
-    ? metCount >= 5 ? 3 : metCount >= 3 ? 2 : 1
+    ? metCount >= 6 ? 3 : metCount >= 5 ? 2 : 1
     : 0;
 
   return (

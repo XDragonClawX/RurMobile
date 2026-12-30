@@ -1,0 +1,105 @@
+import type { ActionCard, ClimateEvent, GameStats, Quest, ResearchNode, TileData } from './types';
+import {
+  BUILDINGS_CATALOG,
+  CLIMATE_EVENTS_DATA,
+  FACTORY_MODES,
+  INITIAL_ACTION_CARDS,
+  RESEARCH_TECH_TREE,
+  STAKEHOLDER_QUESTS_DATA,
+} from './gameData';
+import { GRID_SIZE, initialStats } from './rules';
+
+const KEY = 'rurnova-save';
+/** Raise this when older saves can no longer be read. They are then ignored. */
+const VERSION = 1;
+
+export interface SavedGame {
+  grid: TileData[][];
+  stats: GameStats;
+  cards: ActionCard[];
+  researchNodes: ResearchNode[];
+  quests: Quest[];
+  /** An event still waiting for an answer. */
+  event: ClimateEvent | null;
+}
+
+/** Returns false if the browser refuses to store data. */
+export function saveGame({ grid, stats, cards, researchNodes, quests, event }: SavedGame) {
+  // Names, prices and texts stay in gameData.ts, so later changes there also reach saved games.
+  const data = {
+    version: VERSION,
+    grid,
+    stats,
+    cards: cards.map(({ id, position, strength, usedInRound }) => ({ id, position, strength, usedInRound })),
+    research: researchNodes.filter((n) => n.unlocked).map((n) => n.id),
+    quests: quests.filter((q) => q.status === 'completed').map((q) => q.id),
+    event: event?.id ?? null,
+  };
+  try {
+    localStorage.setItem(KEY, JSON.stringify(data));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function clearSave() {
+  try {
+    localStorage.removeItem(KEY);
+  } catch {
+    // Without storage there is nothing to clear.
+  }
+}
+
+const terrains = ['Water', 'Wiese', 'Auwald', 'Acker', 'Gewerbe', 'Siedlung'];
+const floodRisks = ['Niedrig', 'Mittel', 'Hoch'];
+const validTile = (t: TileData, x: number, y: number) =>
+  t.x === x &&
+  t.y === y &&
+  terrains.includes(t.terrain) &&
+  floodRisks.includes(t.flood_risk) &&
+  [t.wrrl_quality, t.ffh_value, t.moisture].every(Number.isFinite) &&
+  (t.buildingId === null || t.buildingId === 'factory' || BUILDINGS_CATALOG.some((b) => b.id === t.buildingId));
+
+function validStats(stats: GameStats) {
+  const numbers = Object.entries(initialStats()).filter(([, value]) => typeof value === 'number');
+  return (
+    numbers.every(([key]) => Number.isFinite(stats[key as keyof GameStats])) &&
+    Object.hasOwn(FACTORY_MODES, stats.paperFactoryMode) &&
+    stats.gamePhase === 'playing'
+  );
+}
+
+/** Returns null if there is no save or if it cannot be used. */
+export function loadGame(): SavedGame | null {
+  try {
+    const data = JSON.parse(localStorage.getItem(KEY) ?? 'null');
+    if (data?.version !== VERSION) return null;
+    const grid: TileData[][] = data.grid;
+    const gridValid =
+      grid.length === GRID_SIZE &&
+      grid.every((row, y) => row.length === GRID_SIZE && row.every((t, x) => validTile(t, x, y)));
+    if (!gridValid || !validStats(data.stats)) return null;
+
+    const cards = INITIAL_ACTION_CARDS.map((card) => {
+      const saved = data.cards.find((c: ActionCard) => c.id === card.id);
+      return { ...card, position: saved.position, strength: saved.strength, usedInRound: saved.usedInRound };
+    }).sort((a, b) => a.position - b.position);
+    if (!cards.every((c, i) => c.position === i && c.strength === i + 1)) return null;
+
+    return {
+      grid,
+      stats: data.stats,
+      cards,
+      researchNodes: RESEARCH_TECH_TREE.map((n) =>
+        data.research.includes(n.id) ? { ...n, unlocked: true, progress: 100 } : n,
+      ),
+      quests: STAKEHOLDER_QUESTS_DATA.map((q) =>
+        data.quests.includes(q.id) ? { ...q, status: 'completed' } : q,
+      ),
+      event: CLIMATE_EVENTS_DATA.find((e) => e.id === data.event) ?? null,
+    };
+  } catch {
+    return null;
+  }
+}

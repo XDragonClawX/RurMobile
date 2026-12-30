@@ -3,7 +3,26 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { BuildingType, ActionCard, ResearchNode, Quest, ClimateEvent, Species, TerrainType } from './types';
+import { BuildingType, ActionCard, ResearchNode, Quest, ClimateEvent, Species, TerrainType, TileData } from './types';
+
+/** Central tuning values. Check changes with `npm run balance`. */
+export const BALANCE = {
+  /** All three must hold at the end of 2040. */
+  goals: { water: 65, acceptance: 55, continuity: 60 },
+  baseIncome: 3,
+  /** Funding card: base + strength. */
+  fundingBase: 1,
+  /** Continuity points per fish pass, ramp or reconnected oxbow. */
+  continuityPerMeasure: 8,
+  /** Each measure of the same kind already built makes the next one this much more expensive. */
+  repeatSurcharge: 3,
+  /** Only this many measures of each kind earn money. */
+  earningCopies: 1,
+  /** Quality class lost per quarter and % climate risk on river tiles without a measure. */
+  riverPressure: 0.0003,
+  /** Chance of an event per quarter: base + climate risk (in %) * perRisk. */
+  events: { base: 0.15, perRisk: 0.004 },
+};
 
 export const BUILDINGS_CATALOG: BuildingType[] = [
   // 🌿 ecology
@@ -14,7 +33,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'ecology',
     icon: '〰️',
     description: 'Verbindet alte Flussschleifen wieder mit der Rur.',
-    effect: '+5% WRRL-Güte, +8% FFH-Wert, +4% Durchgängigkeit.',
+    effect: 'FFH +15 vor Ort, Durchgängigkeit +8 Punkte.',
     allowedTerrain: ['Water', 'Auwald', 'Wiese'] as TerrainType[]
   },
   {
@@ -24,7 +43,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'ecology',
     icon: '🌲',
     description: 'Pflanzt standortgerechte Erlen & Eschen am See/Flussufer.',
-    effect: '+3% FFH, +5% Feuchtigkeit, speichert CO₂ (−5t).',
+    effect: 'FFH +15, Feuchtigkeit +5, bindet CO₂.',
     allowedTerrain: ['Wiese', 'Auwald', 'Acker'] as TerrainType[]
   },
   {
@@ -34,7 +53,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'ecology',
     icon: '🪵',
     description: 'Sorgt für Struktur & Verstecke im Flusslauf.',
-    effect: '+6% Artenvielfalt, +3% WRRL-Güte, geringe Kosten.',
+    effect: 'FFH +15, verbessert die Güte am Wasser.',
     allowedTerrain: ['Water', 'Auwald'] as TerrainType[]
   },
   {
@@ -44,7 +63,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'ecology',
     icon: '🏞️',
     description: 'Beseitigt steinerne Uferbefestigungen für mehr Dynamik.',
-    effect: '+7% WRRL, +4% FFH-Wert, senkt Flutrisiko.',
+    effect: 'FFH +15, geringeres Flutrisiko, Eisvogel +10.',
     allowedTerrain: ['Water', 'Auwald', 'Wiese'] as TerrainType[]
   },
   {
@@ -54,7 +73,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'ecology',
     icon: '🪨',
     description: 'Schüttet Flusskies an Ausgängen von Bächen auf.',
-    effect: '+8% Forellen-Bestand, +2% WRRL-Güte, billig.',
+    effect: 'FFH +15, Bachforelle +10 Punkte.',
     allowedTerrain: ['Water', 'Auwald'] as TerrainType[]
   },
 
@@ -66,7 +85,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'water',
     icon: '🐟',
     description: 'Ermöglicht Fischen das Umgehen von Wehren.',
-    effect: '+15% Durchgängigkeit des gesamten Flusses!',
+    effect: 'Durchgängigkeit +8, bessere Wasserqualität.',
     allowedTerrain: ['Water'] as TerrainType[]
   },
   {
@@ -76,7 +95,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'water',
     icon: '🌊',
     description: 'Gibt dem Strom Platz, sich bei Hochwasser auszubreiten.',
-    effect: 'Maximaler Hochwasserschutz im gesamten Segment, +8% FFH.',
+    effect: 'Senkt das Flutrisiko hier und auf Nachbarfeldern.',
     allowedTerrain: ['Wiese', 'Acker', 'Auwald'] as TerrainType[]
   },
   {
@@ -86,7 +105,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'water',
     icon: '💧',
     description: 'Gesteuerter Überflutungsbereich bei Starkregen.',
-    effect: 'Senkt das Klimarisiko drastisch um 15%.',
+    effect: 'Ab dem nächsten Quartal: Klimarisiko −15 Punkte. Hilft bei Hochwasser.',
     allowedTerrain: ['Wiese', 'Acker', 'Auwald'] as TerrainType[]
   },
   {
@@ -96,7 +115,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'water',
     icon: '〰️',
     description: 'Ersetzt stufenartige Abstürze im Flussbett.',
-    effect: '+10% Durchgängigkeit, −1 € Rabatt ab Forschung.',
+    effect: 'Durchgängigkeit +8, mit Forschung 1 € günstiger.',
     allowedTerrain: ['Water'] as TerrainType[]
   },
   {
@@ -106,7 +125,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'water',
     icon: '⚗️',
     description: 'Puffert Schmutz- & Regenwassereintrag bei Extremwetter.',
-    effect: '+5% Biotopsicherheit, stoppt akuten Bakterieneintrag.',
+    effect: 'Biotopsicherheit +5 Punkte.',
     allowedTerrain: ['Wiese', 'Acker', 'Gewerbe'] as TerrainType[]
   },
 
@@ -118,7 +137,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'fauna',
     icon: '🦫',
     description: 'Schafft Ruhezonen für den eurasischen Baumeister.',
-    effect: '+15% Biber-Bestand, +5% Artenvielfalt.',
+    effect: 'Biberbestand +20 Punkte.',
     allowedTerrain: ['Auwald', 'Wiese', 'Water'] as TerrainType[]
   },
   {
@@ -128,7 +147,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'fauna',
     icon: '🐟',
     description: 'Züchtet Junglachse für die Auswilderung in der Rur.',
-    effect: 'Erhöht Lachs-Vorkommen massiv (braucht Durchgängigkeit!)',
+    effect: 'Ermöglicht die Rückkehr des Lachses bei freier Wanderroute.',
     researchRequired: 'lachs_nrw',
     allowedTerrain: ['Water', 'Auwald'] as TerrainType[]
   },
@@ -139,7 +158,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'fauna',
     icon: '🐦',
     description: 'Steile Brutwände an abgelegenen Prallufern einrichten.',
-    effect: '+20% Eisvogel-Bestand, hohe Symbolwirkung (+4% Akzeptanz).',
+    effect: 'Eisvogel +15, Akzeptanz +4 Punkte.',
     allowedTerrain: ['Auwald', 'Water'] as TerrainType[]
   },
   {
@@ -149,7 +168,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'fauna',
     icon: '🌸',
     description: 'Nahrungs- & Nistplätze für heimische Bestäuber.',
-    effect: '+10% Feuerfalter, sehr billig zu bauen.',
+    effect: 'Feuerfalter +15 Punkte.',
     allowedTerrain: ['Wiese', 'Acker', 'Auwald'] as TerrainType[]
   },
   {
@@ -159,7 +178,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'fauna',
     icon: '🏕️',
     description: 'Bürgerbündnis & Lehrpfad für Umweltbildung.',
-    effect: '+22% Bürgerakzeptanz, dämpft den NIMBY-Effekt.',
+    effect: 'Bürgerakzeptanz +22 Punkte.',
     allowedTerrain: ['Wiese', 'Auwald', 'Acker', 'Siedlung'] as TerrainType[]
   },
 
@@ -171,7 +190,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'tourism',
     icon: '🏕️',
     description: 'Naturerbe-Pfad mit begrenztem Zugang für Wanderer.',
-    effect: '+1€ Rundeneinkommen, +6% Akzeptanz, −1% FFH-Druck.',
+    effect: '+1 €/Quartal, Akzeptanz +6 Punkte.',
     allowedTerrain: ['Wiese', 'Auwald', 'Acker'] as TerrainType[]
   },
   {
@@ -181,7 +200,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'tourism',
     icon: '🧱',
     description: 'Großes Infocenter mit Gastronomie & Ausstellungen.',
-    effect: '+2€ Rundeneinkommen, +12% Akzeptanz.',
+    effect: '+2 €/Quartal, Akzeptanz +12 Punkte.',
     allowedTerrain: ['Wiese', 'Acker', 'Siedlung', 'Gewerbe'] as TerrainType[]
   },
   {
@@ -191,7 +210,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'tourism',
     icon: '🏕️',
     description: 'Zeltwiese mit biologischer Abwasserklärung.',
-    effect: '+1€ Einkommen, +5% Akzeptanz.',
+    effect: '+1 €/Quartal, Akzeptanz +5 Punkte.',
     allowedTerrain: ['Wiese', 'Auwald'] as TerrainType[]
   },
   {
@@ -201,7 +220,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'tourism',
     icon: '🛶',
     description: 'Gesteuerte Wässerungsstelle mit ausgewiesenen Schongebieten.',
-    effect: '+1€ Einkommen, +4% Akzeptanz.',
+    effect: '+1 €/Quartal, Akzeptanz +4 Punkte.',
     allowedTerrain: ['Water', 'Auwald', 'Wiese'] as TerrainType[]
   },
 
@@ -213,7 +232,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'economy',
     icon: '☀️',
     description: 'Zerstörungsfreie Fischschnecken-Turbine am Wehr.',
-    effect: '+2€ Einkommen, +10% Erneuerbare, schmerzt das WRRL etwas.',
+    effect: '+2 €/Quartal, Erneuerbare +10, lokale Gewässergüte sinkt.',
     allowedTerrain: ['Water'] as TerrainType[]
   },
   {
@@ -223,7 +242,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'economy',
     icon: '☀️',
     description: 'Photovoltaikanlage auf vormaligen Kies-Brachflächen.',
-    effect: '+12% Erneuerbare, −25t CO₂; reduziert Ackerfläche.',
+    effect: 'Erneuerbare +12 Punkte, CO₂ −25 t.',
     allowedTerrain: ['Acker', 'Wiese', 'Gewerbe'] as TerrainType[]
   },
   {
@@ -233,7 +252,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'economy',
     icon: '🌬️',
     description: 'Windrad im Hügelland aus genossenschaftlicher Hand.',
-    effect: '+15% Erneuerbare, −35t CO₂; mäßige Akzeptanz.',
+    effect: 'Erneuerbare +15 Punkte, CO₂ −35 t.',
     allowedTerrain: ['Wiese', 'Acker'] as TerrainType[]
   },
   {
@@ -243,7 +262,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'economy',
     icon: '🚜',
     description: 'Gülle- & Düngereinsatz für maximalen Getreideertrag.',
-    effect: '+3€ Einkommen, aber ⚠ −8% WRRL-Güte (Überdüngung).',
+    effect: '+2 €/Quartal, belastet das Wasser auf gleicher Höhe.',
     allowedTerrain: ['Acker', 'Wiese'] as TerrainType[]
   },
   {
@@ -253,7 +272,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'economy',
     icon: '🐄',
     description: 'Robustes Glanvieh erhält Offenländer ohne Kunstdünger.',
-    effect: '+1€ Einkommen, +5% FFH, harmonisch mit Naturschutz.',
+    effect: '+1 €/Quartal, FFH +5, Feuerfalter +12.',
     allowedTerrain: ['Wiese', 'Acker', 'Auwald'] as TerrainType[]
   },
   {
@@ -263,7 +282,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'economy',
     icon: '⚗️',
     description: 'Modernisierung der 4. Reinigungsstufe gegen Medikamente.',
-    effect: 'Anheben der WRRL-Güte um massive +12% in Düren Mitte.',
+    effect: 'Verbessert die Gewässergüte im Mittellauf um bis zu 12 Punkte.',
     allowedTerrain: ['Gewerbe', 'Siedlung', 'Wiese'] as TerrainType[]
   },
 
@@ -275,7 +294,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'infrastructure',
     icon: '🚇',
     description: 'Erschließt abgelegene Uferteile für CO₂-freie Mobilität.',
-    effect: 'Gibt 1 € Logistikrabatt für umgebende Bauten, −10t CO₂.',
+    effect: '1 € Erstattung bei angrenzenden Bauten, CO₂ −10 t.',
     allowedTerrain: ['Wiese', 'Acker', 'Siedlung', 'Gewerbe', 'Auwald'] as TerrainType[]
   }
 ];
@@ -297,7 +316,7 @@ export const RESEARCH_TECH_TREE: ResearchNode[] = [
     cost: 5,
     unlocked: false,
     requirements: [],
-    effect: 'Biber-Konflikte halbe Kosten, doppelte Naturpunkte',
+    effect: 'Biberbestand +10 Punkte. Voraussetzung für die Auen-Vitalisierung.',
     progress: 0
   },
   {
@@ -306,7 +325,7 @@ export const RESEARCH_TECH_TREE: ResearchNode[] = [
     cost: 8,
     unlocked: false,
     requirements: [],
-    effect: 'Schaltet Lachs-Zuchtstation frei, +30% Lachs-Erfolg',
+    effect: 'Schaltet die Lachs-Zuchtstation frei.',
     progress: 0
   },
   {
@@ -315,7 +334,7 @@ export const RESEARCH_TECH_TREE: ResearchNode[] = [
     cost: 6,
     unlocked: false,
     requirements: [],
-    effect: 'Sohlgleiten werden 1 € günstiger, +10 FFH-Flusspunkte',
+    effect: 'Sohlgleiten kosten 1 € weniger.',
     progress: 0,
     buildingCostReduction: { buildingId: 'sohlgleite', reduction: 1 }
   },
@@ -325,7 +344,7 @@ export const RESEARCH_TECH_TREE: ResearchNode[] = [
     cost: 8,
     unlocked: false,
     requirements: [],
-    effect: '+15% Erneuerbare, dämpft den CO₂-Fussabdruck',
+    effect: 'Anteil erneuerbarer Energien +15 Punkte.',
     progress: 0
   },
   {
@@ -334,7 +353,7 @@ export const RESEARCH_TECH_TREE: ResearchNode[] = [
     cost: 10,
     unlocked: false,
     requirements: ['biber_management'],
-    effect: 'Polder geben 100% Hochwasserschutz, Auwälder wachsen schneller',
+    effect: 'Senkt das Klimarisiko ab dem nächsten Quartal um 10 Punkte.',
     progress: 0
   },
   {
@@ -343,7 +362,7 @@ export const RESEARCH_TECH_TREE: ResearchNode[] = [
     cost: 12,
     unlocked: false,
     requirements: ['sohlgleiten_tech'],
-    effect: 'Klärwerk-Upgrade gratis Unterhalt, WRRL +10% Bonus',
+    effect: 'Neue Kläranlagen-Upgrades verbessern die Güte im Mittellauf um bis zu 10 weitere Punkte.',
     progress: 0
   },
   {
@@ -352,7 +371,7 @@ export const RESEARCH_TECH_TREE: ResearchNode[] = [
     cost: 10,
     unlocked: false,
     requirements: ['green_energy_tech'],
-    effect: '−15t CO2 pro Runde, +10% Bürgerakzeptanz',
+    effect: 'CO₂ −15 t, Bürgerakzeptanz +10 Punkte.',
     progress: 0
   },
   {
@@ -361,7 +380,7 @@ export const RESEARCH_TECH_TREE: ResearchNode[] = [
     cost: 18,
     unlocked: false,
     requirements: ['lachs_nrw', 'mikroschadstoffe'],
-    effect: 'Schaltet Fabrik-Option "Vollständige Renaturierung" frei',
+    effect: 'Schaltet die Renaturierung von Schoellershammer frei.',
     progress: 0
   }
 ];
@@ -373,7 +392,7 @@ export const BIOTOP_SPECIES: Species[] = [
     color: 'var(--eco)',
     dotColor: '#4aab82',
     locked: false,
-    requirementsText: 'Braucht sauberes Wasser (WRRL und FFH im Oberlauf > 50%)'
+    requirementsText: 'Sauberes Wasser im Oberlauf und Kieslaichbetten fördern den Bestand.'
   },
   {
     name: 'Eurasischer Biber',
@@ -381,7 +400,7 @@ export const BIOTOP_SPECIES: Species[] = [
     color: 'var(--fau)',
     dotColor: '#c4763a',
     locked: false,
-    requirementsText: 'Benötigt Auwälder (mind. 3 Auwald-Zellen platziert)'
+    requirementsText: 'Profitiert von mindestens fünf Auwaldfeldern, Schutzstationen und Biber-Management.'
   },
   {
     name: 'Blauschillernder Feuerfalter',
@@ -389,7 +408,7 @@ export const BIOTOP_SPECIES: Species[] = [
     color: 'var(--res)',
     dotColor: '#8a6ab8',
     locked: false,
-    requirementsText: 'Nistet auf extensivem Grünland (Spezial-Blühstreifen nötig)'
+    requirementsText: 'Profitiert von Insektenhotels und extensiven Weiden.'
   },
   {
     name: 'Eisvogel',
@@ -397,7 +416,7 @@ export const BIOTOP_SPECIES: Species[] = [
     color: 'var(--wat)',
     dotColor: '#4a8fc4',
     locked: false,
-    requirementsText: 'Steilufer ohne Plattenverbau (Ufer-Entfesselungen am Wasser)'
+    requirementsText: 'Nisthilfen und entfesselte Ufer fördern die Brut.'
   },
   {
     name: 'Atlantischer Lachs 🔒',
@@ -405,7 +424,7 @@ export const BIOTOP_SPECIES: Species[] = [
     color: 'var(--ink-3)',
     dotColor: '#b08a5a',
     locked: true,
-    requirementsText: 'Braucht Durchgängigkeit ≥ 60%, Zuchtstation, Fabrik-Transformation'
+    requirementsText: 'Benötigt 60 % Durchgängigkeit, Lachsprogramm und Zuchtstation. Die Fabrik darf nicht im Vollbetrieb sein.'
   }
 ];
 
@@ -417,22 +436,23 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
     description: 'Unerwartete Regenmassen überfordern die Rur-Deiche! In Jülich drohen Keller vollzulaufen. Wie reagiert die Renaturierungsbehörde?',
     choices: [
       {
-        text: 'Nichts tun (Kostet nichts)',
+        text: 'Nichts tun (kostenlos)',
         cost: 0,
-        effectText: 'Ufernahe Weiden überschwemmt, Bürgerakzeptanz sinkt um 15%, FFH-Wert verliert 8%.',
-        effect: { acceptanceChange: -15, ffhChange: -8, natureChange: -4 }
+        effectText: 'Ufernahe Weiden stehen unter Wasser. Akzeptanz −10 Punkte, FFH −3 Punkte.',
+        effect: { acceptanceChange: -10, ffhChange: -3, natureChange: -4 }
       },
       {
-        text: 'Notdeiche errichten lassen (Kostet 8 €)',
-        cost: 8,
-        effectText: 'Stabilisiert die Siedlungen. Keine Akzeptanzverluste, aber hoher Budget-Aderlass.',
-        effect: { budgetChange: -8, acceptanceChange: 5 }
+        text: 'Notdeiche errichten lassen (6 €)',
+        cost: 6,
+        effectText: 'Schützt die Siedlungen. Die Akzeptanz bleibt stabil.',
+        effect: { budgetChange: -6 }
       },
       {
-        text: 'Aktivieren von Flutpoldern (Kostet 3 €)',
-        cost: 3,
-        effectText: 'Perfekte Verteilung! Hochwasser weicht sanft in Flutwiesen aus. +10% Akzeptanz, +8% FFH.',
-        effect: { budgetChange: -3, acceptanceChange: 10, ffhChange: 8, natureChange: 8 }
+        text: 'Eigene Flutpolder aktivieren (2 €)',
+        cost: 2,
+        requiredBuildingId: 'polder',
+        effectText: 'Das Hochwasser weicht in deine Polder aus. Akzeptanz +2 Punkte, FFH +1 Punkt.',
+        effect: { budgetChange: -2, acceptanceChange: 2, ffhChange: 1, natureChange: 4 }
       }
     ]
   },
@@ -443,23 +463,23 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
     description: 'Die Pegel der Rur fallen auf Rekordtiefststände! Das Wasser erwärmt sich rapide, Fische drohen zu ersticken.',
     choices: [
       {
-        text: 'Tiefenwasser-Zuleitung anordnen (4 €)',
-        cost: 4,
-        effectText: 'Kühles Tiefenwasser aus Talsperren stabilisiert den Fluss. WRRL verbessert sich um 5%.',
-        effect: { budgetChange: -4, wrrlChange: 5 }
+        text: 'Tiefenwasser-Zuleitung anordnen (5 €)',
+        cost: 5,
+        effectText: 'Kühles Talsperrenwasser stabilisiert den Fluss. Gewässergüte +1 Punkt.',
+        effect: { budgetChange: -5, wrrlChange: 1 }
       },
       {
-        text: 'Beschränkung der Entnahme (Kostet 0 €)',
+        text: 'Wasserentnahme beschränken (kostenlos)',
         cost: 0,
-        effectText: 'Industrie & Farmer klagen lautstark! Akzeptanz sinkt um 10%, dafür atmet das Ökosystem auf (+4% FFH).',
-        effect: { acceptanceChange: -10, ffhChange: 4 }
+        effectText: 'Industrie und Landwirte klagen lautstark. Akzeptanz −7 Punkte, FFH +1 Punkt.',
+        effect: { acceptanceChange: -7, ffhChange: 1 }
       },
       {
         text: 'Not-Abfischung & Beschattung (3 🧪)',
         cost: 0,
         researchCost: 3,
-        effectText: 'Dank Forschungserkenntnissen retten wir die Bachforellen. +12% Forellenbestand, +5% FFH.',
-        effect: { researchChange: -3, ffhChange: 5, natureChange: 10 }
+        effectText: 'Dank Forschung überleben die Bachforellen. FFH +1 Punkt, 5 Naturpunkte.',
+        effect: { researchChange: -3, ffhChange: 1, natureChange: 5 }
       }
     ]
   },
@@ -470,49 +490,49 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
     description: 'Ein frisch ansässiger Biber hat das Entwässerungsrohr eines Bauern verstopft. Die Wiese steht komplett unter Wasser. Der Bauer ist wütend!',
     choices: [
       {
-        text: 'Biber vertreiben oder schießen (Kostet 0 €)',
+        text: 'Biber vertreiben (kostenlos)',
         cost: 0,
-        effectText: 'Bauer ist glücklich (+10% Akzeptanz), aber schmerzt den Artenschutz massiv (Biber-Bestand bricht ein).',
-        effect: { acceptanceChange: 10, ffhChange: -12 }
+        effectText: 'Der Bauer ist zufrieden, Naturschützer sind entsetzt. Akzeptanz −3 Punkte, FFH −5 Punkte.',
+        effect: { acceptanceChange: -3, ffhChange: -5 }
       },
       {
-        text: 'Drainagen-Biberberater entsenden (3 €)',
+        text: 'Biberberater entsenden (3 €)',
         cost: 3,
-        effectText: 'Installation eines "Drahtkorbs". Rohr bleibt frei, Biber darf bleiben. +10% FFH, +12% Akzeptanz.',
-        effect: { budgetChange: -3, ffhChange: 10, acceptanceChange: 12, natureChange: 5 }
+        effectText: 'Ein Drahtkorb hält das Rohr frei, der Biber bleibt. Akzeptanz +1 Punkt, FFH +1 Punkt.',
+        effect: { budgetChange: -3, ffhChange: 1, acceptanceChange: 1, natureChange: 3 }
       },
       {
-        text: 'Weidensubvention als Ausgleich zahlen (0 €)',
-        cost: 0,
-        effectText: 'Die Weide wird einfach in eine Biodiversitätswiese konvertiert. Kostet nichts dank Biberplanforschung. +15% FFH!',
-        effect: { ffhChange: 15, natureChange: 12 }
+        text: 'Wiese ankaufen und vernässen (7 €)',
+        cost: 7,
+        effectText: 'Aus der Weide wird eine Biodiversitätswiese. FFH +3 Punkte, 8 Naturpunkte.',
+        effect: { budgetChange: -7, ffhChange: 3, natureChange: 8 }
       }
     ]
   },
   {
     id: 'buergerprotest',
-    title: 'NIMBY Protest: "Kein Auenurwald vor unserem Fenster!"',
+    title: 'Protest: „Kein Auwald vor unserem Fenster!“',
     type: 'Bürgerprotest',
     description: 'Bürger fürchten Stechmücken-Plagen und entgangene Ackernutzungen durch die neuen Auenwaldprojekte.',
     choices: [
       {
-        text: 'Projekt reduzieren (Kostet 0 €)',
+        text: 'Protest aussitzen (kostenlos)',
         cost: 0,
-        effectText: 'Protest flaut ab, Bürger sind besänftigt. Aber Renaturierung stagniert (-4% FFH).',
-        effect: { acceptanceChange: 10, ffhChange: -4 }
+        effectText: 'Der Unmut wächst. Akzeptanz −8 Punkte.',
+        effect: { acceptanceChange: -8 }
       },
       {
-        text: 'Bürger-Lehrpfad & Umweltzentrum bauen (10 €)',
-        cost: 10,
-        effectText: 'Stellt Kritiker in die Verantwortung. Akzeptanz schießt um 25% nach oben.',
-        effect: { budgetChange: -10, acceptanceChange: 25, natureChange: 15 }
+        text: 'Bürgerfest und Lehrpfad-Führung (6 €)',
+        cost: 6,
+        effectText: 'Kritiker lernen das Projekt kennen. Akzeptanz +3 Punkte.',
+        effect: { budgetChange: -6, acceptanceChange: 3, natureChange: 3 }
       },
       {
-        text: 'Wissenschaftlicher Vortragsabend (2 🧪)',
+        text: 'Wissenschaftlicher Vortragsabend (3 🧪)',
         cost: 0,
-        researchCost: 2,
-        effectText: 'Sorgt für begründete Aufklärung. Nimmt den Wind aus den Segeln der Initiatoren. +12% Akzeptanz.',
-        effect: { researchChange: -2, acceptanceChange: 12 }
+        researchCost: 3,
+        effectText: 'Fakten entkräften die Sorgen. Akzeptanz +1 Punkt.',
+        effect: { researchChange: -3, acceptanceChange: 1 }
       }
     ]
   }
@@ -522,8 +542,8 @@ export const STAKEHOLDER_QUESTS_DATA: Quest[] = [
   {
     id: 'quest_schoellershammer',
     title: 'Schoellershammer Pfad',
-    description: 'Modernisiere die Papierfabrik Schoellershammer oder rüste sie um, um die schädliche Belastung in Düren-Mitte zu drosseln.',
-    rewardText: 'Belohnung: +6 🧪 Forschungspunkte & +10% WRRL-Güte in ganz Düren.',
+    description: 'Beende den Vollbetrieb der Papierfabrik Schoellershammer in der Bilanz.',
+    rewardText: '6 Forschungspunkte · 15 Naturpunkte · 5 % Akzeptanz',
     status: 'active',
     reward: { research: 6, nature: 15, acceptance: 5 }
   },
@@ -531,7 +551,7 @@ export const STAKEHOLDER_QUESTS_DATA: Quest[] = [
     id: 'quest_mikroschadstoffe',
     title: 'Mikroschadstoffe drosseln',
     description: 'Baue ein Kläranlagen-Upgrade im mittleren Flusssegment, um pharmazeutische Rückstände abzufangen.',
-    rewardText: 'Belohnung: +12% globale Gewässerqualität (WRRL), +5% Akzeptanz.',
+    rewardText: '4 € · 2 Forschungspunkte · 20 Naturpunkte · 5 % Akzeptanz',
     status: 'available',
     requiredBuildingId: 'klaerwerk_upgrade',
     reward: { budget: 4, research: 2, nature: 20, acceptance: 5 }
@@ -539,8 +559,8 @@ export const STAKEHOLDER_QUESTS_DATA: Quest[] = [
   {
     id: 'quest_rurtalbahn',
     title: 'Rurtalbahn Ausbau',
-    description: 'Errichte einen Rurtalbahn-Haltepunkt an einer Zelle im landschaftlich reizvollen Oberlauf (y > 10).',
-    rewardText: 'Belohnung: Reduziert Transportkosten umgebender Bauten dauerhaft um 1€.',
+    description: 'Errichte einen Rurtalbahn-Haltepunkt im Oberlauf bei Kreuzau oder Heimbach (Reihen 11 bis 15).',
+    rewardText: '2 € · 1 Forschungspunkt · 10 Naturpunkte · 8 % Akzeptanz',
     status: 'available',
     requiredBuildingId: 'rurtalbahn_halt',
     reward: { budget: 2, research: 1, nature: 10, acceptance: 8 }
@@ -556,7 +576,7 @@ export interface FactoryModeDefinition {
   roundIncome: number;        // € per turn (positive = income, negative = cost)
   researchPerRound: number;   // 🧪 per turn
   wrrlEffectPerTurn: number;  // WRRL quality delta per turn on Düren water tiles
-  acceptanceBonus: number;    // one-time acceptance change on mode switch
+  acceptanceLevel: number;    // acceptance relative to Vollbetrieb; switching applies the difference
   switchCost: number;         // one-time budget cost to switch to this mode
   /** Rounds the mode stays locked after switching */
   cooldownRounds: number;
@@ -568,25 +588,25 @@ export const FACTORY_MODES: Record<FactoryModeKey, FactoryModeDefinition> = {
   Vollbetrieb: {
     label: 'Vollbetrieb',
     icon: '🏭',
-    roundIncome: 15,
+    roundIncome: 6,
     researchPerRound: 0,
     wrrlEffectPerTurn: +0.45,   // pollutes river
-    acceptanceBonus: +10,
+    acceptanceLevel: 0,
     switchCost: 0,
     cooldownRounds: 0,
-    description: '+15 €/Runde, +10% Akzeptanz, −15% WRRL im Fluss',
+    description: '+6 € je Quartal, belastet den Fluss bei Düren',
     flavor: 'Die Papierindustrie läuft unter Volldampf für maximale Wirtschaftlichkeit.'
   },
   Umrüstung: {
     label: 'Umrüstung',
     icon: '🔧',
-    roundIncome: 5,
+    roundIncome: 2,
     researchPerRound: 1,
     wrrlEffectPerTurn: 0,
-    acceptanceBonus: +5,
+    acceptanceLevel: +5,
     switchCost: 0,
     cooldownRounds: 2,
-    description: '+5 €/Runde, +1 🧪/Runde, keine Gewässerschäden mehr',
+    description: '+2 € und +1 🧪 je Quartal, +5 Akzeptanz, keine Gewässerschäden mehr',
     flavor: 'Moderne Filteranlagen und ressourceneffiziente Kreisprozesse werden etabliert und schonen die Rur.'
   },
   Stilllegung: {
@@ -595,22 +615,22 @@ export const FACTORY_MODES: Record<FactoryModeKey, FactoryModeDefinition> = {
     roundIncome: 0,
     researchPerRound: 0,
     wrrlEffectPerTurn: 0,
-    acceptanceBonus: -15,
+    acceptanceLevel: -15,
     switchCost: 0,
     cooldownRounds: 1,
-    description: '0 €/Runde, −15% Akzeptanz (Arbeitsplatzverlust), WRRL neutral',
+    description: 'Keine Einnahmen, −15 Akzeptanz (Arbeitsplätze), keine Gewässerschäden mehr',
     flavor: 'Eine temporäre Produktionspause entlastet das lokale Gewässerbiotop.'
   },
   Renaturierung: {
     label: 'Renaturierung',
     icon: '🌿',
-    roundIncome: -4,
+    roundIncome: -2,
     researchPerRound: 0,
     wrrlEffectPerTurn: -0.55,   // purifies river
-    acceptanceBonus: +5,
+    acceptanceLevel: +5,
     switchCost: 4,
     cooldownRounds: 0,
-    description: '−4 € Einmalkosten, +15% WRRL-Qualität, +25% Lachsansiedlung',
+    description: 'Kostet 4 € einmalig und 2 € je Quartal. +5 Akzeptanz, verbessert die Güte bei Düren und fördert den Lachs.',
     flavor: 'Vollständiger Rückbau und Renaturierung der Industriebrache am Dürener Mittellauf.'
   }
 };
@@ -620,17 +640,20 @@ export const FACTORY_MODES: Record<FactoryModeKey, FactoryModeDefinition> = {
  * Returns the final cost of a building after applying:
  *  1. The BUILD action card's strength discount (str 3-4 → −1€, str 5 → −2€)
  *  2. Any unlocked ResearchNode.buildingCostReduction for this building
+ *  3. The surcharge for every measure of the same kind already on the map
  */
 export function getEffectiveCost(
   building: BuildingType,
   buildCardStrength: number,
-  unlockedNodes: ResearchNode[]
+  unlockedNodes: ResearchNode[],
+  grid: TileData[][]
 ): number {
   const strDiscount = buildCardStrength >= 5 ? 2 : buildCardStrength >= 3 ? 1 : 0;
   const researchDiscount = unlockedNodes
     .filter(n => n.unlocked && n.buildingCostReduction?.buildingId === building.id)
     .reduce((sum, n) => sum + (n.buildingCostReduction?.reduction ?? 0), 0);
-  return Math.max(1, building.cost - strDiscount - researchDiscount);
+  const copies = grid.flat().filter(t => t.buildingId === building.id).length;
+  return Math.max(1, building.cost + copies * BALANCE.repeatSurcharge - strDiscount - researchDiscount);
 }
 
 // ── Helper: Rotate action cards (Arche Nova slide rule) ──────────────────────
@@ -666,18 +689,34 @@ export function rotateActionCard(
 export const TUTORIAL_STEPS = [
   {
     title: 'Willkommen bei RurNova!',
-    text: 'Du bist die Leitung der Renaturierungsbehörde Kreis Düren. Dein Ziel: Die Rur, ein Fluss mit reicher Geschichte, wieder naturnah zu machen!'
+    text: 'Renaturiere die Rur bis Ende 2040. Für den Sieg brauchst du am Ende mindestens 65 % Gewässergüte, 60 % Durchgängigkeit und 55 % Akzeptanz. Du hast 60 Quartale Zeit.'
   },
   {
-    title: 'Das Arche-Nova-Kartenprinzip',
-    text: 'Unten/Links links siehst du deine 5 Aktionskarten. Wenn du eine Karte spielst, rutscht sie auf Stärke 1 herab, während die anderen Karten aufrücken und stärker werden (max. Stärke 5). Plane voraus!'
+    title: 'Aktionen pro Quartal',
+    text: 'Förderung und Forschung kannst du jeweils einmal pro Quartal ausspielen. Bauen, Pflanzen und Wasser bleiben beliebig oft nutzbar, solange dein Budget reicht.'
+  },
+  {
+    title: 'Stärke der Aktionskarten',
+    text: 'Gespielte Karten fallen auf Stärke 1. Die links davon rücken auf. Ab Stärke 3 kosten Maßnahmen 1 € weniger, bei Stärke 5 sogar 2 € weniger.'
+  },
+  {
+    title: 'Der Fluss unter Druck',
+    text: 'Flussfelder ohne Maßnahme verlieren jedes Quartal an Güte, umso schneller, je höher das Klimarisiko ist. Es steigt jedes Jahr und bringt häufiger Ereignisse. Polder und Auen-Vitalisierung senken es.'
+  },
+  {
+    title: 'Kosten und Einnahmen',
+    text: 'Jede weitere gleiche Maßnahme kostet 3 € mehr, Abwechslung lohnt sich also. Einnahmen bringt je Art nur die erste Maßnahme.'
   },
   {
     title: 'Das Hex-Spielfeld',
     text: 'Die Rur fließt von Süden (Eifel-Oberlauf, unten-rechts) nach Norden (Jülicher Tiefland, oben-links). Schoellershammer liegt bei Düren-Mitte. Klicke Kacheln auf dem Tablet an, um Details zu sehen!'
   },
   {
-    title: 'Bauen & Upgraden',
-    text: 'Wähle im Baukatalog (unten) eine Maßnahme aus und baue sie auf einer passenden Kachel. Je höher die Stärke der "BAU"-Aktionskarte, desto billiger wird das Errichten.'
+    title: 'Spielstand',
+    text: 'Deine Partie wird nach jedem Zug in diesem Browser gespeichert. Beim nächsten Start kannst du sie fortsetzen. „Rückgängig“ gilt nur bis zum Schließen des Spiels.'
+  },
+  {
+    title: 'Standorte und Gewässergüte',
+    text: 'Wasser und Pflanzen bieten spezialisierte Maßnahmen. Bauen umfasst alle Kategorien. Helle Felder sind geeignet. Eine niedrigere Güteklasse bedeutet saubereres Wasser.'
   }
 ];

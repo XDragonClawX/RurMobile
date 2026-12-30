@@ -1,0 +1,214 @@
+import { test, expect, type Page } from '@playwright/test';
+
+test.use({
+  channel: process.platform === 'win32' ? 'msedge' : undefined,
+  launchOptions: { args: ['--enable-unsafe-swiftshader'] },
+  viewport: { width: 800, height: 640 },
+  reducedMotion: 'reduce',
+});
+
+const KEY = 'rurnova-save';
+const budget = (page: Page) => page.getByTitle('Budget').locator('b');
+const round = (page: Page) => page.locator('.rur-date small');
+const resume = (page: Page) => page.getByRole('dialog', { name: 'Willkommen zurück' });
+const stored = (page: Page) => page.evaluate((key) => localStorage.getItem(key), KEY);
+const luck = (page: Page, value: number) =>
+  page.evaluate((v) => {
+    Math.random = () => v;
+  }, value);
+async function open(page: Page) {
+  await page.goto('http://127.0.0.1:3000');
+  await expect(budget(page)).toBeVisible();
+}
+async function endRound(page: Page) {
+  await page.getByRole('button', { name: 'Runde beenden' }).click();
+  await page.getByRole('button', { name: 'Weiter' }).click();
+}
+/** Rewrites the stored game before the next start. */
+async function tamper(page: Page, change: (save: any) => void) {
+  await page.evaluate(
+    ([key, fn]) => {
+      const save = JSON.parse(localStorage.getItem(key)!);
+      new Function('save', `(${fn})(save)`)(save);
+      localStorage.setItem(key, JSON.stringify(save));
+    },
+    [KEY, change.toString()],
+  );
+}
+
+test('Fortsetzen stellt die ganze Partie wieder her', async ({ page }) => {
+  await open(page);
+  await luck(page, 0.99);
+  await page.getByTitle('Bilanz').click();
+  await page.getByRole('button', { name: /^Umrüstung/ }).click();
+  await page.getByTitle('Technologien').click();
+  await page.getByRole('button', { name: /^Sohlgleiten-Technologie/ }).click();
+  await endRound(page);
+  // Build on a river tile: from the selected tile 10/8 four steps to the left.
+  const map = page.locator('canvas[tabindex]');
+  for (let i = 0; i < 4; i++) await map.press('ArrowLeft');
+  await expect(page.locator('aside.field')).toContainText('Feld 6 / 8 · Gewässer');
+  const actions = page.locator('.rur-actions');
+  await actions.getByRole('button', { name: 'Pflanzen' }).click();
+  await page.getByRole('button', { name: /Totholz-Eintrag/ }).click();
+  await map.press('Enter');
+  await page.getByRole('button', { name: 'Errichten' }).click();
+  await actions.getByRole('button', { name: 'Förderung' }).click();
+  await page.getByRole('button', { name: 'Bestätigen' }).click();
+  const before = {
+    stats: await page.locator('.rur-stats').innerText(),
+    strengths: await actions.locator('button').evaluateAll((all) => all.map((b) => (b as HTMLElement).title)),
+  };
+
+  await page.reload();
+  await expect(resume(page)).toContainText('Runde 2 / 60');
+  await page.getByRole('button', { name: 'Fortsetzen' }).click();
+  await expect(resume(page)).toBeHidden();
+  await expect(round(page)).toHaveText('Runde 2 / 60');
+  expect(await page.locator('.rur-stats').innerText()).toBe(before.stats);
+  expect(
+    await actions.locator('button').evaluateAll((all) => all.map((b) => (b as HTMLElement).title)),
+  ).toEqual(before.strengths);
+  await expect(actions.getByRole('button', { name: 'Förderung' })).toBeDisabled();
+  await expect(page.getByTitle('Rückgängig')).toBeDisabled();
+  await page.getByTitle('Technologien').click();
+  await expect(page.getByRole('button', { name: /^Sohlgleiten-Technologie/ })).toHaveAttribute('aria-pressed', 'true');
+  await page.getByTitle('Missionen').click();
+  await expect(page.locator('aside')).toContainText('Schoellershammer Pfad · Erfüllt');
+  await page.getByTitle('Schließen').click();
+  for (let i = 0; i < 4; i++) await map.press('ArrowLeft');
+  await expect(page.locator('aside.field')).toContainText('Totholz-Eintrag');
+});
+
+test('Neues Spiel ersetzt den alten Stand erst mit dem ersten Zug', async ({ page }) => {
+  await open(page);
+  await luck(page, 0.99);
+  await endRound(page);
+  await endRound(page);
+  await page.reload();
+  await page.getByRole('button', { name: 'Neues Spiel' }).click();
+  await expect(round(page)).toHaveText('Runde 1 / 60');
+  await expect(budget(page)).toHaveText('25 €');
+  // Clicked by mistake: the old game is still there.
+  await page.reload();
+  await expect(resume(page)).toContainText('Runde 3 / 60');
+  await page.getByRole('button', { name: 'Neues Spiel' }).click();
+  await luck(page, 0.99);
+  await endRound(page);
+  await page.reload();
+  await expect(resume(page)).toContainText('Runde 2 / 60');
+});
+
+test('Ohne Zug wird nichts gespeichert', async ({ page }) => {
+  await open(page);
+  await page.reload();
+  await expect(budget(page)).toBeVisible();
+  await expect(resume(page)).toBeHidden();
+  expect(await stored(page)).toBeNull();
+});
+
+test('Ein offenes Ereignis lässt sich nicht durch Neuladen umgehen', async ({ page }) => {
+  await open(page);
+  await luck(page, 0.01);
+  await endRound(page);
+  const event = page.getByRole('dialog', { name: /Hochwasser/ });
+  await expect(event).toBeVisible();
+  for (let i = 0; i < 3; i++) await page.keyboard.press('Escape');
+  await expect(event).toBeVisible();
+  await page.reload();
+  await page.getByRole('button', { name: 'Fortsetzen' }).click();
+  await page.getByRole('button', { name: /Notdeiche/ }).click();
+  await expect(budget(page)).toHaveText('28 €');
+  await page.reload();
+  await page.getByRole('button', { name: 'Fortsetzen' }).click();
+  await expect(page.getByRole('dialog')).toBeHidden();
+  await expect(budget(page)).toHaveText('28 €');
+});
+
+test('Escape setzt fort und Eingabetaste startet nicht versehentlich neu', async ({ page }) => {
+  await open(page);
+  await luck(page, 0.99);
+  await endRound(page);
+  for (const key of ['Escape', 'Enter']) {
+    await page.reload();
+    await expect(resume(page)).toBeVisible();
+    await page.keyboard.press(key);
+    await expect(resume(page)).toBeHidden();
+    await expect(round(page)).toHaveText('Runde 2 / 60');
+  }
+});
+
+test('Beschädigte Spielstände werden ignoriert', async ({ page }) => {
+  const errors: string[] = [];
+  page.on('pageerror', (e) => errors.push(e.message));
+  await open(page);
+  await luck(page, 0.99);
+  await endRound(page);
+  const good = (await stored(page))!;
+  const broken: ((save: any) => void)[] = [
+    (save) => (save.version = 999),
+    (save) => save.grid.pop(),
+    (save) => (save.grid[3][3].buildingId = 'gibt_es_nicht'),
+    (save) => (save.grid[3][3].wrrl_quality = null),
+    (save) => (save.stats.budget = 'viel'),
+    (save) => (save.stats.paperFactoryMode = 'Unbekannt'),
+    (save) => save.cards.pop(),
+    (save) => delete save.quests,
+  ];
+  for (const change of broken) {
+    await page.evaluate(([key, value]) => localStorage.setItem(key, value), [KEY, good]);
+    await tamper(page, change);
+    await page.reload();
+    await expect(round(page)).toHaveText('Runde 1 / 60');
+    await expect(resume(page), change.toString()).toBeHidden();
+  }
+  await page.evaluate((key) => localStorage.setItem(key, '{kaputt'), KEY);
+  await page.reload();
+  await expect(round(page)).toHaveText('Runde 1 / 60');
+  await expect(resume(page)).toBeHidden();
+  expect(errors).toEqual([]);
+});
+
+test('Nach dem Partieende gibt es nichts fortzusetzen', async ({ page }) => {
+  await open(page);
+  await luck(page, 0.99);
+  await endRound(page);
+  await tamper(page, (save) => Object.assign(save.stats, { round: 60, year: 2040, season: 3 }));
+  await page.reload();
+  await page.getByRole('button', { name: 'Fortsetzen' }).click();
+  await expect(round(page)).toHaveText('Runde 60 / 60');
+  await page.getByRole('button', { name: 'Runde beenden' }).click();
+  await expect(page.getByRole('heading', { name: 'Ökologischer Kollaps' })).toBeVisible();
+  expect(await stored(page)).toBeNull();
+  await page.getByRole('button', { name: /Neues Spiel starten/ }).click();
+  await expect(round(page)).toHaveText('Runde 1 / 60');
+  expect(await stored(page)).toBeNull();
+});
+
+test('Ganz gesperrter Speicher verhindert den Start nicht', async ({ page }) => {
+  await page.addInitScript(() => {
+    Object.defineProperty(window, 'localStorage', {
+      get() {
+        throw new DOMException('gesperrt', 'SecurityError');
+      },
+    });
+  });
+  await open(page);
+  await page.getByTitle('Design wechseln').click();
+  await page.getByRole('button', { name: 'Rurchronik', exact: true }).click();
+  await expect(page.locator('.game')).toHaveAttribute('data-design', 'chronik');
+});
+
+test('Blockierter Speicher wird gemeldet und das Spiel läuft weiter', async ({ page }) => {
+  await page.addInitScript(() => {
+    Storage.prototype.setItem = () => {
+      throw new DOMException('voll', 'QuotaExceededError');
+    };
+  });
+  await open(page);
+  await luck(page, 0.99);
+  await endRound(page);
+  await expect(page.getByRole('status')).toContainText('nicht gespeichert');
+  await endRound(page);
+  await expect(round(page)).toHaveText('Runde 3 / 60');
+});
