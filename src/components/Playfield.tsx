@@ -33,7 +33,7 @@ import {
 } from 'lucide-react';
 import type { ActionCard, BuildingType, GameStats, Quest, ResearchNode, Species, TileData } from '../types';
 import { BALANCE, BUILDINGS_CATALOG, cardDiscount, getEffectiveCost, TUTORIAL_STEPS } from '../gameData';
-import { inQuestArea, income, placementProblem, terrainName, tileName } from '../rules';
+import { inQuestArea, income, placementProblem, stageOf, terrainName, tileName } from '../rules';
 import { reach } from '../rurtal';
 import { SEASONS, seasonYear } from '../seasons';
 import { RurMap } from './RurMap';
@@ -46,7 +46,11 @@ import {
   FactoryPanel,
   Goals,
   MetricPanel,
+  QuestList,
   ResearchPanel,
+  Stages,
+  stageTitle,
+  Stars,
   StatsPanel,
   type Metric,
   type Mode,
@@ -219,26 +223,46 @@ export function Playfield(p: Props) {
     setPanel(panel === 'metric' && metric === next ? null : 'metric');
   };
   const cost = (b: BuildingType) => getEffectiveCost(b, card.strength, nodes, p.grid);
+  const { goals } = stageOf(s);
+  /** Leads to the cheapest measure for a mission and to a place for it. */
+  const guide = (q: Quest, measures: BuildingType[]) => {
+    const strength = p.cards.find((c) => c.type === 'BUILD')!.strength;
+    const price = (b: BuildingType) => getEffectiveCost(b, strength, nodes, p.grid);
+    const fields = p.grid.flat().filter((tile) => inQuestArea(q, tile));
+    const [first] = measures
+      .map((b) => {
+        const fitting = fields.filter((tile) => !placementProblem(tile, b));
+        return { b, site: fitting.find((tile) => tile.hasRiverConnection) ?? fitting[0] };
+      })
+      .filter((x) => x.site)
+      .sort((x, y) => price(x.b) - price(y.b));
+    if (!first) return null;
+    return () => {
+      const { b, site } = first;
+      setFocusSite({ ...site });
+      p.onNavigate(site.x, site.y);
+      p.onAction('act_build');
+      setFilter(b.category);
+      setSite(null);
+      if (price(b) > s.budget) return setPanel('build');
+      p.setOverlay('none');
+      p.onBuild(b);
+      setPanel(null);
+    };
+  };
   const metrics = [
     [Coins, 'Budget', s.budget + ' €', '#ffcd70', 'budget'],
     [FlaskConical, 'Forschung', s.researchPoints, '#c7c1ff', 'research'],
     [Sprout, 'Biodiversität', s.globalFfh + '%', '#b5e880', 'nature'],
-    [Droplets, 'Gewässergüte', s.globalWrrl + '%', '#77d8ff', 'water', s.globalWrrl / BALANCE.goals.water],
-    [
-      Route,
-      'Durchgängigkeit',
-      s.continuity + '%',
-      '#8fc7c1',
-      'continuity',
-      s.continuity / BALANCE.goals.continuity,
-    ],
+    [Droplets, 'Gewässergüte', s.globalWrrl + '%', '#77d8ff', 'water', s.globalWrrl / goals.water],
+    [Route, 'Durchgängigkeit', s.continuity + '%', '#8fc7c1', 'continuity', s.continuity / goals.continuity],
     [
       Users,
       'Akzeptanz',
       s.citizenAcceptance + '%',
       '#ffb18d',
       'acceptance',
-      s.citizenAcceptance / BALANCE.goals.acceptance,
+      s.citizenAcceptance / goals.acceptance,
     ],
   ] as const;
   const nav = (id: Panel) => {
@@ -275,7 +299,7 @@ export function Playfield(p: Props) {
         </div>
         <div className="rur-stats">
           {metrics.map(([Icon, label, value, color, key, progress]) => {
-            const target = progress !== undefined && BALANCE.goals[key];
+            const target = progress !== undefined && goals[key];
             const reached = progress !== undefined && progress >= 1;
             return (
               <button
@@ -372,7 +396,7 @@ export function Playfield(p: Props) {
         {!panel && !building && (
           <button className="rur-goal" onClick={() => open('quests')}>
             <strong>
-              <Target size={18} /> Ziele 2040 <ChevronRight size={16} />
+              <Target size={18} /> {stageTitle(s)} <ChevronRight size={16} />
             </strong>
             <Goals stats={s} />
           </button>
@@ -525,65 +549,27 @@ export function Playfield(p: Props) {
                 )}
                 {panel === 'quests' && (
                   <>
-                    <h3>Ziele bis Ende 2040</h3>
+                    <h3>{stageTitle(s)}</h3>
                     <Goals stats={s} />
-                    {s.continuity < BALANCE.goals.continuity && (
+                    <Stages stats={s} />
+                    {s.continuity < goals.continuity && (
                       <p>
-                        Noch{' '}
-                        {Math.ceil((BALANCE.goals.continuity - s.continuity) / BALANCE.continuityPerMeasure)}{' '}
-                        für die Durchgängigkeit: Fischpass, Sohlgleite oder Altarm.
+                        Noch {Math.ceil((goals.continuity - s.continuity) / BALANCE.continuityPerMeasure)} für
+                        die Durchgängigkeit: Fischpass, Sohlgleite oder Altarm.
                       </p>
                     )}
-                    {p.quests.map((q) => {
-                      const b = BUILDINGS_CATALOG.find((item) => item.id === q.requiredBuildingId);
-                      const site =
-                        b &&
-                        p.grid
-                          .flat()
-                          .find(
-                            (tile) =>
-                              tile.hasRiverConnection && inQuestArea(q, tile) && !placementProblem(tile, b),
-                          );
-                      return (
-                        <article key={q.id}>
-                          <strong>
-                            {q.title}
-                            {q.status === 'completed' && ' · Erfüllt'}
-                          </strong>
-                          <p>{q.description}</p>
-                          <small>{q.rewardText}</small>
-                          {q.status !== 'completed' && (!b || site) && (
-                            <button
-                              className="mission-link"
-                              onClick={() => {
-                                if (!b || !site) return setPanel('factory');
-                                setFocusSite({ ...site });
-                                p.onNavigate(site.x, site.y);
-                                p.onAction('act_build');
-                                setFilter(b.category);
-                                setSite(null);
-                                if (
-                                  getEffectiveCost(
-                                    b,
-                                    p.cards.find((c) => c.type === 'BUILD')!.strength,
-                                    nodes,
-                                    p.grid,
-                                  ) > s.budget
-                                ) {
-                                  setPanel('build');
-                                  return;
-                                }
-                                p.setOverlay('none');
-                                p.onBuild(b);
-                                setPanel(null);
-                              }}
-                            >
-                              <MapPin /> {b ? 'Bauplatz anzeigen' : 'Werk verwalten'}
-                            </button>
-                          )}
-                        </article>
-                      );
-                    })}
+                    <h3>Missionen</h3>
+                    <QuestList
+                      quests={p.quests}
+                      grid={p.grid}
+                      stats={s}
+                      nodes={nodes}
+                      openFactory={() => setPanel('factory')}
+                      openResearch={() => setPanel('research')}
+                      guide={guide}
+                    />
+                    <h3>Sterne</h3>
+                    <Stars quests={p.quests} grid={p.grid} stats={s} />
                     <h3>Artenmonitoring</h3>
                     {p.species.map((sp) => (
                       <article key={sp.name}>

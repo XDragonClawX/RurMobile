@@ -1,5 +1,6 @@
 import type { ActionCard, ClimateEvent, GameStats, Quest, ResearchNode, TileData } from './types';
 import {
+  BALANCE,
   BUILDINGS_CATALOG,
   CLIMATE_EVENTS_DATA,
   DIFFICULTIES,
@@ -92,6 +93,13 @@ export function loadGame(): SavedGame | null {
     const grid: TileData[][] = data.grid;
     // Games from before there were levels were all played on what is now the normal one.
     const stats: GameStats = { difficulty: 'normal', ...data.stats };
+    // Older games know no stages. Nobody is blamed for one that did not exist yet.
+    stats.stages = BALANCE.stages
+      .filter((s) => s.year < stats.year)
+      .map((_, i) => data.stats.stages?.[i] !== false);
+    stats.recentEvents = CLIMATE_EVENTS_DATA.map((e) => e.id).filter((id) =>
+      data.stats.recentEvents?.includes(id),
+    );
     const gridValid =
       grid.length === ROWS &&
       grid.every((row, y) => row.length === COLS && row.every((t, x) => validTile(t, x, y)));

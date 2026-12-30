@@ -81,7 +81,7 @@ test('Fortsetzen stellt die ganze Partie wieder her', async ({ page }) => {
   await page.getByTitle('Technologien').click();
   await expect(page.getByRole('button', { name: /^Sohlgleiten-Technologie/ })).toHaveAttribute('aria-pressed', 'true');
   await page.getByTitle('Missionen').click();
-  await expect(page.locator('aside')).toContainText('Schoellershammer Pfad · Erfüllt');
+  await expect(page.locator('aside .quests-done')).toContainText('Schoellershammer Pfad');
   await page.getByTitle('Schließen').click();
   await map.press('ArrowLeft');
   await expect(page.locator('aside.field')).toContainText('Totholz-Eintrag');

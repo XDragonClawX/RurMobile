@@ -10,8 +10,8 @@
  */
 import { pathToFileURL } from 'node:url';
 import {
+  BALANCE,
   BUILDINGS_CATALOG,
-  CLIMATE_EVENTS_DATA,
   DIFFICULTIES,
   INITIAL_ACTION_CARDS,
   RESEARCH_TECH_TREE,
@@ -25,17 +25,24 @@ import {
   endTurn,
   eventStrikes,
   extraIncome,
+  FINAL_GOALS,
   fundingReward,
   goalsMet,
   income,
   initialStats,
+  inQuestArea,
+  openQuests,
+  pickEvent,
   placementProblem,
   preview,
-  questMet,
+  questMeasures,
+  rememberEvent,
   resolveChoice,
+  settleQuests,
+  stageOf,
+  starCount,
   switchFactory,
   waterScore,
-  withReward,
 } from '../../src/rules';
 import type {
   ActionCardType,
@@ -63,6 +70,9 @@ class Game {
   quests = STAKEHOLDER_QUESTS_DATA;
   built = 0;
   events = 0;
+  seen: string[] = [];
+  /** Rounds of the second half in which something was built. */
+  busy = new Set<number>();
   constructor(
     public random: () => number,
     difficulty: Difficulty,
@@ -78,6 +88,12 @@ class Game {
   }
   get met() {
     return goalsMet(this.grid, this.acceptance);
+  }
+  /** Reaches for the current stage first and for the end of the game after that. */
+  get aim() {
+    const { goals } = stageOf(this.stats);
+    if (!goalsMet(this.grid, this.acceptance, goals)) return goals;
+    return this.met ? { ...FINAL_GOALS, water: BALANCE.stars.three.water } : FINAL_GOALS;
   }
   private play(type: ActionCardType) {
     const card = this.cards.find((c) => c.type === type)!;
@@ -113,19 +129,17 @@ class Game {
     this.grid = plan.next;
     this.stats = { ...this.stats, ...plan.changes };
     this.built++;
-    this.settleQuests();
+    if (this.stats.round > 30) this.busy.add(this.stats.round);
+    this.settle();
   }
   factory(mode: Parameters<typeof switchFactory>[1]) {
     if (this.stats.factoryCooldown || this.stats.paperFactoryMode === mode) return;
     this.stats = switchFactory(this.stats, mode);
-    this.settleQuests();
+    this.settle();
   }
-  private settleQuests() {
-    this.quests = this.quests.map((q) => {
-      if (q.status === 'completed' || !questMet(q, this.grid, this.stats.paperFactoryMode)) return q;
-      this.stats = withReward(this.stats, q.reward);
-      return { ...q, status: 'completed' };
-    });
+  private settle() {
+    const { quests, stats } = settleQuests(this.quests, this.grid, this.stats);
+    Object.assign(this, { quests, stats });
   }
   /** Ends the quarter. Returns false once the game is over. */
   next(choose: (options: ClimateEventChoice[]) => ClimateEventChoice) {
@@ -134,9 +148,12 @@ class Game {
     this.stats = turn.stats;
     if (this.stats.budget < 0) throw new Error('Negatives Budget');
     if (turn.over) return false;
+    this.settle();
     if (eventStrikes(this.stats.climateRisk, this.random())) {
       this.events++;
-      const event = this.pick(CLIMATE_EVENTS_DATA);
+      const event = pickEvent(this.grid, this.stats, this.random());
+      this.seen.push(event.id);
+      this.stats = rememberEvent(this.stats, event.id);
       const options = event.choices.filter((c) => choiceAvailable(this.grid, this.stats, c));
       if (!options.length) throw new Error('Keine bezahlbare Antwort: ' + event.id);
       Object.assign(this, resolveChoice(this.grid, this.stats, choose(options)));
@@ -177,10 +194,11 @@ function restore(g: Game) {
     g.build(polder, plan);
   }
   for (;;) {
+    const { aim } = g;
     const missing = {
-      water: Math.max(0, 68 - g.water),
-      continuity: Math.max(0, 60 - continuityScore(g.grid)),
-      acceptance: Math.max(0, 62 - g.acceptance),
+      water: Math.max(0, aim.water + 3 - g.water),
+      continuity: Math.max(0, aim.continuity - continuityScore(g.grid)),
+      acceptance: Math.max(0, aim.acceptance + 6 - g.acceptance),
     };
     const river = missing.water + missing.continuity > 0;
     if (!river && !missing.acceptance) return;
@@ -201,6 +219,34 @@ function restore(g: Game) {
     g.build(best.b, best.plan);
   }
 }
+/** Spends what is left on missions once the current stage is safe. */
+function missions(g: Game) {
+  ['green_energy_tech', 'lachs_nrw', 'mikroschadstoffe', 'zerkall_faserzentrum', 'schoeller_renat'].forEach(
+    (id) => g.unlock(id),
+  );
+  if (!goalsMet(g.grid, g.acceptance, stageOf(g.stats).goals)) return;
+  for (let progress = true; progress;) {
+    progress = false;
+    for (const q of openQuests(g.quests, g.stats.year)) {
+      if (q.task.type === 'factory') {
+        if (g.nodes.some((n) => n.id === 'schoeller_renat' && n.unlocked) && g.stats.budget >= 20)
+          g.factory('Renaturierung');
+        continue;
+      }
+      const best = questMeasures(q, g.grid)
+        .filter((b) => !b.researchRequired || g.nodes.some((n) => n.id === b.researchRequired && n.unlocked))
+        .flatMap((b) => {
+          const site = g.pick(g.grid.flat().filter((t) => inQuestArea(q, t) && !placementProblem(t, b)));
+          return site ? [{ b, plan: g.plan(site, b) }] : [];
+        })
+        .sort((x, y) => x.plan.cost - y.plan.cost)[0];
+      if (!best || best.plan.cost > g.stats.budget) continue;
+      g.build(best.b, best.plan);
+      progress = true;
+      break;
+    }
+  }
+}
 const exactWater = (grid: TileData[][]) => {
   const water = grid.flat().filter((t) => t.terrain === 'Water');
   return 125 - (25 * water.reduce((sum, t) => sum + t.wrrl_quality, 0)) / water.length;
@@ -208,9 +254,10 @@ const exactWater = (grid: TileData[][]) => {
 
 const sensible = (g: Game) => (options: ClimateEventChoice[]) => {
   const value = ({ cost, researchCost, effect: e }: ClimateEventChoice) =>
-    (e.wrrlChange || 0) * (g.water < 68 ? 2 : 0.5) +
-    (e.acceptanceChange || 0) * (g.acceptance < 65 ? 1 : 0.3) +
-    (e.ffhChange || 0) * 0.3 -
+    (e.wrrlChange || 0) * (g.water < g.aim.water + 3 ? 2 : 0.5) +
+    (e.acceptanceChange || 0) * (g.acceptance < g.aim.acceptance + 8 ? 1 : 0.3) +
+    (e.ffhChange || 0) * 0.3 +
+    Math.max(0, e.budgetChange || 0) * 0.5 -
     cost * 0.5 -
     (researchCost || 0) * 0.3;
   return [...options].sort((a, b) => value(b) - value(a))[0];
@@ -269,7 +316,8 @@ export const strategies = {
     label: 'Gelegenheitsspiel ohne Polder und Forschung',
     turn: (g) => {
       g.fund();
-      while (!g.met) {
+      // Nobody stops right at the goal while there is money left.
+      while (!g.met || g.water < FINAL_GOALS.water + 3) {
         const b = g.pick(riverWork);
         const site = g.pick(g.grid.flat().filter((t) => t.terrain === 'Water' && !placementProblem(t, b)));
         const plan = site && g.plan(site, b);
@@ -284,6 +332,7 @@ export const strategies = {
     turn: (g) => {
       careful(g);
       restore(g);
+      missions(g);
     },
     choose: sensible,
   },
@@ -305,6 +354,7 @@ export const strategies = {
         g.build(best.b, best.plan);
       }
       restore(g);
+      missions(g);
     },
     choose: sensible,
   },
@@ -327,10 +377,15 @@ export function simulate(name: keyof typeof strategies, games = 300, difficulty:
       budget: g.stats.budget,
       events: g.events,
       built: g.built,
+      stages: g.stats.stages.filter(Boolean).length,
+      quests: g.quests.filter((q) => q.status === 'completed').length,
+      stars: starCount(g.grid, g.stats, g.quests),
+      busy: (g.busy.size / 30) * 100,
+      kinds: new Set(g.seen).size,
       first,
     };
   });
-  const mean = (key: 'water' | 'acceptance' | 'continuity' | 'budget' | 'events' | 'built') =>
+  const mean = (key: Exclude<keyof (typeof runs)[number], 'won' | 'first'>) =>
     Math.round((runs.reduce((sum, r) => sum + r[key], 0) / games) * 10) / 10;
   const reached = runs
     .map((r) => r.first)
@@ -345,6 +400,14 @@ export function simulate(name: keyof typeof strategies, games = 300, difficulty:
     budget: mean('budget'),
     events: mean('events'),
     built: mean('built'),
+    /** Stages before the last one whose goals were met in time. */
+    stages: mean('stages'),
+    quests: mean('quests'),
+    stars: mean('stars'),
+    /** Share of the rounds of the second half in which something was built, in %. */
+    busy: mean('busy'),
+    /** Different events per game. */
+    kinds: mean('kinds'),
     /** Median round in which all goals were met for the first time. */
     goalRound: reached.length ? reached[reached.length >> 1] : null,
   };
@@ -363,8 +426,12 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       Akzeptanz: r.acceptance,
       Durchgängigkeit: r.continuity,
       Restbudget: r.budget,
-      Ereignisse: r.events,
+      Ereignisse: r.events + ' / ' + r.kinds,
       Bauten: r.built,
+      Etappen: r.stages,
+      Missionen: r.quests,
+      Sterne: r.stars,
+      'Bauen ab R31 %': r.busy,
       'Ziel ab Runde': r.goalRound ?? '-',
     };
   });

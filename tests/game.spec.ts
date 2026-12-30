@@ -282,7 +282,7 @@ test('Ohne Maßnahmen kein Sieg, auch mit guten Antworten', async ({ page }) => 
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('http://127.0.0.1:3000');
   await enter(page);
-  // 0.26 triggers an event every quarter and always picks the drought.
+  // Below 0.29 an event comes every quarter.
   await page.evaluate(() => {
     Math.random = () => 0.26;
   });
@@ -290,7 +290,8 @@ test('Ohne Maßnahmen kein Sieg, auch mit guten Antworten', async ({ page }) => 
     await page.getByRole('button', { name: 'Runde beenden' }).click();
     if (turn === 60) break;
     await page.getByRole('button', { name: 'Weiter' }).click();
-    await page.getByRole('button', { name: /Tiefenwasser/ }).click();
+    // The last answer that is possible is never the worst one.
+    await page.locator('.rur-dialog .rur-row:enabled').last().click();
   }
   await expect(page.getByRole('heading', { name: 'Ökologischer Kollaps' })).toBeVisible();
 });

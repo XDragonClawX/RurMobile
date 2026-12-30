@@ -3,18 +3,22 @@
  * SPDX-License-Identifier: Apache-2.0
  *
  * GameEndScreen — shown when year >= 2041.
- * WIN  : all of BALANCE.goals are met
+ * WIN  : the goals of the last stage are met
  * LOSS : otherwise
  */
 
 import React from 'react';
 import { BALANCE, DIFFICULTIES } from '../gameData';
-import { GameStats, Species } from '../types';
+import { FINAL_GOALS, questsDone } from '../rules';
+import { GameStats, Quest, Species } from '../types';
 
 interface Props {
   won: boolean;
   stats: GameStats;
   speciesList: Species[];
+  quests: Quest[];
+  /** 0 without a victory, otherwise 1 to 3. */
+  stars: number;
   onRestart: () => void;
 }
 
@@ -25,20 +29,20 @@ interface ScoreRow {
   icon: string;
 }
 
-export function GameEndScreen({ won, stats, speciesList, onRestart }: Props) {
+export function GameEndScreen({ won, stats, speciesList, quests, stars, onRestart }: Props) {
   const unlockedSpecies = speciesList.filter(s => !s.locked && s.pct >= 30);
 
   const scoreRows: ScoreRow[] = [
     {
       label: 'WRRL Gewässerqualität',
       value: `${stats.globalWrrl}%`,
-      met: stats.globalWrrl >= BALANCE.goals.water,
+      met: stats.globalWrrl >= FINAL_GOALS.water,
       icon: '💧',
     },
     {
       label: 'Bürgerakzeptanz',
       value: `${stats.citizenAcceptance}%`,
-      met: stats.citizenAcceptance >= BALANCE.goals.acceptance,
+      met: stats.citizenAcceptance >= FINAL_GOALS.acceptance,
       icon: '🤝',
     },
     {
@@ -56,7 +60,7 @@ export function GameEndScreen({ won, stats, speciesList, onRestart }: Props) {
     {
       label: 'Durchgängigkeit Rur',
       value: `${stats.continuity}%`,
-      met: stats.continuity >= BALANCE.goals.continuity,
+      met: stats.continuity >= FINAL_GOALS.continuity,
       icon: '🐟',
     },
     {
@@ -67,10 +71,14 @@ export function GameEndScreen({ won, stats, speciesList, onRestart }: Props) {
     },
   ];
 
-  const metCount = scoreRows.filter(r => r.met).length;
-  const starRating = won
-    ? metCount >= 6 ? 3 : metCount >= 5 ? 2 : 1
-    : 0;
+  const { two, three } = BALANCE.stars;
+  /** What was missing for the next star. */
+  const nextStar =
+    stars === 0 || stars === 3
+      ? null
+      : stars === 1
+        ? `Für 2 Sterne: alle Etappen rechtzeitig und ${two.quests} Missionen.`
+        : `Für 3 Sterne: ${three.water} % Gewässergüte und ${three.quests} Missionen.`;
 
   return (
     <div
@@ -108,20 +116,21 @@ export function GameEndScreen({ won, stats, speciesList, onRestart }: Props) {
           </div>
 
           {/* Star rating */}
-          <div className="flex gap-2 mt-1">
+          <div className="flex gap-2 mt-1" role="img" aria-label={stars + ' von 3 Sternen'}>
             {[1, 2, 3].map(s => (
               <span
                 key={s}
                 style={{
                   fontSize: 28,
-                  opacity: s <= starRating ? 1 : 0.25,
-                  filter: s <= starRating ? 'drop-shadow(0 0 6px #F0DC80)' : 'none',
+                  opacity: s <= stars ? 1 : 0.25,
+                  filter: s <= stars ? 'drop-shadow(0 0 6px #F0DC80)' : 'none',
                 }}
               >
                 ⭐
               </span>
             ))}
           </div>
+          {nextStar && <p style={{ color: 'rgba(250,247,240,.85)', fontSize: 14 }}>{nextStar}</p>}
         </div>
 
         {/* Score table */}
@@ -190,6 +199,8 @@ export function GameEndScreen({ won, stats, speciesList, onRestart }: Props) {
           <div className="flex flex-wrap gap-x-6 gap-y-1">
             {[
               { l: 'Schwierigkeit', v: DIFFICULTIES[stats.difficulty].label },
+              { l: 'Etappen', v: stats.stages.filter(Boolean).length + ' von ' + stats.stages.length },
+              { l: 'Missionen', v: questsDone(quests) + ' von ' + quests.length },
               { l: 'Runden gespielt', v: String(stats.round - 1) },
               { l: 'Endjahr', v: String(stats.year) },
               { l: 'Naturpunkte', v: String(stats.naturePoints) },

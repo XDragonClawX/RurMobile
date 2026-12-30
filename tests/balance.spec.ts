@@ -33,21 +33,31 @@ test('Eine einzige Maßnahme ist keine gute Strategie', () => {
 });
 
 test('Gelegenheitsspiel ist schaffbar', () => {
-  expect(simulate('casual', games).winRate).toBeGreaterThan(0.75);
+  const result = simulate('casual', games);
+  expect(result.winRate).toBeGreaterThan(0.7);
+  expect(result.stages).toBeGreaterThan(2.5);
 });
 
-test('Überlegtes Renaturieren gewinnt, aber nicht sofort', () => {
-  const result = simulate('planner', games);
-  expect(result.winRate).toBeGreaterThan(0.9);
-  expect(result.goalRound).toBeGreaterThanOrEqual(20);
-  expect(result.goalRound).toBeLessThanOrEqual(45);
+// Before there were stages, stars and further missions, these two built in 27 % and 12 % of these rounds.
+for (const name of ['planner', 'investor'] as const)
+  test('Auch die zweite Hälfte verlangt Entscheidungen: ' + name, () => {
+    const result = simulate(name, games);
+    expect(result.winRate).toBeGreaterThan(0.95);
+    expect(result.busy).toBeGreaterThan(50);
+    expect(result.quests).toBeGreaterThanOrEqual(12);
+    // Nothing useful to buy used to leave the investor with about 500 €.
+    expect(result.budget).toBeLessThan(150);
+  });
+
+test('Drei Sterne sind schwer, aber möglich', () => {
+  expect(simulate('casual', games).stars).toBeLessThanOrEqual(1);
+  const planner = simulate('planner', games).stars;
+  expect(planner).toBeGreaterThan(1.9);
+  expect(planner).toBeLessThan(2.7);
 });
 
-test('Einnahmen lohnen sich, wachsen aber nicht unbegrenzt', () => {
-  const result = simulate('investor', games);
-  expect(result.winRate).toBeGreaterThan(0.9);
-  expect(result.goalRound).toBeGreaterThanOrEqual(15);
-  expect(result.budget).toBeLessThan(600);
+test('Ereignisse sind abwechslungsreich', () => {
+  expect(simulate('planner', games).kinds).toBeGreaterThan(9);
 });
 
 for (const level of ['easy', 'hard', 'expert'] as const)
@@ -62,12 +72,11 @@ test('Leicht verzeiht planloses Renaturieren', () => {
 
 test('Schwer verlangt einen Plan', () => {
   expect(simulate('casual', games, 'hard').winRate).toBeLessThan(0.6);
-  const result = simulate('planner', games, 'hard');
-  expect(result.winRate).toBeGreaterThan(0.9);
-  expect(result.goalRound).toBeGreaterThan(33);
+  expect(simulate('planner', games, 'hard').winRate).toBeGreaterThan(0.9);
 });
 
 test('Experte verlangt frühe Einnahmen, ist damit aber schaffbar', () => {
-  expect(simulate('planner', games, 'expert').winRate).toBeLessThan(0.35);
+  expect(simulate('casual', games, 'expert').winRate).toBeLessThan(0.05);
+  expect(simulate('planner', games, 'expert').winRate).toBeLessThan(0.75);
   expect(simulate('investor', games, 'expert').winRate).toBeGreaterThan(0.9);
 });

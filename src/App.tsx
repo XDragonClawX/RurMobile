@@ -24,7 +24,6 @@ import {
   INITIAL_ACTION_CARDS,
   RESEARCH_TECH_TREE,
   BIOTOP_SPECIES,
-  CLIMATE_EVENTS_DATA,
   STAKEHOLDER_QUESTS_DATA,
   FACTORY_MODES,
   rotateActionCard,
@@ -51,9 +50,16 @@ import {
   neighbors,
   percent,
   placementProblem,
+  pickEvent,
   preview,
-  questMet,
+  openQuests,
+  questProgress,
+  rememberEvent,
   resolveChoice,
+  rewardLabel,
+  settleQuests,
+  stageOf,
+  starCount,
   withReward,
   switchFactory,
   waterScore,
@@ -308,23 +314,18 @@ export default function App() {
     }));
 
     // Check Quests triggers
-    const updatedQuests = quests.map((q) => {
-      if (q.status === 'completed') return q;
-
-      if (questMet(q, grid, stats.paperFactoryMode)) {
-        setNotice('Mission erfüllt: ' + q.title);
-        setStats((prev) => withReward(prev, q.reward));
-
-        return { ...q, status: 'completed' as const };
-      }
-
-      return q;
-    });
-
-    // Check if any quest actually toggled to completed, if so execute state save
-    const hasChange = updatedQuests.some((q, i) => q.status !== quests[i].status);
-    if (hasChange) {
-      setQuests(updatedQuests);
+    const settled = settleQuests(quests, grid, { ...stats, co2Footprint: emissions(grid, researchNodes) });
+    const { completed } = settled;
+    if (completed.length) {
+      setQuests(settled.quests);
+      setStats((prev) => completed.reduce((state, q) => withReward(state, q.reward), prev));
+      const before = openQuests(quests, stats.year).map((q) => q.id);
+      const added = openQuests(settled.quests, stats.year).filter((q) => !before.includes(q.id));
+      setNotice(
+        (completed.length > 1 ? 'Missionen erfüllt: ' : 'Mission erfüllt: ') +
+          completed.map((q) => q.title).join(', ') +
+          (added.length ? '. Neu: ' + added.map((q) => q.title).join(', ') : ''),
+      );
     }
   }, [grid, stats.paperFactoryMode, researchNodes]);
 
@@ -456,15 +457,15 @@ export default function App() {
       if (before !== after) details.push({ label, value: before + suffix + ' → ' + after + suffix });
     };
     // The grid effect grants these rewards after construction, never while previewing.
-    const completed = quests.filter((q) =>
-      q.status !== 'completed' && questMet(q, result.next, stats.paperFactoryMode),
-    );
-    const projected = completed.reduce(
-      (state, q) => withReward(state, q.reward),
-      { ...stats, ...changes },
-    );
+    const { completed, stats: projected } = settleQuests(quests, result.next, { ...stats, ...changes });
     for (const q of completed) {
-      details.push({ label: 'Mission: ' + q.title, value: '+' + (q.reward.budget ?? 0) + ' €' });
+      details.push({ label: 'Mission: ' + q.title, value: q.reward.budget ? '+' + q.reward.budget + ' €' : 'Erfüllt' });
+    }
+    for (const q of openQuests(quests, stats.year)) {
+      if (q.task.type === 'value' || completed.some((c) => c.id === q.id)) continue;
+      const [before, after] = [grid, result.next].map((map) => questProgress(q, map, stats));
+      if (after.value > before.value)
+        details.push({ label: 'Mission: ' + q.title, value: after.value + ' von ' + after.target });
     }
     delta('Budget', stats.budget, projected.budget, ' €');
     delta('Forschung', stats.researchPoints, projected.researchPoints, '');
@@ -475,8 +476,9 @@ export default function App() {
     if (improved.length) details.push({ label: 'Nachbarfelder mit besserer Güte', value: String(improved.length) });
     const pass = continuityScore(result.next);
     delta('Durchgängigkeit', stats.continuity, pass);
-    if (pass > stats.continuity && pass < BALANCE.goals.continuity) {
-      const remaining = Math.ceil((BALANCE.goals.continuity - pass) / BALANCE.continuityPerMeasure);
+    const goal = stageOf(stats).goals.continuity;
+    if (pass > stats.continuity && pass < goal) {
+      const remaining = Math.ceil((goal - pass) / BALANCE.continuityPerMeasure);
       details.push({ label: 'Bis zum Ziel der Durchgängigkeit', value: 'Noch ' + remaining });
     }
     delta('FFH vor Ort', cell.ffh_value, target.ffh_value);
@@ -617,7 +619,7 @@ export default function App() {
     recordUndo();
 
     const turn = endTurn(grid, stats, researchNodes);
-    const { mode, baseIncome, measures, protest, net } = turn.report;
+    const { mode, baseIncome, measures, protest, net, stage } = turn.report;
     const { climateRisk, co2Footprint } = turn.stats;
     setSelectedBuilding(null);
     setSelectedCardId(null);
@@ -640,6 +642,26 @@ export default function App() {
     entry('Einkünfte aus Maßnahmen', measures);
     entry('Protestgebühr', -protest);
     const details: GameNotificationDetail[] = [];
+    if (stage) {
+      const goal = (label: string, value: number, target: number) =>
+        details.push({
+          label,
+          value: value + ' % / ' + target + ' %' + (value >= target ? ' ✓' : ' ✗'),
+          changeType: value >= target ? 'positive' : 'negative',
+        });
+      goal('Gewässergüte', waterScore(turn.grid), stage.goals.water);
+      goal('Durchgängigkeit', continuityScore(turn.grid), stage.goals.continuity);
+      goal('Akzeptanz', stats.citizenAcceptance, stage.goals.acceptance);
+      details.push(
+        stage.met
+          ? { label: 'Belohnung', value: rewardLabel(stage.reward), changeType: 'positive' }
+          : { label: 'Enttäuschte Bürger', value: '−' + BALANCE.stageMissed + ' % Akzeptanz', changeType: 'negative' },
+      );
+      const offered = openQuests(quests, stats.year).length;
+      const added = openQuests(quests, turn.stats.year).length - offered;
+      if (added > 0) details.push({ label: 'Neue Missionen', value: String(added) });
+    }
+    const next = stageOf(turn.stats);
     details.push({
       label: 'Netto-Quartalsbudget',
       value: signed(net),
@@ -647,23 +669,29 @@ export default function App() {
     });
     if (mode.researchPerRound)
       details.push({ label: 'Forschung', value: '+' + mode.researchPerRound, changeType: 'positive' });
-    details.push(
+    // The report on a stage is long enough without these two.
+    if (!stage) details.push(
       { label: 'CO₂-Ausstoß', value: co2Footprint + ' t', changeType: co2Footprint < 100 ? 'positive' : 'negative' },
       { label: 'Klimarisiko', value: climateRisk + ' %', changeType: climateRisk < 45 ? 'positive' : 'neutral' },
     );
 
     setPendingFeedback({
       type: 'season',
-      title: 'Quartal abgeschlossen!',
+      title: stage
+        ? 'Etappe ' + turn.stats.stages.length + (stage.met ? ' geschafft!' : ' verpasst')
+        : 'Quartal abgeschlossen!',
       subtitle: `${seasonYear(stats)} beendet, jetzt kommt ${seasonYear(turn.stats)}`,
       icon: currentSeasonIcon,
       breakdown,
       details,
-      flavorText: `Ziele bis Ende 2040: ${BALANCE.goals.water} % Gewässergüte, ${BALANCE.goals.continuity} % Durchgängigkeit und ${BALANCE.goals.acceptance} % Akzeptanz.`,
+      flavorText: `${stage ? 'Neue Ziele' : 'Ziele'} bis Ende ${next.year}: ${next.goals.water} % Gewässergüte, ${next.goals.continuity} % Durchgängigkeit und ${next.goals.acceptance} % Akzeptanz.`,
     });
 
-    if (eventStrikes(climateRisk, Math.random()))
-      setActiveEvent(CLIMATE_EVENTS_DATA[Math.floor(Math.random() * CLIMATE_EVENTS_DATA.length)]);
+    if (eventStrikes(climateRisk, Math.random())) {
+      const event = pickEvent(turn.grid, turn.stats, Math.random());
+      setStats(rememberEvent(turn.stats, event.id));
+      setActiveEvent(event);
+    }
   };
 
   // ── Handle Climate Event Choice ──
@@ -776,6 +804,8 @@ export default function App() {
           won={stats.gamePhase === 'end_win'}
           stats={stats}
           speciesList={speciesList}
+          quests={quests}
+          stars={starCount(grid, stats, quests)}
           onRestart={() => newGame(stats.difficulty)}
         />
       )}

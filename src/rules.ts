@@ -1,17 +1,33 @@
 import type {
   ActionCard,
   BuildingType,
+  ClimateEvent,
   ClimateEventChoice,
   Difficulty,
   GameStats,
   Quest,
+  QuestArea,
   ResearchNode,
   TileData,
 } from './types';
-import { BALANCE, DIFFICULTIES, FACTORY_MODES, getEffectiveCost } from './gameData';
+import {
+  BALANCE,
+  BUILDINGS_CATALOG,
+  CLIMATE_EVENTS_DATA,
+  DIFFICULTIES,
+  FACTORY_MODES,
+  getEffectiveCost,
+  type Goals,
+} from './gameData';
 import { center, COLS, FACTORY, PLACES, reach, riverAt, ROWS, terrainAt } from './rurtal';
 
-export const LAST_YEAR = 2040;
+export const LAST_YEAR = BALANCE.stages[BALANCE.stages.length - 1].year;
+/** What decides the game at the end of the last stage. */
+export const FINAL_GOALS = BALANCE.stages[BALANCE.stages.length - 1].goals;
+/** The stage a year belongs to, counted from 0. */
+export const stageIndex = (year: number) =>
+  Math.min(BALANCE.stages.filter((s) => s.year < year).length, BALANCE.stages.length - 1);
+export const stageOf = (stats: Pick<GameStats, 'year'>) => BALANCE.stages[stageIndex(stats.year)];
 
 export const percent = (n: number) => Math.max(0, Math.min(100, n));
 export const quality = (n: number) => Math.max(1, Math.min(5, n));
@@ -178,21 +194,48 @@ export const initialStats = (difficulty: Difficulty = 'normal'): GameStats => ({
   co2Footprint: 142,
   paperFactoryMode: 'Vollbetrieb',
   factoryCooldown: 0,
+  stages: [],
+  recentEvents: [],
   gamePhase: 'playing',
 });
 
 export const continuityScore = (grid: TileData[][]) =>
   percent(12 + count(grid, ...passages) * BALANCE.continuityPerMeasure);
 
-export const goalsMet = (grid: TileData[][], acceptance: number) =>
-  waterScore(grid) >= BALANCE.goals.water &&
-  continuityScore(grid) >= BALANCE.goals.continuity &&
-  acceptance >= BALANCE.goals.acceptance;
+export const goalsMet = (grid: TileData[][], acceptance: number, goals: Goals = FINAL_GOALS) =>
+  waterScore(grid) >= goals.water &&
+  continuityScore(grid) >= goals.continuity &&
+  acceptance >= goals.acceptance;
+export const questsDone = (quests: Quest[]) => quests.filter((q) => q.status === 'completed').length;
+/** What the present state would earn if the game ended now. Every star needs the one before it. */
+export function starCount(grid: TileData[][], stats: GameStats, quests: Quest[]) {
+  const { two, three } = BALANCE.stars;
+  if (!goalsMet(grid, stats.citizenAcceptance)) return 0;
+  if (!stats.stages.every(Boolean) || questsDone(quests) < two.quests) return 1;
+  return questsDone(quests) >= three.quests && waterScore(grid) >= three.water ? 3 : 2;
+}
 
 export const fundingReward = (card: ActionCard) => BALANCE.fundingBase + card.strength;
 export const researchReward = (card: ActionCard) => Math.ceil(card.strength / 1.5);
 export const eventStrikes = (risk: number, roll: number) =>
   roll < BALANCE.events.base + risk * BALANCE.events.perRisk;
+
+/** Chooses among the events that fit the season and the map. Recent ones have to wait. */
+export function pickEvent(grid: TileData[][], stats: GameStats, roll: number): ClimateEvent {
+  const possible = CLIMATE_EVENTS_DATA.filter(
+    (e) =>
+      (!e.seasons || e.seasons.includes(stats.season)) &&
+      (e.stage ?? 0) <= stageIndex(stats.year) &&
+      (!e.needs || count(grid, ...e.needs) > 0),
+  );
+  const fresh = possible.filter((e) => !stats.recentEvents.includes(e.id));
+  if (fresh.length) return fresh[Math.floor(roll * fresh.length)];
+  return possible.sort((a, b) => stats.recentEvents.indexOf(a.id) - stats.recentEvents.indexOf(b.id))[0];
+}
+export const rememberEvent = (stats: GameStats, id: string): GameStats => ({
+  ...stats,
+  recentEvents: [...stats.recentEvents.filter((e) => e !== id), id].slice(-BALANCE.eventMemory),
+});
 
 export const choiceAvailable = (grid: TileData[][], stats: GameStats, choice: ClimateEventChoice) =>
   stats.budget >= choice.cost &&
@@ -235,7 +278,10 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
     count(grid, 'polder') * 15 + (nodes.some((n) => n.id === 'auen_vitalisierung' && n.unlocked) ? 10 : 0);
   const climateRisk = Math.min(100, Math.max(5, 35 + (year - 2026) * 6 - damping));
   const over = year > LAST_YEAR;
-  const nextStats: GameStats = {
+  const current = stageOf(stats);
+  const settled = year > current.year;
+  const met = settled && goalsMet(next, stats.citizenAcceptance, current.goals);
+  let nextStats: GameStats = {
     ...stats,
     season,
     year,
@@ -245,21 +291,83 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
     climateRisk,
     co2Footprint: emissions(grid, nodes),
     factoryCooldown: Math.max(0, stats.factoryCooldown - 1),
-    gamePhase: !over ? stats.gamePhase : goalsMet(next, stats.citizenAcceptance) ? 'end_win' : 'end_collapse',
+    gamePhase: !over ? stats.gamePhase : met ? 'end_win' : 'end_collapse',
   };
-  return { grid: next, stats: nextStats, over, report: { mode, baseIncome, measures, protest, net } };
+  if (settled && !over) {
+    nextStats.stages = [...stats.stages, met];
+    nextStats = withReward(nextStats, met ? current.reward : { acceptance: -BALANCE.stageMissed });
+  }
+  /** Only in the quarter that ends a stage. */
+  const stage = settled ? { ...current, met } : null;
+  return { grid: next, stats: nextStats, over, report: { mode, baseIncome, measures, protest, net, stage } };
 }
 
-export function inQuestArea(q: Quest, t: TileData) {
-  if (q.id === 'quest_rurtalbahn') return t.y > FACTORY.y;
-  if (q.id === 'quest_mikroschadstoffe') return reach(t.y) === 'Mittellauf';
-  return true;
-}
+const inArea = (t: TileData, area?: QuestArea) =>
+  !area || (area === 'Süden' ? t.y > FACTORY.y : reach(t.y) === area);
+export const inQuestArea = ({ task }: Quest, t: TileData) => task.type !== 'build' || inArea(t, task.area);
 
-export function questMet(q: Quest, grid: TileData[][], mode: GameStats['paperFactoryMode']) {
-  if (q.id === 'quest_schoellershammer') return mode !== 'Vollbetrieb';
-  return grid.flat().some((t) => t.buildingId === q.requiredBuildingId && inQuestArea(q, t));
+/** The measures a mission counts, each with its field. */
+const questTiles = (q: Quest, grid: TileData[][]) => {
+  const { task } = q;
+  if (task.type === 'build')
+    return grid.flat().filter((t) => task.ids.includes(t.buildingId ?? '') && inQuestArea(q, t));
+  return grid.flat().filter((t) => t.buildingId && t.buildingId !== 'factory');
+};
+export function questProgress(q: Quest, grid: TileData[][], stats: GameStats) {
+  const { task } = q;
+  if (task.type === 'factory') {
+    const met = task.modes.includes(stats.paperFactoryMode);
+    return { value: Number(met), target: 1, met };
+  }
+  if (task.type === 'value') {
+    const value = stats[task.key];
+    // Emissions have to fall, everything else has to rise.
+    const met = task.key === 'co2Footprint' ? value <= task.target : value >= task.target;
+    return { value, target: task.target, met };
+  }
+  const tiles = questTiles(q, grid);
+  const distinct = task.type === 'variety' || task.distinct;
+  const value = distinct ? new Set(tiles.map((t) => t.buildingId)).size : tiles.length;
+  return { value, target: task.count, met: value >= task.count };
 }
+/** Measures that bring a mission closer. Those that already count fully are left out. */
+export function questMeasures(q: Quest, grid: TileData[][]) {
+  const { task } = q;
+  if (task.type === 'factory') return [];
+  const built = new Set(questTiles(q, grid).map((t) => t.buildingId));
+  const useful = (b: BuildingType) =>
+    task.type === 'variety'
+      ? !built.has(b.id)
+      : task.ids.includes(b.id) && !(task.type === 'build' && task.distinct && built.has(b.id));
+  return BUILDINGS_CATALOG.filter(useful);
+}
+/** The missions on offer. A completed one makes room for the next. */
+export function openQuests(quests: Quest[], year: number) {
+  const stage = stageIndex(year);
+  return quests
+    .filter((q) => q.status !== 'completed' && q.stage <= stage)
+    .slice(0, BALANCE.openQuests[stage]);
+}
+/** Completes the missions on offer that are met and pays their rewards. One that moves up may be met already. */
+export function settleQuests(quests: Quest[], grid: TileData[][], stats: GameStats) {
+  const completed: Quest[] = [];
+  for (;;) {
+    const met = openQuests(quests, stats.year).filter((q) => questProgress(q, grid, stats).met);
+    if (!met.length) return { completed, quests, stats };
+    completed.push(...met);
+    quests = quests.map((q) => (met.includes(q) ? { ...q, status: 'completed' as const } : q));
+    stats = met.reduce((s, q) => withReward(s, q.reward), stats);
+  }
+}
+export const rewardLabel = (r: Quest['reward']) =>
+  [
+    r.budget && r.budget + ' €',
+    r.research && r.research + (r.research === 1 ? ' Forschungspunkt' : ' Forschungspunkte'),
+    r.nature && r.nature + ' Naturpunkte',
+    r.acceptance && r.acceptance + ' % Akzeptanz',
+  ]
+    .filter(Boolean)
+    .join(' · ');
 export const withReward = (stats: GameStats, reward: Quest['reward']): GameStats => ({
   ...stats,
   budget: stats.budget + (reward.budget || 0),

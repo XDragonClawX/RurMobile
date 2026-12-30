@@ -81,6 +81,10 @@ export interface GameStats {
   paperFactoryMode: 'Vollbetrieb' | 'Umrüstung' | 'Stilllegung' | 'Renaturierung';
   /** Rounds remaining until factory mode can be changed again (0 = free). */
   factoryCooldown: number;
+  /** One entry per settled stage: whether its goals were met. */
+  stages: boolean[];
+  /** Ids of the latest events, so that they do not come back right away. */
+  recentEvents: string[];
   /** Current game phase — controls which UI layers are visible. */
   gamePhase: 'playing' | 'end_win' | 'end_collapse';
 }
@@ -106,19 +110,37 @@ export interface ClimateEventChoice {
 
 export interface ClimateEvent {
   id: string;
+  /** Only in these seasons. Undefined = all year. */
+  seasons?: number[];
+  /** Only once one of these measures stands on the map. */
+  needs?: string[];
+  /** First stage (from 0) in which it can happen. */
+  stage?: number;
   title: string;
   type: string;
   description: string;
   choices: ClimateEventChoice[];
 }
 
+export type QuestTask =
+  /** Build one of these measures, `count` in total or, with `distinct`, of so many different kinds. */
+  | { type: 'build'; ids: string[]; count: number; distinct?: boolean; area?: QuestArea }
+  /** Have so many different kinds of measures. */
+  | { type: 'variety'; count: number }
+  | { type: 'factory'; modes: GameStats['paperFactoryMode'][] }
+  /** Reach a value, upwards or downwards. `ids` are measures that help. */
+  | { type: 'value'; key: 'renewableEnergy' | 'co2Footprint'; target: number; ids: string[] };
+/** A reach of the river, or everything south of the factory. */
+export type QuestArea = 'Oberlauf' | 'Mittellauf' | 'Unterlauf' | 'Süden';
+
 export interface Quest {
   id: string;
   title: string;
   description: string;
-  rewardText: string;
-  status: 'available' | 'active' | 'completed';
-  requiredBuildingId?: string;
+  status: 'available' | 'completed';
+  /** Stage (from 0) in which the mission is offered for the first time. */
+  stage: number;
+  task: QuestTask;
   reward: {
     budget?: number;
     research?: number;

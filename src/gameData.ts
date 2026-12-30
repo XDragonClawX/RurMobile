@@ -5,10 +5,35 @@
 
 import { BuildingType, ActionCard, Difficulty, ResearchNode, Quest, ClimateEvent, Species, TerrainType, TileData } from './types';
 
+export interface Goals {
+  water: number;
+  acceptance: number;
+  continuity: number;
+}
+export interface Stage {
+  /** Settled at the end of this year. */
+  year: number;
+  goals: Goals;
+  reward: Quest['reward'];
+}
+
 /** Central tuning values. Check changes with `npm run balance`. */
 export const BALANCE = {
-  /** All three must hold at the end of 2040. */
-  goals: { water: 65, acceptance: 55, continuity: 60 },
+  /** All three must hold at the end of each stage. The last one decides the game. */
+  stages: [
+    { year: 2028, goals: { water: 52, acceptance: 50, continuity: 36 }, reward: { budget: 8, research: 4 } },
+    { year: 2032, goals: { water: 56, acceptance: 53, continuity: 60 }, reward: { budget: 12, research: 6 } },
+    { year: 2036, goals: { water: 58, acceptance: 56, continuity: 76 }, reward: { budget: 16, research: 8 } },
+    { year: 2040, goals: { water: 60, acceptance: 60, continuity: 84 }, reward: {} },
+  ] as Stage[],
+  /** Acceptance lost for a stage that was missed. */
+  stageMissed: 5,
+  /** Missions on offer at the same time, per stage. */
+  openQuests: [3, 4, 4, 5],
+  /** What a victory needs for the second and the third star. The second also asks for every stage in time. */
+  stars: { two: { quests: 6 }, three: { quests: 12, water: 78 } },
+  /** An event does not come back before this many others have happened. */
+  eventMemory: 5,
   /** Funding card: base + strength. */
   fundingBase: 1,
   /** Continuity points per fish pass, ramp or reconnected oxbow. */
@@ -20,7 +45,7 @@ export const BALANCE = {
   /** Share of a river measure's effect that also reaches the water tiles next to it. */
   waterSpread: 0.4,
   /** Quality class lost per quarter and % climate risk on river tiles without a measure. */
-  riverPressure: 0.00006,
+  riverPressure: 0.00005,
   /** Chance of an event per quarter: base + climate risk (in %) * perRisk. */
   events: { base: 0.15, perRisk: 0.004 },
 };
@@ -65,10 +90,10 @@ export const DIFFICULTIES: Record<
   },
   expert: {
     label: 'Experte',
-    note: 'Ohne frühe Einnahmen kaum zu schaffen.',
+    note: 'Ohne frühe Einnahmen wird es sehr eng.',
     startBudget: 20,
     baseIncome: 0,
-    pressure: 2,
+    pressure: 5,
   },
 };
 
@@ -506,6 +531,7 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
   },
   {
     id: 'duerre',
+    seasons: [1],
     title: 'Jahrhundert-Dürresommer',
     type: 'Klimakrise',
     description: 'Die Pegel der Rur fallen auf Rekordtiefststände! Das Wasser erwärmt sich rapide, Fische drohen zu ersticken.',
@@ -583,6 +609,340 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
         effect: { researchChange: -3, acceptanceChange: 1 }
       }
     ]
+  },
+  {
+    id: 'ueberlauf',
+    title: 'Überlauf aus der Kanalisation',
+    type: 'Gewässerschutz',
+    seasons: [1, 2],
+    description: 'Nach einem Wolkenbruch läuft ungeklärtes Mischwasser in die Rur. Am Ufer treiben tote Fische.',
+    choices: [
+      {
+        text: 'Abwarten, bis es abfließt (kostenlos)',
+        cost: 0,
+        effectText: 'Der Fluss erholt sich nur langsam. Gewässergüte −2 Punkte, Akzeptanz −3 Punkte.',
+        effect: { wrrlChange: -2, acceptanceChange: -3 }
+      },
+      {
+        text: 'Wasser belüften und Fische bergen (5 €)',
+        cost: 5,
+        effectText: 'Das Schlimmste bleibt aus. 3 Naturpunkte.',
+        effect: { budgetChange: -5, natureChange: 3 }
+      },
+      {
+        text: 'In das Regenrückhaltebecken leiten (1 €)',
+        cost: 1,
+        requiredBuildingId: 'regenbecken',
+        effectText: 'Dein Becken fängt den Schmutz ab. Akzeptanz +2 Punkte, 4 Naturpunkte.',
+        effect: { budgetChange: -1, acceptanceChange: 2, natureChange: 4 }
+      }
+    ]
+  },
+  {
+    id: 'springkraut',
+    title: 'Springkraut überwuchert das Ufer',
+    type: 'Artenschutz',
+    seasons: [1, 2],
+    description: 'Das Indische Springkraut breitet sich in der Aue aus und verdrängt heimische Pflanzen.',
+    choices: [
+      {
+        text: 'Wachsen lassen (kostenlos)',
+        cost: 0,
+        effectText: 'Die Bestände werden dichter. FFH −3 Punkte, Biotopsicherheit −8 Punkte.',
+        effect: { ffhChange: -3, biosecurityChange: -8 }
+      },
+      {
+        text: 'Pflückaktion mit Freiwilligen (3 €)',
+        cost: 3,
+        effectText: 'Viele helfen mit. Akzeptanz +1 Punkt, Biotopsicherheit +3 Punkte.',
+        effect: { budgetChange: -3, acceptanceChange: 1, biosecurityChange: 3 }
+      },
+      {
+        text: 'Rinder der Viehweide einsetzen (kostenlos)',
+        cost: 0,
+        requiredBuildingId: 'extensive_weide',
+        effectText: 'Die Tiere halten das Ufer offen. FFH +1 Punkt, 4 Naturpunkte.',
+        effect: { ffhChange: 1, natureChange: 4 }
+      }
+    ]
+  },
+  {
+    id: 'eisgang',
+    title: 'Eisgang an den Wehren',
+    type: 'Winterlage',
+    seasons: [3],
+    description: 'Nach strengem Frost stauen sich Eisschollen an den alten Wehren. Oberhalb steigt das Wasser.',
+    choices: [
+      {
+        text: 'Auf Tauwetter hoffen (kostenlos)',
+        cost: 0,
+        effectText: 'Einige Keller laufen voll. Akzeptanz −6 Punkte.',
+        effect: { acceptanceChange: -6 }
+      },
+      {
+        text: 'Eis mit Baggern räumen (5 €)',
+        cost: 5,
+        effectText: 'Der Fluss ist wieder frei. FFH −1 Punkt.',
+        effect: { budgetChange: -5, ffhChange: -1 }
+      },
+      {
+        text: 'Über die Sohlgleiten abfließen lassen (kostenlos)',
+        cost: 0,
+        requiredBuildingId: 'sohlgleite',
+        effectText: 'Wo kein Wehr mehr steht, staut sich nichts. Akzeptanz +1 Punkt, 3 Naturpunkte.',
+        effect: { acceptanceChange: 1, natureChange: 3 }
+      }
+    ]
+  },
+  {
+    id: 'sturmholz',
+    title: 'Herbststurm wirft Uferbäume um',
+    type: 'Unwetter',
+    seasons: [2, 3],
+    description: 'Dutzende Bäume liegen in und an der Rur. Holzhändler, Anwohner und Naturschutz wollen Verschiedenes.',
+    choices: [
+      {
+        text: 'Holz verkaufen (bringt 4 €)',
+        cost: 0,
+        effectText: 'Das Ufer ist leer geräumt. FFH −3 Punkte, Gewässergüte −1 Punkt.',
+        effect: { budgetChange: 4, ffhChange: -3, wrrlChange: -1 }
+      },
+      {
+        text: 'Alles als Totholz liegen lassen (kostenlos)',
+        cost: 0,
+        effectText: 'Fische finden Verstecke, Anwohner sorgen sich. FFH +2 Punkte, Akzeptanz −4 Punkte.',
+        effect: { ffhChange: 2, acceptanceChange: -4, natureChange: 4 }
+      },
+      {
+        text: 'Stämme im Fluss verankern (4 €)',
+        cost: 4,
+        effectText: 'Sicher für Brücken und gut für den Fluss. Gewässergüte +1 Punkt.',
+        effect: { budgetChange: -4, wrrlChange: 1 }
+      }
+    ]
+  },
+  {
+    id: 'baden',
+    title: 'Wildes Baden im Schutzgebiet',
+    type: 'Freizeit',
+    seasons: [1],
+    description: 'An heißen Tagen drängen sich Hunderte auf den Kiesbänken, genau dort, wo Vögel brüten.',
+    choices: [
+      {
+        text: 'Dulden (kostenlos)',
+        cost: 0,
+        effectText: 'Die Badegäste freuen sich, die Vögel nicht. Akzeptanz +1 Punkt, FFH −5 Punkte.',
+        effect: { acceptanceChange: 1, ffhChange: -5 }
+      },
+      {
+        text: 'Ufer sperren (kostenlos)',
+        cost: 0,
+        effectText: 'Es wird ruhig, und viele sind verärgert. Akzeptanz −6 Punkte, FFH +1 Punkt.',
+        effect: { acceptanceChange: -6, ffhChange: 1 }
+      },
+      {
+        text: 'Badestelle abseits der Nester anlegen (6 €)',
+        cost: 6,
+        effectText: 'Platz für beide. Akzeptanz +2 Punkte.',
+        effect: { budgetChange: -6, acceptanceChange: 2 }
+      }
+    ]
+  },
+  {
+    id: 'kanustau',
+    title: 'Zu viele Kanus auf der Rur',
+    type: 'Freizeit',
+    seasons: [0, 1],
+    needs: ['kanuverleih'],
+    description: 'Dein Kanuverleih ist beliebt. An Wochenenden schleifen Boote über die flachen Laichplätze.',
+    choices: [
+      {
+        text: 'Weiter fahren lassen (bringt 3 €)',
+        cost: 0,
+        effectText: 'Die Kasse stimmt, der Laich leidet. FFH −4 Punkte, Gewässergüte −1 Punkt.',
+        effect: { budgetChange: 3, ffhChange: -4, wrrlChange: -1 }
+      },
+      {
+        text: 'Fahrten in der Laichzeit verbieten (kostenlos)',
+        cost: 0,
+        effectText: 'Die Fische haben Ruhe, die Gäste sind enttäuscht. Akzeptanz −4 Punkte, 4 Naturpunkte.',
+        effect: { acceptanceChange: -4, natureChange: 4 }
+      },
+      {
+        text: 'Pegelampel und feste Zeiten einführen (4 €)',
+        cost: 4,
+        effectText: 'Alle wissen, wann gefahren werden darf. Akzeptanz +1 Punkt.',
+        effect: { budgetChange: -4, acceptanceChange: 1 }
+      }
+    ]
+  },
+  {
+    id: 'fischzaehlung',
+    title: 'Seltene Gäste am Fischpass',
+    type: 'Gute Nachricht',
+    needs: ['fischpass'],
+    description: 'Die Zählkamera an deinem Fischpass zeigt Arten, die hier lange niemand gesehen hat.',
+    choices: [
+      {
+        text: 'Daten auswerten (kostenlos)',
+        cost: 0,
+        effectText: 'Die Aufnahmen helfen der Forschung. 3 Forschungspunkte.',
+        effect: { researchChange: 3 }
+      },
+      {
+        text: 'Schaufenster am Pass eröffnen (4 €)',
+        cost: 4,
+        effectText: 'Schulklassen stehen Schlange. Akzeptanz +4 Punkte.',
+        effect: { budgetChange: -4, acceptanceChange: 4 }
+      },
+      {
+        text: 'Ruhezone einrichten (kostenlos)',
+        cost: 0,
+        effectText: 'Angler müssen ausweichen. Akzeptanz −2 Punkte, FFH +2 Punkte, 6 Naturpunkte.',
+        effect: { acceptanceChange: -2, ffhChange: 2, natureChange: 6 }
+      }
+    ]
+  },
+  {
+    id: 'foerderfrist',
+    title: 'Fördergeld mit kurzer Frist',
+    type: 'Verwaltung',
+    description: 'Ein Fördertopf ist noch nicht leer. Wer schnell ist, bekommt Geld, aber für Bürgerbeteiligung bleibt keine Zeit.',
+    choices: [
+      {
+        text: 'Sofort beantragen (bringt 7 €)',
+        cost: 0,
+        effectText: 'Das Geld kommt, viele fühlen sich übergangen. Akzeptanz −6 Punkte.',
+        effect: { budgetChange: 7, acceptanceChange: -6 }
+      },
+      {
+        text: 'Erst die Bürger fragen (kostenlos)',
+        cost: 0,
+        effectText: 'Die Frist verstreicht, das Vertrauen wächst. Akzeptanz +2 Punkte.',
+        effect: { acceptanceChange: 2 }
+      },
+      {
+        text: 'Gutachten einreichen (4 🧪, bringt 7 €)',
+        cost: 0,
+        researchCost: 4,
+        effectText: 'Gute Unterlagen überzeugen alle.',
+        effect: { budgetChange: 7, researchChange: -4 }
+      }
+    ]
+  },
+  {
+    id: 'gewerbegebiet',
+    title: 'Neues Gewerbegebiet in der Aue?',
+    type: 'Stadtplanung',
+    stage: 1,
+    description: 'Ein Investor will auf Wiesen am Fluss bauen. Er verspricht Arbeitsplätze und einen Beitrag zu deinem Budget.',
+    choices: [
+      {
+        text: 'Zustimmen (bringt 12 €)',
+        cost: 0,
+        effectText: 'Flächen werden versiegelt. Gewässergüte −3 Punkte, FFH −4 Punkte.',
+        effect: { budgetChange: 12, wrrlChange: -3, ffhChange: -4 }
+      },
+      {
+        text: 'Ablehnen (kostenlos)',
+        cost: 0,
+        effectText: 'Viele hatten auf die Arbeitsplätze gehofft. Akzeptanz −7 Punkte, 5 Naturpunkte.',
+        effect: { acceptanceChange: -7, natureChange: 5 }
+      },
+      {
+        text: 'Altes Industriegelände herrichten (10 €)',
+        cost: 10,
+        effectText: 'Gebaut wird, wo schon Beton liegt. Akzeptanz +2 Punkte.',
+        effect: { budgetChange: -10, acceptanceChange: 2 }
+      }
+    ]
+  },
+  {
+    id: 'ernteausfall',
+    title: 'Landwirte fordern Ausgleich',
+    type: 'Bürgerdialog',
+    stage: 1,
+    needs: ['polder', 'deichrueck', 'altarm'],
+    description: 'Seit die Rur mehr Platz hat, stehen Äcker häufiger unter Wasser. Mehrere Höfe klagen über Ernteausfälle.',
+    choices: [
+      {
+        text: 'Auf die Verträge verweisen (kostenlos)',
+        cost: 0,
+        effectText: 'Traktoren blockieren das Rathaus. Akzeptanz −9 Punkte.',
+        effect: { acceptanceChange: -9 }
+      },
+      {
+        text: 'Ausfälle bezahlen (9 €)',
+        cost: 9,
+        effectText: 'Die Höfe können weiter wirtschaften. Akzeptanz +1 Punkt.',
+        effect: { budgetChange: -9, acceptanceChange: 1 }
+      },
+      {
+        text: 'Auf Nassgrünland umstellen helfen (6 🧪)',
+        cost: 0,
+        researchCost: 6,
+        effectText: 'Aus dem Problem wird ein neues Geschäft. FFH +2 Punkte, 6 Naturpunkte.',
+        effect: { researchChange: -6, ffhChange: 2, natureChange: 6 }
+      }
+    ]
+  },
+  {
+    id: 'waldbrand',
+    title: 'Waldbrandgefahr in der Eifel',
+    type: 'Klimakrise',
+    seasons: [1],
+    stage: 1,
+    description: 'Wochenlang fällt kein Regen. Oberhalb des Rursees steigt Rauch auf.',
+    choices: [
+      {
+        text: 'Den Feuerwehren überlassen (kostenlos)',
+        cost: 0,
+        effectText: 'Asche wird in den Fluss gespült. FFH −4 Punkte, Gewässergüte −2 Punkte.',
+        effect: { ffhChange: -4, wrrlChange: -2 }
+      },
+      {
+        text: 'Löschteiche und Wachen bezahlen (8 €)',
+        cost: 8,
+        effectText: 'Das Feuer bleibt klein. Akzeptanz +1 Punkt.',
+        effect: { budgetChange: -8, acceptanceChange: 1 }
+      },
+      {
+        text: 'Frühwarnung mit Sensoren (5 🧪)',
+        cost: 0,
+        researchCost: 5,
+        effectText: 'Glutnester werden rechtzeitig entdeckt. 5 Naturpunkte.',
+        effect: { researchChange: -5, natureChange: 5 }
+      }
+    ]
+  },
+  {
+    id: 'seesediment',
+    title: 'Schlamm aus dem Rursee',
+    type: 'Gewässerschutz',
+    seasons: [0, 2],
+    stage: 2,
+    description: 'Der Stausee ist verlandet. Beim Ablassen droht eine Schlammwelle deine Kiesbänke zuzudecken.',
+    choices: [
+      {
+        text: 'Schnell ablassen (kostenlos)',
+        cost: 0,
+        effectText: 'Der Kies verschlammt bis Heimbach und weiter. Gewässergüte −3 Punkte, FFH −3 Punkte.',
+        effect: { wrrlChange: -3, ffhChange: -3 }
+      },
+      {
+        text: 'Schlamm ausbaggern (14 €)',
+        cost: 14,
+        effectText: 'Teuer, aber der Fluss bleibt klar. Akzeptanz +1 Punkt.',
+        effect: { budgetChange: -14, acceptanceChange: 1 }
+      },
+      {
+        text: 'In kleinen Schüben spülen (8 🧪)',
+        cost: 0,
+        researchCost: 8,
+        effectText: 'Der Fluss bekommt neuen Sand und Kies. Gewässergüte +1 Punkt.',
+        effect: { researchChange: -8, wrrlChange: 1 }
+      }
+    ]
   }
 ];
 
@@ -591,27 +951,136 @@ export const STAKEHOLDER_QUESTS_DATA: Quest[] = [
     id: 'quest_schoellershammer',
     title: 'Schoellershammer Pfad',
     description: 'Beende den Vollbetrieb der Papierfabrik Schoellershammer in der Bilanz.',
-    rewardText: '6 Forschungspunkte · 15 Naturpunkte · 5 % Akzeptanz',
-    status: 'active',
+    status: 'available',
+    stage: 0,
+    task: { type: 'factory', modes: ['Umrüstung', 'Stilllegung', 'Renaturierung'] },
     reward: { research: 6, nature: 15, acceptance: 5 }
   },
   {
     id: 'quest_mikroschadstoffe',
     title: 'Mikroschadstoffe drosseln',
     description: 'Baue ein Kläranlagen-Upgrade im mittleren Flusssegment, um pharmazeutische Rückstände abzufangen.',
-    rewardText: '4 € · 2 Forschungspunkte · 20 Naturpunkte · 5 % Akzeptanz',
     status: 'available',
-    requiredBuildingId: 'klaerwerk_upgrade',
+    stage: 0,
+    task: { type: 'build', ids: ['klaerwerk_upgrade'], count: 1, area: 'Mittellauf' },
     reward: { budget: 4, research: 2, nature: 20, acceptance: 5 }
   },
   {
     id: 'quest_rurtalbahn',
     title: 'Rurtalbahn Ausbau',
     description: 'Errichte einen Rurtalbahn-Haltepunkt südlich von Schoellershammer, etwa bei Kreuzau, Nideggen oder Heimbach.',
-    rewardText: '2 € · 1 Forschungspunkt · 10 Naturpunkte · 8 % Akzeptanz',
     status: 'available',
-    requiredBuildingId: 'rurtalbahn_halt',
+    stage: 0,
+    task: { type: 'build', ids: ['rurtalbahn_halt'], count: 1, area: 'Süden' },
     reward: { budget: 2, research: 1, nature: 10, acceptance: 8 }
+  },
+  {
+    id: 'quest_wanderfische',
+    title: 'Freie Bahn ab Linnich',
+    description: 'Mache den Unterlauf durchgängig: drei Fischpässe, Sohlgleiten oder Altarme zwischen Linnich und Schophoven.',
+    status: 'available',
+    stage: 0,
+    task: { type: 'build', ids: ['sohlgleite', 'fischpass', 'altarm'], count: 3, area: 'Unterlauf' },
+    reward: { budget: 4, nature: 15 }
+  },
+  {
+    id: 'quest_erholung',
+    title: 'Die Rur erleben',
+    description: 'Schaffe drei verschiedene Angebote für Gäste: Kanuverleih, Campingplatz, Öko-Tourismus oder Besucherzentrum.',
+    status: 'available',
+    stage: 0,
+    task: { type: 'build', ids: ['kanuverleih', 'campingplatz', 'oeko_tourismus', 'besucherzentrum'], count: 3, distinct: true },
+    reward: { research: 4, nature: 10 }
+  },
+  {
+    id: 'quest_auenband',
+    title: 'Das grüne Band',
+    description: 'Pflanze vier Auenwälder entlang der Rur, damit Tiere wieder wandern können.',
+    status: 'available',
+    stage: 1,
+    task: { type: 'build', ids: ['auenwald'], count: 4 },
+    reward: { research: 5, nature: 25 }
+  },
+  {
+    id: 'quest_flutschutz',
+    title: 'Platz für das Hochwasser',
+    description: 'Gib der Rur im Mittellauf Raum: zwei Polder oder Deichrückverlegungen bei Düren.',
+    status: 'available',
+    stage: 1,
+    task: { type: 'build', ids: ['polder', 'deichrueck'], count: 2, area: 'Mittellauf' },
+    reward: { budget: 5, nature: 15, acceptance: 3 }
+  },
+  {
+    id: 'quest_eisvogel',
+    title: 'Revier für den Eisvogel',
+    description: 'Lege im Oberlauf drei Nisthilfen oder entfesselte Ufer an.',
+    status: 'available',
+    stage: 1,
+    task: { type: 'build', ids: ['eisvogel_nist', 'ufer_entfesselung'], count: 3, area: 'Oberlauf' },
+    reward: { budget: 4, nature: 20 }
+  },
+  {
+    id: 'quest_energiewende',
+    title: 'Strom aus dem Rurtal',
+    description: 'Bringe den Anteil erneuerbarer Energien auf 45 %. Windrad, Solarpark, Wasserkraft und das Energiewende-Konzept helfen.',
+    status: 'available',
+    stage: 2,
+    task: { type: 'value', key: 'renewableEnergy', target: 45, ids: ['solarpark', 'windkraft'] },
+    reward: { budget: 6, nature: 15 }
+  },
+  {
+    id: 'quest_biber',
+    title: 'Zurück am Bach: der Biber',
+    description: 'Richte im Oberlauf zwei Biber-Schutzstationen ein.',
+    status: 'available',
+    stage: 1,
+    task: { type: 'build', ids: ['biber_station'], count: 2, area: 'Oberlauf' },
+    reward: { research: 4, nature: 20 }
+  },
+  {
+    id: 'quest_lachs',
+    title: 'Der Lachs kehrt heim',
+    description: 'Erforsche das Lachsprogramm NRW und baue eine Lachs-Zuchtstation.',
+    status: 'available',
+    stage: 2,
+    task: { type: 'build', ids: ['lachs_zucht'], count: 1 },
+    reward: { budget: 6, nature: 40, acceptance: 3 }
+  },
+  {
+    id: 'quest_klima',
+    title: 'Klimaziel fürs Rurtal',
+    description: 'Senke den CO₂-Ausstoß auf höchstens 60 t. Windrad, Solarpark, Rurtalbahn und Auenwald helfen.',
+    status: 'available',
+    stage: 3,
+    task: { type: 'value', key: 'co2Footprint', target: 60, ids: ['windkraft', 'solarpark'] },
+    reward: { research: 6, nature: 30, acceptance: 3 }
+  },
+  {
+    id: 'quest_oberlauf',
+    title: 'Wilder Oberlauf',
+    description: 'Setze zwischen Rursee und Kreuzau sechs Maßnahmen für Kies, Totholz, Altarme oder freie Ufer um.',
+    status: 'available',
+    stage: 2,
+    task: { type: 'build', ids: ['kiesbett', 'totholz', 'altarm', 'ufer_entfesselung'], count: 6, area: 'Oberlauf' },
+    reward: { budget: 8, nature: 35 }
+  },
+  {
+    id: 'quest_vielfalt',
+    title: 'Vorbild für ganz Europa',
+    description: 'Zeige, was möglich ist: 16 verschiedene Arten von Maßnahmen im Rurtal.',
+    status: 'available',
+    stage: 3,
+    task: { type: 'variety', count: 16 },
+    reward: { nature: 40 }
+  },
+  {
+    id: 'quest_rueckbau',
+    title: 'Vom Werk zur Wildnis',
+    description: 'Erforsche das Fabrik-Transformationskonzept und renaturiere das Gelände von Schoellershammer.',
+    status: 'available',
+    stage: 3,
+    task: { type: 'factory', modes: ['Renaturierung'] },
+    reward: { nature: 50, acceptance: 3 }
   }
 ];
 
@@ -743,10 +1212,19 @@ export function rotateActionCard(
   return [...updated].sort((a, b) => a.position - b.position);
 }
 
+const finalGoals = BALANCE.stages[BALANCE.stages.length - 1].goals;
 export const TUTORIAL_STEPS = [
   {
     title: 'Willkommen bei RurNova!',
-    text: 'Renaturiere die Rur bis Ende 2040. Für den Sieg brauchst du am Ende mindestens 65 % Gewässergüte, 60 % Durchgängigkeit und 55 % Akzeptanz. Du hast 60 Quartale Zeit.'
+    text: `Renaturiere die Rur bis Ende 2040. Für den Sieg brauchst du am Ende mindestens ${finalGoals.water} % Gewässergüte, ${finalGoals.continuity} % Durchgängigkeit und ${finalGoals.acceptance} % Akzeptanz. Du hast 60 Quartale Zeit.`
+  },
+  {
+    title: 'Etappen',
+    text: `Ende ${BALANCE.stages.slice(0, -1).map((s) => s.year).join(', ')} wird abgerechnet, und die Ziele steigen jedes Mal. Schaffst du eine Etappe, bekommst du Geld und Forschungspunkte. Verpasst du sie, sinkt die Akzeptanz um ${BALANCE.stageMissed} Punkte, und du spielst weiter.`
+  },
+  {
+    title: 'Missionen und Sterne',
+    text: `Für erfüllte Missionen rücken neue nach. Was du schon gebaut hast, zählt mit. Ein Sieg bringt einen Stern. Den zweiten gibt es, wenn du alle Etappen und ${BALANCE.stars.two.quests} Missionen schaffst, den dritten für ${BALANCE.stars.three.quests} Missionen und ${BALANCE.stars.three.water} % Gewässergüte.`
   },
   {
     title: 'Einführung',

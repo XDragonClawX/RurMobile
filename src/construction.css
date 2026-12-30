@@ -452,6 +452,90 @@
   border-radius: 7px;
   background: var(--raised);
 }
+.rur-stages {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin: 0 0 10px;
+}
+.rur-stages li {
+  padding: 7px 1px 6px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  text-align: center;
+}
+.rur-stages li[aria-current] {
+  border-color: var(--mint);
+  background: var(--raised);
+}
+.rur-stages b {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 3px;
+  font-size: 13px;
+}
+.rur-stages svg {
+  width: 14px;
+  height: 14px;
+}
+.rur-stages small {
+  display: block;
+  font-size: 12px;
+}
+.rur-stages li[data-state='offen'] {
+  opacity: 0.75;
+}
+.rur-stars li {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 3px;
+  border-top: 1px solid var(--line);
+}
+.rur-stars li > span {
+  flex: 1;
+}
+.rur-stars small {
+  display: block;
+  margin-top: 2px;
+  font-size: 13px;
+}
+.rur-stars svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+}
+.rur-stars li[data-reached] svg {
+  color: var(--mint);
+}
+.rur-stars li[data-reached] svg:first-child {
+  fill: currentColor;
+}
+.rur-sheet article .quest-progress {
+  font-weight: 650;
+}
+.quests-done {
+  padding: 13px 3px;
+  border-top: 1px solid var(--line);
+}
+.game .quests-done summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: var(--mint);
+  cursor: pointer;
+  font-weight: 650;
+}
+.quests-done svg {
+  width: 16px;
+  height: 16px;
+}
+.quests-done li {
+  padding: 4px 24px;
+  font-size: 14px;
+}
 .game .mission-link,
 .game .rur-dialog summary {
   color: var(--mint);

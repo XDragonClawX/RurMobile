@@ -234,9 +234,9 @@ for (const [width, height] of [
           (el) => el.firstElementChild!.getBoundingClientRect().width / el.getBoundingClientRect().width,
         );
     expect(await share('Akzeptanz')).toBeCloseTo(1, 1);
-    expect(await share('Durchgängigkeit')).toBeCloseTo(12 / 60, 1);
-    await expect(header(page, 'Akzeptanz')).toHaveAttribute('aria-label', /Ziel 55% erreicht/);
-    await expect(header(page, 'Durchgängigkeit')).toHaveAttribute('aria-label', /Ziel 60%$/);
+    expect(await share('Durchgängigkeit')).toBeCloseTo(12 / 36, 1);
+    await expect(header(page, 'Akzeptanz')).toHaveAttribute('aria-label', /Ziel 50% erreicht/);
+    await expect(header(page, 'Durchgängigkeit')).toHaveAttribute('aria-label', /Ziel 36%$/);
     // The bar may not run through the number.
     const clear = await header(page, 'Durchgängigkeit').evaluate(
       (el) =>

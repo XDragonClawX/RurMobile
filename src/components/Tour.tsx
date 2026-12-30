@@ -1,7 +1,14 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { X } from 'lucide-react';
 import type { ActionCard, BuildingType, GameStats, ResearchNode, TileData } from '../types';
-import { BUILDINGS_CATALOG, cardDiscount, DIFFICULTIES, FACTORY_MODES, getEffectiveCost } from '../gameData';
+import {
+  BALANCE,
+  BUILDINGS_CATALOG,
+  cardDiscount,
+  DIFFICULTIES,
+  FACTORY_MODES,
+  getEffectiveCost,
+} from '../gameData';
 import { fundingReward, placementProblem, researchReward } from '../rules';
 import '../tour.css';
 
@@ -109,7 +116,7 @@ export function Tour(p: Props) {
   const notes: Record<Step, [title: string, text: string, button?: string]> = {
     goals: [
       'Deine drei Ziele',
-      'Diese Balken entscheiden über den Sieg. Die Akzeptanz reicht schon. Gewässergüte und Durchgängigkeit musst du bis Ende 2040 steigern.',
+      `Das ist deine erste Etappe bis Ende ${BALANCE.stages[0].year}. Die Akzeptanz reicht schon, Gewässergüte und Durchgängigkeit musst du steigern. Alle vier Jahre steigen die Ziele, Ende 2040 entscheiden sie über den Sieg.`,
       'Weiter',
     ],
     budget: [

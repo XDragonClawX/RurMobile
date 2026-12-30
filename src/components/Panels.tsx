@@ -1,8 +1,31 @@
 import type { ReactNode } from 'react';
-import { Check, ChevronRight, Factory, FlaskConical, Hammer, LockKeyhole } from 'lucide-react';
-import type { ActionCard, GameStats, ResearchNode, TileData } from '../types';
+import {
+  Check,
+  ChevronRight,
+  Factory,
+  FlaskConical,
+  Hammer,
+  LockKeyhole,
+  MapPin,
+  Star,
+  Target,
+  X,
+} from 'lucide-react';
+import type { ActionCard, BuildingType, GameStats, Quest, ResearchNode, TileData } from '../types';
 import { BALANCE, FACTORY_MODES } from '../gameData';
-import { endTurn, researchReward, waterScore } from '../rules';
+import {
+  endTurn,
+  openQuests,
+  questMeasures,
+  questProgress,
+  questsDone,
+  researchReward,
+  rewardLabel,
+  stageIndex,
+  stageOf,
+  starCount,
+  waterScore,
+} from '../rules';
 import type { Filter } from './BuildCatalog';
 
 export type Mode = GameStats['paperFactoryMode'];
@@ -37,14 +60,158 @@ export function Bar({
   );
 }
 
+export const stageTitle = (s: GameStats) => {
+  const stage = stageIndex(s.year);
+  const { year } = BALANCE.stages[stage];
+  return stage === BALANCE.stages.length - 1 ? 'Ziele ' + year : 'Etappe ' + (stage + 1) + ' bis ' + year;
+};
+/** The goals of the current stage. */
 export function Goals({ stats: s }: { stats: GameStats }) {
-  const { water, continuity, acceptance } = BALANCE.goals;
+  const { water, continuity, acceptance } = stageOf(s).goals;
   return (
     <>
       <Bar label="Gewässergüte" value={s.globalWrrl} max={water} color="#72d7fa" />
       <Bar label="Durchgängigkeit" value={s.continuity} max={continuity} color="#8fc7c1" />
       <Bar label="Akzeptanz" value={s.citizenAcceptance} max={acceptance} />
     </>
+  );
+}
+
+/** All stages with their outcome, and what is at stake in the current one. */
+export function Stages({ stats: s }: { stats: GameStats }) {
+  const now = stageIndex(s.year);
+  const { reward } = BALANCE.stages[now];
+  return (
+    <>
+      <ol className="rur-stages" aria-label="Etappen">
+        {BALANCE.stages.map(({ year }, i) => {
+          const [state, Icon] =
+            i > now
+              ? (['offen', null] as const)
+              : i === now
+                ? (['läuft', Target] as const)
+                : s.stages[i]
+                  ? (['geschafft', Check] as const)
+                  : (['verpasst', X] as const);
+          return (
+            <li key={year} data-state={state} aria-current={i === now ? 'step' : undefined}>
+              <b>
+                {Icon && <Icon aria-hidden />} {year}
+              </b>
+              <small>{state}</small>
+            </li>
+          );
+        })}
+      </ol>
+      <p>
+        {now === BALANCE.stages.length - 1
+          ? 'Diese Ziele entscheiden Ende ' + BALANCE.stages[now].year + ' über den Sieg.'
+          : `Belohnung: ${rewardLabel(reward)}. Verpasst du die Etappe, sinkt die Akzeptanz um ${BALANCE.stageMissed} Punkte.`}
+      </p>
+    </>
+  );
+}
+
+interface QuestListProps {
+  quests: Quest[];
+  grid: TileData[][];
+  stats: GameStats;
+  nodes: ResearchNode[];
+  openFactory: () => void;
+  openResearch: () => void;
+  /** Leads to a place for one of these measures. Null if there is none. */
+  guide: (q: Quest, measures: BuildingType[]) => (() => void) | null;
+}
+export function QuestList({ quests, grid, stats, nodes, openFactory, openResearch, guide }: QuestListProps) {
+  const unlocked = (id?: string | null) => !id || nodes.some((n) => n.id === id && n.unlocked);
+  const done = quests.filter((q) => q.status === 'completed');
+  const action = (q: Quest) => {
+    if (q.task.type === 'factory') {
+      const wild = q.task.modes.length === 1 && q.task.modes[0] === 'Renaturierung';
+      return wild && !unlocked('schoeller_renat')
+        ? (['Technologien ansehen', openResearch] as const)
+        : (['Werk verwalten', openFactory] as const);
+    }
+    const measures = questMeasures(q, grid);
+    const ready = measures.filter((b) => unlocked(b.researchRequired));
+    if (measures.length && !ready.length) return ['Technologien ansehen', openResearch] as const;
+    const go = guide(q, ready);
+    return go && (['Bauplatz anzeigen', go] as const);
+  };
+  return (
+    <>
+      {openQuests(quests, stats.year).map((q) => {
+        const { value, target } = questProgress(q, grid, stats);
+        const link = action(q);
+        return (
+          <article key={q.id}>
+            <strong>{q.title}</strong>
+            <p>{q.description}</p>
+            {q.task.type === 'value' ? (
+              <p className="quest-progress">
+                Jetzt {value} {q.task.key === 'co2Footprint' ? 't' : '%'}, Ziel {target}{' '}
+                {q.task.key === 'co2Footprint' ? 't' : '%'}
+              </p>
+            ) : (
+              target > 1 && (
+                <p className="quest-progress">
+                  {value} von {target}
+                </p>
+              )
+            )}
+            <small>{rewardLabel(q.reward)}</small>
+            {link && (
+              <button className="mission-link" onClick={link[1]}>
+                {link[0] === 'Technologien ansehen' ? <FlaskConical /> : <MapPin />} {link[0]}
+              </button>
+            )}
+          </article>
+        );
+      })}
+      {done.length > 0 && (
+        <details className="quests-done">
+          <summary>
+            <Check aria-hidden /> {done.length} von {quests.length} Missionen erfüllt
+          </summary>
+          <ul>
+            {done.map((q) => (
+              <li key={q.id}>{q.title}</li>
+            ))}
+          </ul>
+        </details>
+      )}
+    </>
+  );
+}
+
+/** What a victory still needs for more stars. */
+export function Stars({ quests, grid, stats: s }: { quests: Quest[]; grid: TileData[][]; stats: GameStats }) {
+  const { two, three } = BALANCE.stars;
+  const done = questsDone(quests);
+  const count = starCount(grid, s, quests);
+  const missed = s.stages.includes(false);
+  const rows = [
+    'Ziele Ende ' + BALANCE.stages[BALANCE.stages.length - 1].year + ' erreicht',
+    missed
+      ? 'Nicht mehr möglich, weil du eine Etappe verpasst hast'
+      : `Alle Etappen geschafft und ${two.quests} Missionen (${Math.min(done, two.quests)} von ${two.quests})`,
+    missed
+      ? 'Nicht mehr möglich in dieser Partie'
+      : `${three.water} % Gewässergüte und ${three.quests} Missionen (${Math.min(done, three.quests)} von ${three.quests})`,
+  ];
+  return (
+    <ol className="rur-stars">
+      {rows.map((text, i) => (
+        <li key={i} data-reached={i < count || undefined}>
+          <Star aria-hidden />
+          <span>
+            <strong>{i + 1 === 1 ? '1 Stern' : i + 1 + ' Sterne'}</strong>
+            <small>{text}</small>
+          </span>
+          {i < count && <Check aria-label="Zurzeit erfüllt" />}
+        </li>
+      ))}
+    </ol>
   );
 }
 
@@ -67,7 +234,8 @@ interface MetricProps {
 }
 /** Explains one value of the header: what it depends on, where it is heading and what helps. */
 export function MetricPanel({ metric, stats: s, grid, nodes, openCatalog, openFactory }: MetricProps) {
-  const { goals } = BALANCE;
+  const { goals, year } = stageOf(s);
+  const until = 'Ziel bis Ende ' + year;
   const river = grid.flat().filter((t) => t.terrain === 'Water');
   // Only these two look ahead; an event can still change the outcome.
   const turn = metric === 'budget' || metric === 'water' ? endTurn(grid, s, nodes) : null;
@@ -106,7 +274,7 @@ export function MetricPanel({ metric, stats: s, grid, nodes, openCatalog, openFa
     const next = waterScore(turn!.grid);
     return (
       <>
-        <Bar label="Ziel bis Ende 2040" value={s.globalWrrl} max={goals.water} color="#72d7fa" />
+        <Bar label={until} value={s.globalWrrl} max={goals.water} color="#72d7fa" />
         <p>
           Durchschnitt aller Flussfelder. Felder ohne Maßnahme verlieren jedes Quartal an Güte, umso
           schneller, je höher das Klimarisiko ist.
@@ -129,7 +297,7 @@ export function MetricPanel({ metric, stats: s, grid, nodes, openCatalog, openFa
     const missing = Math.ceil((goals.continuity - s.continuity) / BALANCE.continuityPerMeasure);
     return (
       <>
-        <Bar label="Ziel bis Ende 2040" value={s.continuity} max={goals.continuity} color="#8fc7c1" />
+        <Bar label={until} value={s.continuity} max={goals.continuity} color="#8fc7c1" />
         <p>
           Wie frei Fische durch die Rur wandern können. Jeder Fischpass, jede Sohlgleite und jeder Altarm
           bringt {BALANCE.continuityPerMeasure} Punkte.
@@ -142,7 +310,7 @@ export function MetricPanel({ metric, stats: s, grid, nodes, openCatalog, openFa
   if (metric === 'acceptance')
     return (
       <>
-        <Bar label="Ziel bis Ende 2040" value={s.citizenAcceptance} max={goals.acceptance} />
+        <Bar label={until} value={s.citizenAcceptance} max={goals.acceptance} />
         <p>
           Wie sehr die Menschen im Rurtal deine Arbeit mittragen. Infozentrum, Tourismus und
           Eisvogel-Nisthilfen erhöhen sie, Ereignisse und die Stilllegung der Papierfabrik können sie senken.
@@ -168,7 +336,7 @@ export function MetricPanel({ metric, stats: s, grid, nodes, openCatalog, openFa
 export function StatsPanel({ stats: s, openFactory }: { stats: GameStats; openFactory: () => void }) {
   return (
     <>
-      <h3>Ziele bis Ende 2040</h3>
+      <h3>{stageTitle(s)}</h3>
       <Goals stats={s} />
       <h3>Umwelt und Klima</h3>
       <Bar label="Biodiversität (FFH)" value={s.globalFfh} />

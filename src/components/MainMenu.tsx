@@ -2,7 +2,8 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, ChevronRight, CircleHelp, Palette, Play, RotateCcw, X } from 'lucide-react';
 import type { Difficulty, GameStats } from '../types';
 import type { Design } from '../design';
-import { BALANCE, DIFFICULTIES, TUTORIAL_STEPS } from '../gameData';
+import { DIFFICULTIES, TUTORIAL_STEPS } from '../gameData';
+import { FINAL_GOALS } from '../rules';
 import { seasonYear } from '../seasons';
 import { Brand, DesignOptions } from './Brand';
 import { Goals } from './Panels';
@@ -28,7 +29,7 @@ interface Props {
 
 function LevelPicker({ level, onChoose }: { level: Difficulty; onChoose: (d: Difficulty) => void }) {
   const { note, startBudget, baseIncome, pressure } = DIFFICULTIES[level];
-  const river: Record<number, string> = { 0.5: 'halb', 1.5: '1,5-mal', 2: 'doppelt' };
+  const river: Record<number, string> = { 0.5: 'halb', 1.5: '1,5-mal', 5: 'fünfmal' };
   return (
     <div className="menu-level">
       <div role="group" aria-label="Schwierigkeit">
@@ -80,7 +81,7 @@ export function MainMenu({
     (view === 'home' ? primary : back).current!.focus();
     dialog.current!.firstElementChild!.scrollTop = 0;
   }, [view]);
-  const { water, continuity, acceptance } = BALANCE.goals;
+  const { water, continuity, acceptance } = FINAL_GOALS;
   const startRow = (
     <div className="menu-start">
       <label>
