@@ -1,0 +1,302 @@
+.game .rur-sheet.build {
+  width: min(438px, calc(100% - 24px));
+}
+.game .build header {
+  touch-action: none;
+  user-select: none;
+  cursor: ns-resize;
+}
+.build header div {
+  flex: 1;
+}
+.game .build h2 {
+  font-size: 17px;
+}
+.game .build nav {
+  display: flex;
+  flex: none;
+  overflow-x: auto;
+  gap: 3px;
+  padding: 6px 9px;
+  border-bottom: 1px solid var(--line);
+  scrollbar-width: thin;
+}
+.game .build nav button {
+  flex: 1 0 auto;
+  flex-direction: column;
+  gap: 3px;
+  padding: 4px 5px;
+  font-size: 11px;
+  font-weight: 600;
+}
+.game .build nav button[aria-pressed='true'] {
+  background: var(--mint);
+  color: var(--contrast);
+}
+.game .build nav svg {
+  width: 18px;
+  height: 18px;
+}
+.game .build section {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 7px;
+  padding: 10px;
+  scrollbar-width: thin;
+  scrollbar-color: var(--edge) transparent;
+}
+.blueprint {
+  position: relative;
+  min-width: 0;
+}
+.game .blueprint .rur-row {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-start;
+  height: 100%;
+  padding: 3px 4px 8px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  text-align: center;
+  gap: 3px;
+  background: var(--raised);
+}
+.game .blueprint img,
+.game .blueprint .rur-row > svg {
+  width: 100%;
+  height: 72px;
+  object-fit: contain;
+  pointer-events: none;
+}
+.game .blueprint .rur-row > svg {
+  width: 32px;
+}
+.blueprint strong {
+  font-size: 12px;
+  line-height: 1.18;
+  hyphens: auto;
+  overflow-wrap: anywhere;
+  text-wrap: balance;
+  margin-bottom: auto;
+}
+.game .blueprint b {
+  font-size: 14px;
+}
+.game .blueprint .pin {
+  position: absolute;
+  top: 1px;
+  right: 1px;
+  min-width: 34px;
+  min-height: 34px;
+  color: var(--muted);
+  background: transparent;
+}
+.game .blueprint .pin svg {
+  width: 16px;
+  height: 16px;
+}
+.game .blueprint .pin[aria-pressed='true'] {
+  color: var(--mint);
+  background: var(--active);
+}
+.game .blueprint .rur-row:disabled {
+  opacity: 1;
+}
+.blueprint :disabled img {
+  filter: grayscale(0.85);
+  opacity: 0.6;
+}
+.game .blueprint .rur-row small {
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  font-size: 11px;
+  line-height: 1.2;
+  font-weight: 650;
+  overflow-wrap: anywhere;
+  margin: 0;
+}
+.game .blueprint small svg {
+  width: 14px;
+  height: 14px;
+}
+.game[data-design='atlas'] .blueprint .rur-row small {
+  color: #963e1f;
+}
+.game .rur-stats em {
+  font-style: normal;
+  color: var(--muted);
+  font-size: 12px;
+}
+.game .rur-stats button {
+  white-space: nowrap;
+  gap: 6px;
+  padding: 0 6px;
+}
+.game .rur-dialog[data-feedback='build'] {
+  margin: auto 14px auto auto;
+  width: min(396px, 44%);
+  padding: 16px;
+}
+.game .rur-dialog[data-feedback='build']::backdrop {
+  backdrop-filter: none;
+  background: #071e241c;
+}
+.game .rur-dialog[data-feedback='build'] :is(h2, p) {
+  margin: 0 0 6px !important;
+}
+.game .rur-dialog[data-feedback='build'] .rur-line {
+  margin: 5px 0;
+  padding-top: 5px;
+}
+.game .rur-dialog[data-feedback='build'] footer {
+  position: sticky;
+  bottom: -16px;
+  background: var(--surface);
+  margin-top: 0;
+  padding: 10px 0;
+}
+@media (max-width: 1230px) {
+  .rur-stats em,
+  .game .rur-stats small {
+    display: none;
+  }
+}
+@media (max-width: 890px) {
+  .game .rur-sheet.build {
+    width: calc(100% - 12px);
+  }
+  .game .rur-stats button {
+    padding: 0;
+    gap: 3px;
+    min-width: 0;
+  }
+  .game .placing {
+    max-width: calc(100% - 112px);
+  }
+  .game .placing button:first-child {
+    min-width: 0;
+    overflow-wrap: anywhere;
+  }
+}
+@media (max-width: 760px) and (min-height: 561px) {
+  .game .rur-dialog[data-feedback='build'] {
+    margin: auto auto 6px;
+    max-height: 49dvh;
+    width: calc(100% - 12px);
+    padding: 12px;
+  }
+  .game .rur-dialog[data-feedback='build'] footer {
+    bottom: -12px;
+  }
+}
+@media (max-width: 480px) {
+  .game .rur-stats {
+    gap: 2px;
+  }
+  .game .rur-stats b {
+    font-size: 13px;
+  }
+  .game .build section {
+    padding: 7px;
+    gap: 5px;
+  }
+  .game .blueprint img {
+    height: 61px;
+  }
+  .game .blueprint .rur-row {
+    padding: 2px 3px 6px;
+  }
+  .game .build header {
+    padding-inline: 10px 3px;
+  }
+  .game .placing {
+    max-width: calc(100% - 16px);
+    bottom: 5px;
+  }
+}
+@media (max-width: 365px), (max-height: 560px) and (max-width: 710px) {
+  .game .rur-stats button {
+    flex-direction: column;
+    gap: 0;
+    line-height: 1.1;
+    min-width: 0;
+    padding: 0;
+  }
+  .game .rur-stats svg {
+    width: 15px;
+    height: 15px;
+  }
+  .game .rur-stats b {
+    font-size: 12px;
+  }
+}
+@media (max-height: 560px) {
+  .game .rur-sheet.build {
+    width: min(410px, 80%);
+  }
+  .game .build header small {
+    display: inline;
+  }
+  .game .build nav {
+    padding-block: 2px;
+  }
+  .game .build nav button {
+    flex-direction: row;
+    min-height: 34px;
+  }
+  .game .blueprint img {
+    height: 46px;
+  }
+  .game .rur-dialog[data-feedback='build'] {
+    max-height: 94dvh;
+  }
+}
+.game .mission-link,
+.game .rur-dialog summary {
+  color: var(--mint);
+  cursor: pointer;
+  font-weight: 650;
+}
+.game .rur-dialog summary {
+  margin-top: 12px;
+  padding: 8px 0;
+}
+.game .technology .requirements {
+  display: block;
+  margin-left: 6px;
+  padding-left: 10px;
+  border-left: 2px solid var(--edge);
+}
+.game .technology .requirements small {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 12px;
+}
+.game .technology .requirements svg {
+  width: 14px;
+  height: 14px;
+}
+@media (max-width: 390px) {
+  .game .build nav {
+    padding-inline: 6px;
+    gap: 1px;
+  }
+  .game .build nav button {
+    padding-inline: 4px;
+  }
+  .game .blueprint strong {
+    font-size: 11.5px;
+  }
+}
+@media (max-width: 365px) {
+  .game .blueprint img {
+    height: 53px;
+    margin-top: 8px;
+  }
+  .game .blueprint .pin {
+    min-width: 30px;
+    min-height: 30px;
+  }
+}

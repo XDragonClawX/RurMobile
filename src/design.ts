@@ -90,7 +90,7 @@ export function initialDesign(): Design {
   } catch {
     // Storage is blocked: start with the default design.
   }
-  return designKeys.find((k) => k === wanted) ?? 'morgen';
+  return designKeys.find((k) => k === wanted) ?? 'atlas';
 }
 export function storeDesign(design: Design) {
   try {

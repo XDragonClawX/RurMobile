@@ -19,6 +19,7 @@ export interface GameNotification {
   badgeText?: string;
   badgeStyle?: string;
   details: GameNotificationDetail[];
+  breakdown?: GameNotificationDetail[];
   flavorText?: string;
   requiresConfirmation?: boolean;
 }
@@ -44,21 +45,28 @@ export const GameFeedbackOverlay: React.FC<GameFeedbackOverlayProps> = ({
   }, [notification]);
   if (!notification) return null;
   const n = notification;
+  const renderLine = (d: GameNotificationDetail) => (
+    <div key={d.label} className="rur-line">
+      <span>{d.label}</span>
+      <b>{d.value}</b>
+    </div>
+  );
   return (
     <dialog
       ref={ref}
-      className="rur-dialog"
+      className="rur-dialog" data-feedback={n.type}
       aria-labelledby="feedback-title"
       onCancel={n.requiresConfirmation ? onCancel : onClose}
     >
       <h2 id="feedback-title">{n.title}</h2>
       <p>{n.subtitle}</p>
-      {n.details.map((d) => (
-        <div key={d.label} className="rur-line">
-          <span>{d.label}</span>
-          <b>{d.value}</b>
-        </div>
-      ))}
+      {n.details.map(renderLine)}
+      {n.breakdown && (
+        <details>
+          <summary>Budget im Detail</summary>
+          {n.breakdown.map(renderLine)}
+        </details>
+      )}
       <p style={{ marginTop: 18 }}>{n.flavorText}</p>
       <footer>
         {n.requiresConfirmation && <button onClick={onCancel}>Abbrechen</button>}

@@ -18,6 +18,7 @@ import {
 } from './types';
 import {
   BALANCE,
+  buildingPrice,
   BUILDINGS_CATALOG,
   INITIAL_ACTION_CARDS,
   RESEARCH_TECH_TREE,
@@ -45,6 +46,7 @@ import {
   fundingReward,
   income,
   initialStats,
+  neighbors,
   percent,
   placementProblem,
   preview,
@@ -83,6 +85,7 @@ export default function App() {
   const [quests, setQuests] = useState<Quest[]>(STAKEHOLDER_QUESTS_DATA);
   const [activeOverlay, setActiveOverlay] = useState<'none' | 'wrrl' | 'ffh' | 'flood'>('none');
 
+  const [series, setSeries] = useState(false);
   const [selectedBuilding, setSelectedBuilding] = useState<BuildingType | null>(null);
 
   // Undo Cache Stack
@@ -111,6 +114,7 @@ export default function App() {
     | {
         type: 'build_direct';
         payload: ReturnType<typeof preview>;
+        projectedBudget: number;
       }
     | null
   >(null);
@@ -394,21 +398,56 @@ export default function App() {
       return false;
     }
     const { cost, refund, target, changes } = result;
+    const { surcharge, strDiscount, researchDiscount } = buildingPrice(
+      building, activeBuildCard.strength, researchNodes, grid,
+    );
+    const calculation = [
+      'Basis ' + building.cost,
+      surcharge && 'Wiederholung +' + surcharge,
+      strDiscount && 'Karte −' + strDiscount,
+      researchDiscount && 'Forschung −' + researchDiscount,
+    ].filter(Boolean).join(' · ');
     const details: GameNotificationDetail[] = [
-      { label: 'Investition', value: '−' + cost + ' €', changeType: 'negative' },
+      { label: calculation, value: cost + ' €' },
     ];
     if (refund) details.push({ label: 'Rurtalbahn-Rabatt', value: '+1 €', changeType: 'positive' });
     const delta = (label: string, before: number, after: number, suffix = '%') => {
       if (before !== after) details.push({ label, value: before + suffix + ' → ' + after + suffix });
     };
+    // The grid effect grants these rewards after construction, never while previewing.
+    const completed = quests.filter((q) =>
+      q.status !== 'completed' && questMet(q, result.next, stats.paperFactoryMode),
+    );
+    const projected = completed.reduce(
+      (state, q) => withReward(state, q.reward),
+      { ...stats, ...changes },
+    );
+    for (const q of completed) {
+      details.push({ label: 'Mission: ' + q.title, value: '+' + (q.reward.budget ?? 0) + ' €' });
+    }
+    delta('Budget', stats.budget, projected.budget, ' €');
+    delta('Forschung', stats.researchPoints, projected.researchPoints, '');
+    delta('Missionspunkte', stats.bonusNature, projected.bonusNature, '');
+    const improved = neighbors(grid, gx, gy).filter(
+      (t) => t.terrain === 'Water' && result.next[t.y][t.x].wrrl_quality < t.wrrl_quality,
+    );
+    if (improved.length) details.push({ label: 'Nachbarfelder mit besserer Güte', value: String(improved.length) });
+    const pass = continuityScore(result.next);
+    delta('Durchgängigkeit', stats.continuity, pass);
+    if (pass > stats.continuity && pass < BALANCE.goals.continuity) {
+      const remaining = Math.ceil((BALANCE.goals.continuity - pass) / BALANCE.continuityPerMeasure);
+      details.push({ label: 'Bis zum Ziel der Durchgängigkeit', value: 'Noch ' + remaining });
+    }
     delta('FFH vor Ort', cell.ffh_value, target.ffh_value);
     delta('Gewässerqualität gesamt', stats.globalWrrl, waterScore(result.next));
-    delta('Akzeptanz', stats.citizenAcceptance, changes.citizenAcceptance);
+    delta('Akzeptanz', stats.citizenAcceptance, projected.citizenAcceptance);
     delta('Erneuerbare Energien', stats.renewableEnergy, changes.renewableEnergy);
     delta('CO₂', stats.co2Footprint, changes.co2Footprint, ' t');
     if (income[building.id])
-      details.push({ label: 'Einnahmen je Quartal', value: '+' + extraIncome(grid, building.id) + ' €' });
-    setStagedAction({ type: 'build_direct', payload: result });
+      details.push(extraIncome(grid, building.id)
+        ? { label: 'Einnahmen je Quartal', value: '+' + extraIncome(grid, building.id) + ' €' }
+        : { label: 'Nur der erste Bau bringt Einnahmen', value: '+0 €' });
+    setStagedAction({ type: 'build_direct', payload: result, projectedBudget: projected.budget });
     setPendingFeedback({
       type: 'build',
       title: building.name,
@@ -416,7 +455,7 @@ export default function App() {
       icon: building.icon,
       requiresConfirmation: true,
       details,
-      flavorText: building.description,
+      flavorText: income[building.id] ? building.description : building.effect,
     });
     return true;
   };
@@ -424,6 +463,7 @@ export default function App() {
   const handleConfirmStagedAction = () => {
     if (!stagedAction) return;
 
+    let repeat = false;
     if (stagedAction.type === 'play_card') {
       const { cardId, reward, type } = stagedAction.payload;
       const card = cards.find((c) => c.id === cardId);
@@ -455,11 +495,18 @@ export default function App() {
       const { next, changes, target } = stagedAction.payload;
       setGrid(next);
       setStats((prev) => ({ ...prev, ...changes }));
-      setCards(rotateActionCard(cards, activeBuildCard.id));
+      const rotated = rotateActionCard(cards, activeBuildCard.id);
+      setCards(rotated);
+      const strength = rotated.find((c) => c.id === activeBuildCard.id)!.strength;
+      repeat = series && !!selectedBuilding &&
+        buildingPrice(selectedBuilding, strength, researchNodes, next).cost <= stagedAction.projectedBudget;
       setNotice(BUILDINGS_CATALOG.find((b) => b.id === target.buildingId)?.name + ' errichtet');
     }
-    setSelectedBuilding(null);
-    setSelectedCardId(null);
+    if (!repeat) {
+      setSelectedBuilding(null);
+      setSelectedCardId(null);
+      setSeries(false);
+    }
     setPendingFeedback(null);
     setStagedAction(null);
   };
@@ -542,15 +589,16 @@ export default function App() {
     const currentSeasonIcon = seasonIcons[stats.season];
 
     const signed = (value: number) => (value < 0 ? '−' : '+') + Math.abs(value) + ' €';
-    const details: GameNotificationDetail[] = [
+    const breakdown: GameNotificationDetail[] = [
       { label: 'Einnahmen Basis', value: signed(BALANCE.baseIncome), changeType: 'positive' },
     ];
     const entry = (label: string, value: number) => {
-      if (value) details.push({ label, value: signed(value), changeType: value > 0 ? 'positive' : 'negative' });
+      if (value) breakdown.push({ label, value: signed(value), changeType: value > 0 ? 'positive' : 'negative' });
     };
     entry(`Schoellershammer (${mode.label})`, mode.roundIncome);
     entry('Einkünfte aus Maßnahmen', measures);
     entry('Protestgebühr', -protest);
+    const details: GameNotificationDetail[] = [];
     details.push({
       label: 'Netto-Quartalsbudget',
       value: signed(net),
@@ -568,7 +616,7 @@ export default function App() {
       title: 'Quartal abgeschlossen!',
       subtitle: `${seasonYear(stats)} beendet, jetzt kommt ${seasonYear(turn.stats)}`,
       icon: currentSeasonIcon,
-      badgeText: `BERICHT RUNDE ${stats.round}`,
+      breakdown,
       details,
       flavorText: `Ziele bis Ende 2040: ${BALANCE.goals.water} % Gewässergüte, ${BALANCE.goals.continuity} % Durchgängigkeit und ${BALANCE.goals.acceptance} % Akzeptanz.`,
     });
@@ -603,6 +651,9 @@ export default function App() {
           species={speciesList}
           nodes={researchNodes}
           selected={selectedCoord}
+          confirming={pendingFeedback?.type === 'build'}
+          series={series}
+          toggleSeries={() => setSeries(!series)}
           building={selectedBuilding}
           activeCard={activeBuildCard}
           overlay={activeOverlay}
@@ -610,7 +661,11 @@ export default function App() {
           onUnlock={handleUnlockResearch}
           onMode={handleFactoryModeChange}
           onAction={handlePlayCard}
-          onBuild={setSelectedBuilding}
+          onBuild={(b) => {
+            setSeries(false);
+            setSelectedBuilding(b);
+          }}
+          onNavigate={(gx, gy) => setSelectedCoord({ gx, gy })}
           onSelect={(gx, gy) => {
             setSelectedCoord({ gx, gy });
             if (selectedBuilding) handleBuildDirectly(gx, gy, selectedBuilding);

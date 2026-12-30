@@ -644,18 +644,24 @@ export const FACTORY_MODES: Record<FactoryModeKey, FactoryModeDefinition> = {
  *  2. Any unlocked ResearchNode.buildingCostReduction for this building
  *  3. The surcharge for every measure of the same kind already on the map
  */
-export function getEffectiveCost(
+export function getEffectiveCost(...args: Parameters<typeof buildingPrice>): number {
+  return buildingPrice(...args).cost;
+}
+
+export function buildingPrice(
   building: BuildingType,
   buildCardStrength: number,
   unlockedNodes: ResearchNode[],
   grid: TileData[][]
-): number {
+) {
   const strDiscount = buildCardStrength >= 5 ? 2 : buildCardStrength >= 3 ? 1 : 0;
   const researchDiscount = unlockedNodes
     .filter(n => n.unlocked && n.buildingCostReduction?.buildingId === building.id)
     .reduce((sum, n) => sum + (n.buildingCostReduction?.reduction ?? 0), 0);
   const copies = grid.flat().filter(t => t.buildingId === building.id).length;
-  return Math.max(1, building.cost + copies * BALANCE.repeatSurcharge - strDiscount - researchDiscount);
+  const surcharge = copies * BALANCE.repeatSurcharge;
+  const cost = Math.max(1, building.cost + surcharge - strDiscount - researchDiscount);
+  return { cost, surcharge, strDiscount, researchDiscount };
 }
 
 // ── Helper: Rotate action cards (Arche Nova slide rule) ──────────────────────

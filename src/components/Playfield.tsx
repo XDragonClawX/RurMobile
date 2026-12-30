@@ -31,20 +31,20 @@ import {
   Droplets,
   ChevronRight,
   Target,
-  Fish,
-  TrainFront,
-  Tent,
-  Zap,
+  Route,
+  Repeat2,
   Sunrise,
 } from 'lucide-react';
 import type { ActionCard, BuildingType, GameStats, Quest, ResearchNode, Species, TileData } from '../types';
 import { BALANCE, BUILDINGS_CATALOG, getEffectiveCost, FACTORY_MODES, TUTORIAL_STEPS } from '../gameData';
-import { terrainName, tileName } from '../rules';
+import { inQuestArea, income, placementProblem, terrainName, tileName } from '../rules';
 import { reach } from '../rurtal';
 import { SEASONS, seasonYear } from '../seasons';
 import { RurMap } from './RurMap';
 import { designs, designKeys, type Design } from '../design';
+import { BuildCatalog, type Category } from './BuildCatalog';
 import '../design.css';
+import '../construction.css';
 
 type Overlay = 'none' | 'wrrl' | 'ffh' | 'flood';
 type Mode = GameStats['paperFactoryMode'];
@@ -66,12 +66,16 @@ interface Props {
   onMode: (m: Mode) => void;
   onAction: (s: string) => void;
   onBuild: (b: BuildingType | null) => void;
+  onNavigate: (x: number, y: number) => void;
   onSelect: (x: number, y: number) => void;
   onTurn: () => void;
   onUndo: () => void;
   canUndo: boolean;
   /** No dialog covers the map. */
   calm: boolean;
+  confirming: boolean;
+  series: boolean;
+  toggleSeries: () => void;
 }
 const actions = {
   FUNDING: [Landmark, 'Förderung', 0],
@@ -79,14 +83,6 @@ const actions = {
   PLANT: [Sprout, 'Pflanzen', 2],
   RESEARCH: [Microscope, 'Forschung', 3],
   BUILD: [Hammer, 'Bauen', 4],
-} as const;
-const categories = {
-  ecology: [Trees, 'Natur'],
-  water: [Droplets, 'Wasser'],
-  fauna: [Fish, 'Arten'],
-  economy: [Zap, 'Wirtschaft'],
-  infrastructure: [TrainFront, 'Verkehr'],
-  tourism: [Tent, 'Tourismus'],
 } as const;
 const layers = [
   ['none', Layers, 'Landschaft'],
@@ -145,7 +141,11 @@ function SeasonBanner({ season, year, calm }: { season: number; year: number; ca
   if (!shown) return null;
   const Icon = seasonIcons[season];
   return (
-    <div className="rur-season" style={{ '--season': SEASONS[season].color } as React.CSSProperties} aria-hidden>
+    <div
+      className="rur-season"
+      style={{ '--season': SEASONS[season].color } as React.CSSProperties}
+      aria-hidden
+    >
       <Icon />
       <div>
         <strong>{seasonYear({ season, year })}</strong>
@@ -210,26 +210,28 @@ export function Playfield(p: Props) {
   }, [picker]);
   const { stats: s, overlay, building, activeCard: card, nodes } = p;
   const [panel, setPanel] = useState<Panel | null>(null);
-  const [category, setCategory] = useState<BuildingType['category'] | 'all'>('all');
+  const [category, setCategory] = useState<Category>('all');
+  const [focusSite, setFocusSite] = useState<TileData | null>(null);
   const t = p.selected && p.grid[p.selected.gy][p.selected.gx];
+  const installed = t?.buildingId && BUILDINGS_CATALOG.find((b) => b.id === t.buildingId);
   const open = (next: Panel) => {
     p.onBuild(null);
     setPanel(panel === next ? null : next);
   };
   const cost = (b: BuildingType) => getEffectiveCost(b, card.strength, nodes, p.grid);
   const unlocked = (id: string) => nodes.some((n) => n.id === id && n.unlocked);
-  const activeCategory =
-    card.type === 'HYDROLOGY'
-      ? ['water']
-      : card.type === 'PLANT'
-        ? ['ecology', 'fauna']
-        : Object.keys(categories);
+  const targets: Record<string, number> = {
+    Gewässergüte: BALANCE.goals.water,
+    Durchgängigkeit: BALANCE.goals.continuity,
+    Akzeptanz: BALANCE.goals.acceptance,
+  };
   const metrics = [
     [Coins, 'Budget', s.budget + ' €', '#ffcd70', 'stats'],
     [FlaskConical, 'Forschung', s.researchPoints, '#c7c1ff', 'research'],
-    [Sprout, 'Biodiversität', s.globalFfh + ' %', '#b5e880', 'stats'],
-    [Droplets, 'Gewässergüte', s.globalWrrl + ' %', '#77d8ff', 'stats'],
-    [Users, 'Akzeptanz', s.citizenAcceptance + ' %', '#ffb18d', 'stats'],
+    [Sprout, 'Biodiversität', s.globalFfh + '%', '#b5e880', 'stats'],
+    [Droplets, 'Gewässergüte', s.globalWrrl + '%', '#77d8ff', 'stats'],
+    [Route, 'Durchgängigkeit', s.continuity + '%', '#8fc7c1', 'stats'],
+    [Users, 'Akzeptanz', s.citizenAcceptance + '%', '#ffb18d', 'stats'],
   ] as const;
   const nav = (id: Panel) => {
     const [Icon, label] = panels[id];
@@ -259,11 +261,17 @@ export function Playfield(p: Props) {
         </div>
         <div className="rur-stats">
           {metrics.map(([Icon, label, value, color, key]) => (
-            <button key={label} title={label} onClick={() => open(key)}>
+            <button
+              key={label}
+              title={label}
+              aria-label={label + ': ' + value + (targets[label] ? ', Ziel ' + targets[label] + '%' : '')}
+              onClick={() => open(key)}
+            >
               <Icon color={p.design === 'atlas' || p.design === 'morgen' ? 'currentColor' : color} />
               <span>
                 <small>{label}</small>
                 <b>{value}</b>
+                {targets[label] && <em> / {targets[label]}%</em>}
               </span>
             </button>
           ))}
@@ -334,6 +342,9 @@ export function Playfield(p: Props) {
           grid={p.grid}
           selectedTile={p.selected}
           selectedBuilding={building}
+          confirming={p.confirming}
+          focusSite={focusSite}
+          onNavigate={p.onNavigate}
           mode={s.paperFactoryMode}
           season={s.season}
           activeOverlay={overlay}
@@ -377,7 +388,7 @@ export function Playfield(p: Props) {
             ))}
           </div>
         )}
-        {building && (
+        {building && !p.confirming && (
           <div className="placing">
             <button
               onClick={() => {
@@ -392,229 +403,256 @@ export function Playfield(p: Props) {
               </span>
               <b>{cost(building)} €</b>
             </button>
+            <button title="Serienbau" aria-pressed={p.series} onClick={p.toggleSeries}>
+              <Repeat2 />
+            </button>
             <button title="Platzierung abbrechen" onClick={() => p.onBuild(null)}>
               <X />
             </button>
           </div>
         )}
-        {panel && (
-          <aside key={panel} className={'rur-sheet ' + panel}>
-            <header>
-              <h2>
-                {panel === 'field' && t
-                  ? t.cityName || tileName(t)
-                  : panel === 'build'
-                    ? card.name
-                    : panels[panel][1]}
-              </h2>
-              <button title="Schließen" onClick={() => setPanel(null)}>
-                <X />
-              </button>
-            </header>
-            <section>
-              {panel === 'field' && t && (
-                <>
-                  <p>
-                    {reach(t.y)} · Feld {t.x} / {t.y} · {tileName(t)}
-                  </p>
-                  {t.buildingId && (
-                    <h3>
-                      {t.buildingId === 'factory'
-                        ? 'Papierfabrik · ' + s.paperFactoryMode
-                        : BUILDINGS_CATALOG.find((b) => b.id === t.buildingId)?.name}
-                    </h3>
-                  )}
-                  <Bar label="Biotopwert" value={t.ffh_value} />
-                  <Bar label="Feuchtigkeit" value={t.moisture} color="#72d7fa" />
-                  <p>
-                    Güteklasse {t.wrrl_quality.toFixed(1).replace('.', ',')} · Flutrisiko: {t.flood_risk}
-                  </p>
-                  <button
-                    className="rur-primary"
-                    onClick={() => {
-                      if (t.buildingId === 'factory') setPanel('stats');
-                      else {
-                        p.onAction('act_build');
-                        setCategory('all');
-                        setPanel('build');
-                      }
-                    }}
-                    disabled={!!t.buildingId && t.buildingId !== 'factory'}
-                  >
-                    {t.buildingId === 'factory'
-                      ? 'Werk verwalten'
-                      : t.buildingId
-                        ? 'Feld belegt'
-                        : 'Maßnahmen ansehen'}
-                    <ChevronRight />
-                  </button>
-                </>
-              )}
-              {panel === 'stats' && (
-                <>
-                  <Bar label="Gewässergüte (WRRL)" value={s.globalWrrl} color="#72d7fa" />
-                  <Bar label="Biodiversität (FFH)" value={s.globalFfh} />
-                  <Bar label="Durchgängigkeit" value={s.continuity} />
-                  <Bar label="Klimarisiko" value={s.climateRisk} color="#ff9d87" />
-                  <Bar label="Bürgerakzeptanz" value={s.citizenAcceptance} />
-                  <Bar label="Erneuerbare Energien" value={s.renewableEnergy} />
-                  <Bar label="Biotopsicherheit" value={s.biosecurity} />
-                  <p>
-                    {s.co2Footprint} t CO₂ · {s.naturePoints} Naturpunkte
-                  </p>
-                  <h3>
-                    <Factory /> Schoellershammer
-                  </h3>
-                  {s.factoryCooldown > 0 && <p>Wechsel in {s.factoryCooldown} Quartal(en)</p>}
-                  {(Object.keys(FACTORY_MODES) as Mode[]).map((mode) => {
-                    const m = FACTORY_MODES[mode],
-                      locked = mode === 'Renaturierung' && !unlocked('schoeller_renat');
-                    return (
-                      <button
-                        key={mode}
-                        className="rur-row"
-                        aria-pressed={s.paperFactoryMode === mode}
-                        disabled={
-                          locked ||
-                          s.factoryCooldown > 0 ||
-                          s.budget < m.switchCost ||
-                          mode === s.paperFactoryMode
+        {panel === 'build' ? (
+          <BuildCatalog
+            key={card.id}
+            card={card}
+            category={category}
+            filter={setCategory}
+            grid={p.grid}
+            budget={s.budget}
+            nodes={nodes}
+            close={() => setPanel(null)}
+            choose={(b) => {
+              p.onBuild(b);
+              setPanel(null);
+              p.setOverlay('none');
+            }}
+          />
+        ) : (
+          panel && (
+            <aside key={panel} className={'rur-sheet ' + panel}>
+              <header>
+                <h2>{panel === 'field' && t ? t.cityName || tileName(t) : panels[panel][1]}</h2>
+                <button title="Schließen" onClick={() => setPanel(null)}>
+                  <X />
+                </button>
+              </header>
+              <section>
+                {panel === 'field' && t && (
+                  <>
+                    <p>
+                      {reach(t.y)} · Feld {t.x} / {t.y} · {tileName(t)}
+                    </p>
+                    {t.buildingId && (
+                      <h3>
+                        {t.buildingId === 'factory'
+                          ? 'Papierfabrik · ' + s.paperFactoryMode
+                          : BUILDINGS_CATALOG.find((b) => b.id === t.buildingId)?.name}
+                      </h3>
+                    )}
+                    {installed && (
+                      <p>
+                        {installed.description} {installed.effect}
+                        {income[installed.id] && ' Einkommen nur einmal je Maßnahmentyp.'}
+                      </p>
+                    )}
+                    <Bar label="Biotopwert" value={t.ffh_value} />
+                    <Bar label="Feuchtigkeit" value={t.moisture} color="#72d7fa" />
+                    <p>
+                      Güteklasse {t.wrrl_quality.toFixed(1).replace('.', ',')} · Flutrisiko: {t.flood_risk}
+                    </p>
+                    <button
+                      className="rur-primary"
+                      onClick={() => {
+                        if (t.buildingId === 'factory') setPanel('stats');
+                        else {
+                          p.onAction('act_build');
+                          setCategory('all');
+                          setPanel('build');
                         }
-                        onClick={() => p.onMode(mode)}
-                      >
-                        <span>
-                          <strong>{mode}</strong>
-                          <small>{locked ? 'Benötigt Fabrik-Transformationskonzept' : m.description}</small>
-                        </span>
-                        {locked ? (
-                          <LockKeyhole />
-                        ) : s.paperFactoryMode === mode ? (
-                          <Check />
-                        ) : (
-                          <ChevronRight />
-                        )}
-                      </button>
-                    );
-                  })}
-                </>
-              )}
-              {panel === 'quests' && (
-                <>
-                  <h3>Ziele bis Ende 2040</h3>
-                  <Goals stats={s} />
-                  {p.quests.map((q) => (
-                    <article key={q.id}>
-                      <strong>
-                        {q.title}
-                        {q.status === 'completed' && ' · Erfüllt'}
-                      </strong>
-                      <p>{q.description}</p>
-                      <small>{q.rewardText}</small>
-                    </article>
-                  ))}
-                  <h3>Artenmonitoring</h3>
-                  {p.species.map((sp) => (
-                    <article key={sp.name}>
-                      <Bar
-                        label={sp.name.replace(' 🔒', '') + (sp.locked ? ' · Gesperrt' : '')}
-                        value={sp.pct}
-                      />
-                      <p>{sp.requirementsText}</p>
-                    </article>
-                  ))}
-                </>
-              )}
-              {panel === 'research' && (
-                <>
-                  <p>{s.researchPoints} Forschungspunkte</p>
-                  {nodes.map((n) => {
-                    const missing = nodes.filter(
-                      (prev) => n.requirements.includes(prev.id) && !prev.unlocked,
-                    );
-                    return (
-                      <button
-                        className="rur-row"
-                        key={n.id}
-                        disabled={n.unlocked || !!missing.length || s.researchPoints < n.cost}
-                        onClick={() => p.onUnlock(n.id)}
-                        aria-pressed={n.unlocked}
-                      >
-                        <span>
-                          <strong>{n.name}</strong>
-                          <small>{n.effect}</small>
-                          {!!missing.length && (
-                            <small>Benötigt: {missing.map((x) => x.name).join(', ')}</small>
-                          )}
-                        </span>
-                        {n.unlocked ? (
-                          <Check />
-                        ) : (
-                          <b>
-                            {n.cost} <FlaskConical size={16} />
-                          </b>
-                        )}
-                      </button>
-                    );
-                  })}
-                </>
-              )}
-              {panel === 'help' &&
-                TUTORIAL_STEPS.map((step) => (
-                  <article key={step.title}>
-                    <strong>{step.title}</strong>
-                    <p>{step.text}</p>
-                  </article>
-                ))}
-              {panel === 'build' && (
-                <>
-                  <p>
-                    Stärke {card.strength} · Budget {s.budget} €
-                    <br />
-                    Jede weitere gleiche Maßnahme kostet {BALANCE.repeatSurcharge} € mehr.
-                  </p>
-                  {activeCategory.length > 1 && (
-                    <div className="filters">
-                      {['all', ...activeCategory].map((k) => (
+                      }}
+                      disabled={!!t.buildingId && t.buildingId !== 'factory'}
+                    >
+                      {t.buildingId === 'factory'
+                        ? 'Werk verwalten'
+                        : t.buildingId
+                          ? 'Feld belegt'
+                          : 'Maßnahmen ansehen'}
+                      <ChevronRight />
+                    </button>
+                  </>
+                )}
+                {panel === 'stats' && (
+                  <>
+                    <Bar label="Gewässergüte (WRRL)" value={s.globalWrrl} color="#72d7fa" />
+                    <Bar label="Biodiversität (FFH)" value={s.globalFfh} />
+                    <Bar label="Durchgängigkeit" value={s.continuity} />
+                    <Bar label="Klimarisiko" value={s.climateRisk} color="#ff9d87" />
+                    <Bar label="Bürgerakzeptanz" value={s.citizenAcceptance} />
+                    <Bar label="Erneuerbare Energien" value={s.renewableEnergy} />
+                    <Bar label="Biotopsicherheit" value={s.biosecurity} />
+                    <p>
+                      {s.co2Footprint} t CO₂ · {s.naturePoints} Naturpunkte
+                    </p>
+                    <h3>
+                      <Factory /> Schoellershammer
+                    </h3>
+                    {s.factoryCooldown > 0 && <p>Wechsel in {s.factoryCooldown} Quartal(en)</p>}
+                    {(Object.keys(FACTORY_MODES) as Mode[]).map((mode) => {
+                      const m = FACTORY_MODES[mode],
+                        locked = mode === 'Renaturierung' && !unlocked('schoeller_renat');
+                      return (
                         <button
-                          key={k}
-                          aria-pressed={category === k}
-                          onClick={() => setCategory(k as typeof category)}
+                          key={mode}
+                          className="rur-row"
+                          aria-pressed={s.paperFactoryMode === mode}
+                          disabled={
+                            locked ||
+                            s.factoryCooldown > 0 ||
+                            s.budget < m.switchCost ||
+                            mode === s.paperFactoryMode
+                          }
+                          onClick={() => p.onMode(mode)}
                         >
-                          {k === 'all' ? 'Alle' : categories[k as BuildingType['category']][1]}
+                          <span>
+                            <strong>{mode}</strong>
+                            <small>{locked ? 'Benötigt Fabrik-Transformationskonzept' : m.description}</small>
+                          </span>
+                          {locked ? (
+                            <LockKeyhole />
+                          ) : s.paperFactoryMode === mode ? (
+                            <Check />
+                          ) : (
+                            <ChevronRight />
+                          )}
                         </button>
-                      ))}
-                    </div>
-                  )}
-                  {BUILDINGS_CATALOG.filter(
-                    (b) =>
-                      activeCategory.includes(b.category) && (category === 'all' || category === b.category),
-                  ).map((b) => {
-                    const Icon = categories[b.category][0];
-                    const locked = b.researchRequired && !unlocked(b.researchRequired);
-                    return (
-                      <button
-                        className="rur-row"
-                        key={b.id}
-                        disabled={!!locked || cost(b) > s.budget}
-                        onClick={() => {
-                          p.onBuild(b);
-                          setPanel(null);
-                          p.setOverlay('none');
-                        }}
-                      >
-                        <Icon />
-                        <span>
-                          <strong>{b.name}</strong>
-                          <small>{locked ? 'Benötigt Lachsprogramm NRW' : b.effect}</small>
-                        </span>
-                        {locked ? <LockKeyhole /> : <b>{cost(b)} €</b>}
-                      </button>
-                    );
-                  })}
-                </>
-              )}
-            </section>
-          </aside>
+                      );
+                    })}
+                  </>
+                )}
+                {panel === 'quests' && (
+                  <>
+                    <h3>Ziele bis Ende 2040</h3>
+                    <Goals stats={s} />
+                    {s.continuity < BALANCE.goals.continuity && (
+                      <p>
+                        Noch{' '}
+                        {Math.ceil((BALANCE.goals.continuity - s.continuity) / BALANCE.continuityPerMeasure)}{' '}
+                        für die Durchgängigkeit: Fischpass, Sohlgleite oder Altarm.
+                      </p>
+                    )}
+                    {p.quests.map((q) => {
+                      const b = BUILDINGS_CATALOG.find((item) => item.id === q.requiredBuildingId);
+                      const site =
+                        b &&
+                        p.grid
+                          .flat()
+                          .find(
+                            (tile) =>
+                              tile.hasRiverConnection && inQuestArea(q, tile) && !placementProblem(tile, b),
+                          );
+                      return (
+                        <article key={q.id}>
+                          <strong>
+                            {q.title}
+                            {q.status === 'completed' && ' · Erfüllt'}
+                          </strong>
+                          <p>{q.description}</p>
+                          <small>{q.rewardText}</small>
+                          {q.status !== 'completed' && (!b || site) && (
+                            <button
+                              className="mission-link"
+                              onClick={() => {
+                                if (!b || !site) return setPanel('stats');
+                                setFocusSite({ ...site });
+                                p.onNavigate(site.x, site.y);
+                                p.onAction('act_build');
+                                setCategory(b.category);
+                                if (
+                                  getEffectiveCost(
+                                    b,
+                                    p.cards.find((c) => c.type === 'BUILD')!.strength,
+                                    nodes,
+                                    p.grid,
+                                  ) > s.budget
+                                ) {
+                                  setPanel('build');
+                                  return;
+                                }
+                                p.setOverlay('none');
+                                p.onBuild(b);
+                                setPanel(null);
+                              }}
+                            >
+                              <MapPin /> {b ? 'Bauplatz anzeigen' : 'Werk verwalten'}
+                            </button>
+                          )}
+                        </article>
+                      );
+                    })}
+                    <h3>Artenmonitoring</h3>
+                    {p.species.map((sp) => (
+                      <article key={sp.name}>
+                        <Bar
+                          label={sp.name.replace(' 🔒', '') + (sp.locked ? ' · Gesperrt' : '')}
+                          value={sp.pct}
+                        />
+                        <p>{sp.requirementsText}</p>
+                      </article>
+                    ))}
+                  </>
+                )}
+                {panel === 'research' && (
+                  <>
+                    <p>{s.researchPoints} Forschungspunkte</p>
+                    {nodes.map((n) => {
+                      const missing = nodes.filter(
+                        (prev) => n.requirements.includes(prev.id) && !prev.unlocked,
+                      );
+                      return (
+                        <button
+                          className="rur-row technology"
+                          key={n.id}
+                          disabled={n.unlocked || !!missing.length || s.researchPoints < n.cost}
+                          onClick={() => p.onUnlock(n.id)}
+                          aria-pressed={n.unlocked}
+                        >
+                          <span>
+                            <strong>{n.name}</strong>
+                            <small>{n.effect}</small>
+                            {n.requirements.length > 0 && (
+                              <span className="requirements">
+                                {nodes
+                                  .filter((node) => n.requirements.includes(node.id))
+                                  .map((node) => (
+                                    <small key={node.id}>
+                                      {node.unlocked ? <Check /> : <LockKeyhole />} {node.name}
+                                    </small>
+                                  ))}
+                              </span>
+                            )}
+                          </span>
+                          {n.unlocked ? (
+                            <Check />
+                          ) : (
+                            <b>
+                              {n.cost} <FlaskConical size={16} />
+                            </b>
+                          )}
+                        </button>
+                      );
+                    })}
+                  </>
+                )}
+                {panel === 'help' &&
+                  TUTORIAL_STEPS.map((step) => (
+                    <article key={step.title}>
+                      <strong>{step.title}</strong>
+                      <p>{step.text}</p>
+                    </article>
+                  ))}
+              </section>
+            </aside>
+          )
         )}
       </main>
       <footer className="rur-foot">

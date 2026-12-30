@@ -203,17 +203,15 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
   return { grid: next, stats: nextStats, over, report: { mode, measures, protest, net } };
 }
 
+export function inQuestArea(q: Quest, t: TileData) {
+  if (q.id === 'quest_rurtalbahn') return t.y > FACTORY.y;
+  if (q.id === 'quest_mikroschadstoffe') return reach(t.y) === 'Mittellauf';
+  return true;
+}
+
 export function questMet(q: Quest, grid: TileData[][], mode: GameStats['paperFactoryMode']) {
   if (q.id === 'quest_schoellershammer') return mode !== 'Vollbetrieb';
-  return grid
-    .flat()
-    .some(
-      (t) =>
-        t.buildingId === q.requiredBuildingId &&
-        (q.id === 'quest_rurtalbahn'
-          ? t.y > FACTORY.y
-          : q.id !== 'quest_mikroschadstoffe' || reach(t.y) === 'Mittellauf'),
-    );
+  return grid.flat().some((t) => t.buildingId === q.requiredBuildingId && inQuestArea(q, t));
 }
 export const withReward = (stats: GameStats, reward: Quest['reward']): GameStats => ({
   ...stats,

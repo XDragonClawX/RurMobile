@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Axis3D, LocateFixed, Map as MapIcon, Minus, Plus } from 'lucide-react';
 import * as T from 'three';
 import { landscape, level, makeGrain } from '../landscape';
+import { measureMesh } from '../measures';
 import { eifelLandscape } from '../eifel';
 import { SEASONS } from '../seasons';
 import { createWeather } from '../weather';
@@ -14,6 +15,9 @@ import { BUILDINGS_CATALOG } from '../gameData';
 import { designs, type Design } from '../design';
 
 type Props = React.ComponentProps<typeof IsometricMap> & {
+  confirming: boolean;
+  focusSite: TileData | null;
+  onNavigate: (x: number, y: number) => void;
   design: Design;
   season: number;
   mode: GameStats['paperFactoryMode'];
@@ -81,6 +85,36 @@ function createView(
   /** Circle on the ground that the shadow map currently covers. */
   let lit = { x: 0, z: 0, r: 0 };
   let hover: TileData | undefined;
+  let previousView: { x: number; z: number; zoom: number } | undefined;
+  let ghost: ReturnType<typeof measureMesh> | undefined;
+  function clearGhost() {
+    if (!ghost) return;
+    scene.remove(ghost);
+    ghost.geometry.dispose();
+    ghost.material.dispose();
+    ghost = undefined;
+  }
+  function placeGhost(tile?: TileData) {
+    const b = props.selectedBuilding;
+    if (!b) return clearGhost();
+    if (!tile || placementProblem(tile, b)) {
+      if (ghost) ghost.visible = false;
+      return;
+    }
+    const wet = tile.terrain === 'Water';
+    const name = b.id + ':' + wet;
+    if (ghost?.name !== name) {
+      clearGhost();
+      ghost = measureMesh(b.id, wet);
+      ghost.name = name;
+      // Keep even low objects readable above trees on the original tile.
+      ghost.onBeforeRender = (r) => r.clearDepth();
+      scene.add(ghost);
+    }
+    const [tx, tz] = center(tile.x, tile.y);
+    ghost.visible = true;
+    ghost.position.set(tx, level(tile) + 0.06, tz);
+  }
   const pointers = new Map<number, [number, number]>();
   let moved = false,
     startX = 0,
@@ -103,16 +137,20 @@ function createView(
     const shades = SEASONS[props.season].map;
     ctx.clearRect(0, 0, width, height);
     const { activeOverlay: ov, selectedTile: sel, selectedBuilding: b } = props;
+    const candidate = props.confirming && sel ? props.grid[sel.gy][sel.gx] : hover;
+    placeGhost(candidate);
     const labels: ((typeof projected)[number] & { major: boolean })[] = [];
     for (const entry of projected) {
       const { tile: t, path } = entry;
       if (b) {
         const valid = !placementProblem(t, b);
-        ctx.fillStyle = valid ? '#49ffb127' : '#0a1a2bab';
+        ctx.fillStyle = candidate === t
+          ? valid ? '#67ffbc14' : '#d83333a6'
+          : valid ? '#49ffb127' : '#0a1a2bab';
         ctx.fill(path);
-        if (valid) {
-          ctx.strokeStyle = '#c1ffb1';
-          ctx.lineWidth = 2;
+        if (valid || candidate === t) {
+          ctx.strokeStyle = candidate === t ? valid ? '#fff29f' : '#ffb199' : '#c1ffb1';
+          ctx.lineWidth = candidate === t ? 4 : 2;
           ctx.stroke(path);
         }
       } else if (ov !== 'none') {
@@ -134,7 +172,7 @@ function createView(
         ctx.fill(path);
       }
       const selected = sel?.gx === t.x && sel.gy === t.y;
-      if (!('mark' in model) && (selected || hover === t)) {
+      if (!b && !('mark' in model) && (selected || hover === t)) {
         ctx.lineWidth = selected ? 6 : 3;
         ctx.strokeStyle = '#17322a83';
         ctx.stroke(path);
@@ -143,7 +181,7 @@ function createView(
         ctx.stroke(path);
       }
       const place = placeAt(t.x, t.y);
-      if (t.cityName || t.buildingId) labels.push({ ...entry, major: !!place?.major });
+      if (!props.confirming && (t.cityName || t.buildingId)) labels.push({ ...entry, major: !!place?.major });
     }
     if ('mark' in model) model.mark(sel ? props.grid[sel.gy]?.[sel.gx] : undefined, hover);
     ctx.font = props.design === 'chronik' ? 'bold 13px Georgia' : 'bold 12px system-ui';
@@ -268,6 +306,14 @@ function createView(
     x = clamp(x, board.left + padX, board.right - padX);
     // The morning valley ends in misty hills, so the view may reach a little beyond its northern edge.
     z = clamp(z, board.top + padZ - (props.design === 'morgen' ? 3.5 : 0), board.bottom - padZ);
+    // Reserve the right or lower part of the view for the confirmation sheet.
+    if (props.confirming && props.selectedTile) {
+      const { gx, gy } = props.selectedTile;
+      const [tx, tz] = center(gx, gy);
+      const side = width > 760 || window.innerHeight <= 560;
+      x = tx + (side ? Math.min(206, width * 0.23) / scale : 0);
+      z = tz + ((side ? -0.08 : 0.2) * height / scale - level(props.grid[gy][gx]) * cos) / sin;
+    }
     light();
     weather.follow(x, z, width / scale, height / scale / sin, scale * renderer.getPixelRatio());
     camera.position.set(x, 40 * sin, z + 40 * cos);
@@ -297,6 +343,20 @@ function createView(
     move();
   }
   function update(next: Props) {
+    if (next.confirming && !props.confirming) {
+      previousView = { x, z, zoom };
+      zoom = Math.max(zoom, Math.min(116, height / 3.2, width / 4) / nearScale());
+    } else if (!next.confirming && previousView) {
+      ({ x, z, zoom } = previousView);
+      previousView = undefined;
+      hover = undefined;
+    }
+    if (next.focusSite && next.focusSite !== props.focusSite) {
+      [x, z] = center(next.focusSite.x, next.focusSite.y);
+      hover = next.grid[next.focusSite.y][next.focusSite.x];
+      zoom = 1.35;
+    }
+    if (next.grid !== props.grid) hover = undefined;
     props = next;
     const signature = JSON.stringify([
       next.design,
@@ -452,8 +512,10 @@ function createView(
       const tx = clamp(t.gx + Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft'), 0, COLS - 1);
       const ty = clamp(t.gy + Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp'), 0, ROWS - 1);
       [x, z] = center(tx, ty);
+      hover = props.grid[ty][tx];
       move();
-      props.onSelectTile(tx, ty);
+      if (props.selectedBuilding) props.onNavigate(tx, ty);
+      else props.onSelectTile(tx, ty);
     },
     opts,
   );
@@ -492,6 +554,7 @@ function createView(
       events.abort();
       observer.disconnect();
       model.dispose();
+      clearGhost();
       grain.dispose();
       weather.dispose();
       sun.shadow.dispose();

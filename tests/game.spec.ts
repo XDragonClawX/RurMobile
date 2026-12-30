@@ -68,7 +68,7 @@ for (const [width, height] of [
       let seed = 54321;
       Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
     });
-    await page.goto('http://127.0.0.1:3000', { waitUntil: 'domcontentloaded' });
+    await page.goto('http://127.0.0.1:3000/?design=morgen', { waitUntil: 'domcontentloaded' });
     const canvas = page.locator('#rur-3d');
     await expect(canvas).toBeVisible({ timeout: 20000 });
     const pixels = () =>

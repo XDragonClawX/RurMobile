@@ -1,3 +1,4 @@
+import { drawMeasure, measureShapes } from './measures';
 import * as T from 'three';
 import { designs, type Design } from './design';
 import { center, placeAt, W } from './rurtal';
@@ -290,13 +291,8 @@ export function landscape(
 
   // One batch per shape, not per tree, roof or tile.
   const shapes = {
-    hex: new T.CylinderGeometry(1, 1, 1, 6),
+    ...measureShapes(design === 'bluete'),
     bank: hexSurface(theme.edge, compact ? 9 : 15),
-    box: new T.BoxGeometry(),
-    round: design === 'bluete' ? new T.SphereGeometry(1, 12, 8) : new T.DodecahedronGeometry(1),
-    rock: new T.IcosahedronGeometry(1),
-    fir: new T.CylinderGeometry(0.16, 1, 1, 8),
-    stem: new T.CylinderGeometry(0.65, 1, 1, 8),
     spire: new T.ConeGeometry(1, 1, 4, 1, false, Math.PI / 4),
     shadow: new T.CircleGeometry(1, 12).rotateX(-Math.PI / 2),
     river: new T.CircleGeometry(1.002, 6, Math.PI / 2).rotateX(-Math.PI / 2),
@@ -473,7 +469,8 @@ export function landscape(
       amplitudes.push(field || town || industry || id ? 0 : theme.relief);
       add('bank', winter ? pick(greens[3]) : color, 0, 0, 0, 1, 1, 1);
     }
-    if (forest && (!town || restored) && (!id || restored || id === 'auenwald')) {
+    if (id && id !== 'factory') drawMeasure(id, add, wet, winter);
+    else if (forest && (!town || restored) && (!id || restored)) {
       const count = 8 + Math.floor(detail() * 4);
       for (let i = 0; i < count; i++) {
         const a = i * 2.4 + rand() * 0.17,
@@ -512,19 +509,7 @@ export function landscape(
         }
       tree(-0.54, 0.34, 0.64, true);
       tree(0.44, 0.37, 0.52);
-    } else if (id === 'solarpark') {
-      for (let i = -1; i < 2; i++)
-        for (let j = -1; j < 2; j++) {
-          add('box', '#234b78', i * 0.36, 0.16, j * 0.38, 0.34, 0.04, 0.32, 0, 0, 0.4);
-          add('box', '#aaa', i * 0.36, 0.07, j * 0.38, 0.04, 0.14, 0.04);
-        }
-    } else if (id === 'windkraft') {
-      add('stem', '#f8faf2', 0, 0.51, 0, 0.075, 1.02, 0.075);
-      for (let i = 0; i < 3; i++) {
-        const a = i * 2.094 + 0.3;
-        add('box', '#fff', -0.24 * Math.sin(a), 1 + 0.24 * Math.cos(a), 0.09, 0.06, 0.5, 0.045, 0, a);
-      }
-    } else if (field && (!id || id === 'intensiv_farm')) {
+    } else if (field && !id) {
       const yaw = (Math.floor(rand() * 3) * Math.PI) / 3;
       for (let i = -6; i <= 6; i++) {
         const d = i * 0.117,
@@ -541,28 +526,6 @@ export function landscape(
           yaw,
         );
       }
-    } else if (
-      id &&
-      ['totholz', 'fischpass', 'sohlgleite', 'kiesbett', 'ufer_entfesselung', 'altarm'].includes(id)
-    ) {
-      for (let i = 0; i < 13; i++) {
-        const x = i * 0.09 - 0.54;
-        add(
-          'rock',
-          pick(['#acafa2', '#d8c6a9', '#788784']),
-          x,
-          0.024,
-          Math.sin(i * 0.65) * 0.2,
-          0.09,
-          0.055 + rand() * 0.07,
-          0.115,
-          i,
-        );
-      }
-      if (id === 'totholz') add('box', '#795031', 0, 0.093, 0, 0.77, 0.1, 0.13, 0.52);
-    } else if (id) {
-      add('box', wet ? '#9b7952' : '#c6b987', 0, 0.037, 0, 0.71, 0.076, 0.63);
-      house(0, 0, 1.19, 0.25);
     } else if (!wet) {
       const a = rand() * 6.28;
       if (rand() < 0.74) tree(Math.sin(a) * 0.47, Math.cos(a) * 0.47, 0.66 + rand() * 0.44, rand() < 0.24);
