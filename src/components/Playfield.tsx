@@ -34,7 +34,7 @@ import { BALANCE, BUILDINGS_CATALOG, cardDiscount, getEffectiveCost, TUTORIAL_ST
 import { inQuestArea, income, placementProblem, stageOf, terrainName, tileName } from '../rules';
 import { reach } from '../rurtal';
 import { SEASONS, seasonYear } from '../seasons';
-import { RurMap } from './RurMap';
+import { RurMap, type Flight } from './RurMap';
 import { designs, type Design } from '../design';
 import { Brand, DesignOptions } from './Brand';
 import { FishRamp, Flood } from './Icons';
@@ -91,6 +91,8 @@ interface Props {
   toggleSeries: () => void;
   /** Identifies the running introduction to the first quarter, 0 without one. */
   tour: number;
+  /** What the map shows while the story is told. */
+  film: { grid: TileData[][]; season: number; flight: Flight } | null;
   endTour: () => void;
 }
 const actions = {
@@ -383,15 +385,16 @@ export function Playfield(p: Props) {
       <main className="rur-world">
         <RurMap
           design={p.design}
-          grid={p.grid}
-          selectedTile={p.selected}
-          selectedBuilding={building}
+          grid={p.film?.grid ?? p.grid}
+          flight={p.film?.flight ?? null}
+          selectedTile={p.film ? null : p.selected}
+          selectedBuilding={p.film ? null : building}
           confirming={p.confirming}
           focusSite={focusSite}
           onNavigate={p.onNavigate}
           mode={s.paperFactoryMode}
-          season={s.season}
-          activeOverlay={overlay}
+          season={p.film?.season ?? s.season}
+          activeOverlay={p.film ? 'none' : overlay}
           onSelectTile={(x, y) => {
             p.onSelect(x, y);
             setSite(null);

@@ -25,7 +25,9 @@ import {
 import { BALANCE, DIFFICULTIES } from '../gameData';
 import { FINAL_GOALS, questsDone } from '../rules';
 import { GameStats, Quest, Species } from '../types';
+import { finalCall } from '../story';
 import { FishRamp } from './Icons';
+import { Marlene } from './Marlene';
 
 interface Props {
   won: boolean;
@@ -146,6 +148,10 @@ export function GameEndScreen({ won, stats, speciesList, quests, stars, onRestar
             ))}
           </div>
           {nextStar && <p style={{ color: 'rgba(250,247,240,.85)', fontSize: 14 }}>{nextStar}</p>}
+        </div>
+
+        <div className="px-5 pt-5">
+          <Marlene text={finalCall(won, speciesList.some((s) => s.name.includes('Lachs') && !s.locked))} />
         </div>
 
         {/* Score table */}

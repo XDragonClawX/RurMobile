@@ -100,6 +100,7 @@ export function loadGame(): SavedGame | null {
     stats.recentEvents = CLIMATE_EVENTS_DATA.map((e) => e.id).filter((id) =>
       data.stats.recentEvents?.includes(id),
     );
+    stats.salmonHome = data.stats.salmonHome === true;
     const gridValid =
       grid.length === ROWS &&
       grid.every((row, y) => row.length === COLS && row.every((t, x) => validTile(t, x, y)));

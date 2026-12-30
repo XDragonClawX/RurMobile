@@ -213,7 +213,13 @@ test('Ganz gesperrter Speicher verhindert den Start nicht', async ({ page }) => 
       },
     });
   });
-  await open(page);
+  await page.goto('http://127.0.0.1:3000');
+  await enter(page);
+  // Nobody can know that the story has been told, but once per visit is enough.
+  await page.getByRole('button', { name: 'Überspringen' }).click();
+  await page.getByTitle('Hauptmenü').click();
+  await enter(page);
+  await expect(budget(page)).toBeVisible();
   await page.getByTitle('Design wechseln').click();
   await page.getByRole('button', { name: 'Rurchronik', exact: true }).click();
   await expect(page.locator('.game')).toHaveAttribute('data-design', 'chronik');

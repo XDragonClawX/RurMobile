@@ -39,9 +39,13 @@ function neighbour(x: number, y: number, i: number): [number, number] {
   return [Math.round((cx + Math.cos(a) * W) / W - Math.abs(row % 2) / 2), row];
 }
 
+/** The story also shows the valley before there was any industry. */
+const industrial = (grid: TileData[][]) => grid[FACTORY.y][FACTORY.x].baseTerrain === 'Gewerbe';
+
 /** Straight concrete revetment on the right bank between Kreuzau and Schophoven, until a measure removes it. */
 export function walls(grid: TileData[][]) {
   const found: { x: number; y: number; side: number }[] = [];
+  if (!industrial(grid)) return found;
   for (const t of grid.flat()) {
     if (t.terrain === 'Water' || t.y < 11 || t.y > 21 || bankOf(t.x, t.y) < 0) continue;
     if (NATURAL.has(t.buildingId ?? '')) continue;
@@ -57,6 +61,7 @@ export function walls(grid: TileData[][]) {
 
 /** Meadows next to Schoellershammer that serve as the building site while nothing has been built there. */
 function buildingSite(grid: TileData[][]) {
+  if (!industrial(grid)) return [];
   const distance = (t: TileData) => {
     const [x, z] = center(t.x, t.y),
       [fx, fz] = center(FACTORY.x, FACTORY.y);

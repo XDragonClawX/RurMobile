@@ -22,6 +22,7 @@ import {
   stageIndex,
   starCount,
 } from '../src/rules';
+import { finalCall, SALMON_CALL, stageCall } from '../src/story';
 import type { GameStats, TileData } from '../src/types';
 import { enter, experienced } from './start';
 
@@ -165,6 +166,25 @@ test('Sterne verlangen Etappen, Missionen und Güte', () => {
   expect(starCount(grid, stats({ stages: [true, false, true] }), done(three.quests))).toBe(1);
 });
 
+test('Marlene lobt oder nennt das Ziel, das am weitesten weg ist', () => {
+  const calls = BALANCE.stages.slice(0, -1).flatMap(({ goals }, i) => {
+    const praise = stageCall(i, goals, goals);
+    const water = stageCall(i, goals, { ...goals, water: goals.water - 1 });
+    const weirs = stageCall(i, goals, { ...goals, water: goals.water - 1, continuity: 12 });
+    const people = stageCall(i, goals, { ...goals, acceptance: 10 });
+    expect(water).toContain('Das Wasser ist zu schlecht');
+    expect(weirs).toContain('Es hängt an den Wehren');
+    expect(people).toContain('Die Leute ziehen nicht mit');
+    // Far above one goal does not make up for another.
+    expect(stageCall(i, goals, { water: 100, acceptance: 100, continuity: 0 })).toBe(weirs);
+    return [praise, water, weirs, people];
+  });
+  const last = [true, false].flatMap((won) => [true, false].map((salmon) => finalCall(won, salmon)));
+  const all = [...calls, ...last, SALMON_CALL];
+  expect(new Set(all).size).toBe(all.length);
+  expect(all.join()).not.toContain('undefined');
+});
+
 // ── In the browser ──
 const luck = (page: Page, value: number) =>
   page.evaluate((v) => {
@@ -176,6 +196,20 @@ const tamper = (page: Page, change: object) =>
     Object.assign(save.stats, c);
     localStorage.setItem('rurnova-save', JSON.stringify(save));
   }, change);
+/** Everything the salmon needs except the breeding station. */
+const prepareSalmon = (page: Page, station: boolean) =>
+  page.evaluate((built) => {
+    const save = JSON.parse(localStorage.getItem('rurnova-save')!);
+    save.stats.paperFactoryMode = 'Umrüstung';
+    save.stats.budget = 90;
+    save.research.push('lachs_nrw', 'sohlgleiten');
+    const water = save.grid.flat().filter((t: TileData) => t.terrain === 'Water' && !t.buildingId);
+    water.slice(0, 9).forEach((t: TileData) => (t.buildingId = 'sohlgleite'));
+    water.forEach((t: TileData) => (t.wrrl_quality = 1.5));
+    if (built) water[20].buildingId = 'lachs_zucht';
+    localStorage.setItem('rurnova-save', JSON.stringify(save));
+  }, station);
+const marlene = (page: Page) => page.locator('.marlene blockquote');
 async function resumeAt(page: Page, change: object) {
   await page.goto('http://127.0.0.1:3000');
   await enter(page);
@@ -200,6 +234,11 @@ for (const [width, height] of [
     const report = page.getByRole('dialog', { name: 'Etappe 1 verpasst' });
     await expect(report).toContainText('12 % / 36 % ✗');
     await expect(report).toContainText('Neue Ziele bis Ende 2032: 56 % Gewässergüte');
+    // Her call is in sight at once, and so is the button.
+    await expect(marlene(page)).toContainText('Es hängt an den Wehren');
+    await expect(report.getByRole('heading')).toBeInViewport({ ratio: 1 });
+    await expect(marlene(page)).toBeInViewport({ ratio: 1 });
+    await expect(report.getByRole('button', { name: 'Weiter' })).toBeInViewport({ ratio: 1 });
     await page.getByRole('button', { name: 'Weiter', exact: true }).click();
     await expect(page.getByTitle('Durchgängigkeit')).toHaveAttribute('aria-label', /Ziel 60%$/);
     await expect(page.getByTitle('Akzeptanz').locator('b')).toHaveText('68%');
@@ -248,3 +287,68 @@ test('Spielstände ohne Etappen laufen ohne Nachteil weiter', async ({ page }) =
   await page.getByTitle('Missionen').click();
   await expect(page.locator('.rur-stages li')).toHaveText([/geschafft/, /geschafft/, /läuft/, /offen/]);
 });
+
+test('Der Anruf zum Lachs kommt einmal, auch in älteren Spielständen', async ({ page }) => {
+  const call = page.getByRole('dialog', { name: 'Der Lachs ist da' });
+  await resumeAt(page, { year: 2031, round: 21, season: 0, salmonHome: null });
+  await expect(call).toHaveCount(0);
+  await prepareSalmon(page, true);
+  await page.reload();
+  await page.getByRole('button', { name: 'Fortsetzen' }).click();
+  await expect(call).toContainText(SALMON_CALL);
+  await page.keyboard.press('Escape');
+  await expect(call).toHaveCount(0);
+  // The next quarter and the next visit pass without another call.
+  await luck(page, 0.99);
+  await page.getByRole('button', { name: 'Runde beenden' }).click();
+  await expect(page.getByRole('dialog', { name: 'Quartal abgeschlossen!' })).toBeVisible();
+  await expect(marlene(page)).toHaveCount(0);
+  await page.getByRole('button', { name: 'Weiter', exact: true }).click();
+  await page.reload();
+  await page.getByRole('button', { name: 'Fortsetzen' }).click();
+  await expect(page.getByRole('button', { name: 'Runde beenden' })).toBeVisible();
+  await expect(call).toHaveCount(0);
+});
+
+test('Die Zuchtstation löst den Anruf aus, danach erscheint die erfüllte Mission', async ({ page }) => {
+  await page.setViewportSize({ width: 800, height: 640 });
+  await resumeAt(page, { year: 2031, round: 21, season: 0 });
+  await prepareSalmon(page, false);
+  // The mission comes with the third stage, and here it is the only one left.
+  await tamper(page, { year: 2034, round: 33 });
+  await page.evaluate(
+    (ids) => {
+      const save = JSON.parse(localStorage.getItem('rurnova-save')!);
+      localStorage.setItem('rurnova-save', JSON.stringify({ ...save, quests: ids }));
+    },
+    STAKEHOLDER_QUESTS_DATA.map((q) => q.id).filter((id) => id !== 'quest_lachs'),
+  );
+  await page.reload();
+  await page.getByRole('button', { name: 'Fortsetzen' }).click();
+  await page.getByTitle('Missionen').click();
+  await page
+    .locator('article')
+    .filter({ hasText: 'Der Lachs kehrt heim' })
+    .getByRole('button', { name: 'Bauplatz anzeigen' })
+    .click();
+  await page.locator('canvas[tabindex]').press('Enter');
+  await page.getByRole('button', { name: 'Errichten' }).click();
+  await expect(page.getByRole('dialog', { name: 'Der Lachs ist da' })).toBeVisible();
+  // Longer than a notice usually stays: it waits behind the call.
+  await page.waitForTimeout(6000);
+  await page.getByRole('button', { name: 'Weiter', exact: true }).click();
+  await expect(page.getByRole('status')).toContainText('Der Lachs kehrt heim');
+});
+
+for (const salmon of [true, false])
+  test('Marlene hat das letzte Wort ' + (salmon ? 'mit' : 'ohne') + ' Lachs', async ({ page }) => {
+    await resumeAt(page, { year: 2040, round: 60, season: 3 });
+    if (salmon) {
+      await prepareSalmon(page, true);
+      await page.reload();
+      await page.getByRole('button', { name: 'Fortsetzen' }).click();
+      await page.getByRole('button', { name: 'Weiter', exact: true }).click();
+    }
+    await page.getByRole('button', { name: 'Runde beenden' }).click();
+    await expect(marlene(page)).toHaveText(finalCall(salmon, salmon));
+  });

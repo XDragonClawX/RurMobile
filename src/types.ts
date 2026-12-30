@@ -85,6 +85,8 @@ export interface GameStats {
   stages: boolean[];
   /** Ids of the latest events, so that they do not come back right away. */
   recentEvents: string[];
+  /** Whether the salmon has returned and Marlene Esser knows about it. */
+  salmonHome: boolean;
   /** Current game phase — controls which UI layers are visible. */
   gamePhase: 'playing' | 'end_win' | 'end_collapse';
 }

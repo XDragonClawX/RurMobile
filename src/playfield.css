@@ -520,6 +520,32 @@
 .rur-dialog h2 {
   margin-bottom: 10px;
 }
+/* Marlene Esser on the phone, in the reports and on the last screen. */
+.game .marlene {
+  margin: 12px 0 14px;
+  padding: 10px 14px 12px;
+  border-radius: 7px;
+  background: var(--raised);
+  color: var(--text);
+}
+.game .marlene figcaption {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  font: 600 13px/1.4 var(--text-font);
+}
+.game .marlene blockquote {
+  margin: 4px 0 0;
+  font: 400 16px/1.45 var(--title-font);
+  font-variant-numeric: lining-nums;
+  text-wrap: pretty;
+}
+/* The last screen is paper in every design. */
+.game .rur-panel .marlene {
+  margin: 0;
+  background: #f2ede0;
+  color: #22282a;
+}
 .rur-dialog footer,
 .rur-line {
   display: flex;
@@ -527,6 +553,14 @@
   align-items: center;
   gap: 12px;
   margin-top: 12px;
+}
+/* A long report scrolls, its button stays in reach. */
+.rur-dialog[data-feedback='season'] footer {
+  position: sticky;
+  bottom: -22px;
+  margin: 12px -22px -22px;
+  padding: 10px 22px 22px;
+  background: inherit;
 }
 .rur-dialog footer button {
   flex: 1;

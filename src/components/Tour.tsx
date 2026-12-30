@@ -10,23 +10,12 @@ import {
   getEffectiveCost,
 } from '../gameData';
 import { fundingReward, placementProblem, researchReward } from '../rules';
+import { remember, seen } from '../seen';
 import '../tour.css';
 
 const KEY = 'rurnova-tour';
-export function tourSeen() {
-  try {
-    return localStorage.getItem(KEY) === 'seen';
-  } catch {
-    return false;
-  }
-}
-export function rememberTour() {
-  try {
-    localStorage.setItem(KEY, 'seen');
-  } catch {
-    // Storage is blocked: the menu then offers the tour again next time.
-  }
-}
+export const tourSeen = () => seen(KEY);
+export const rememberTour = () => remember(KEY);
 
 /** Notes inside the dialogs, because nothing outside an open dialog can be used. */
 export const tourHints = {

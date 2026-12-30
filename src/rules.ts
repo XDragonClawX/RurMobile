@@ -196,6 +196,7 @@ export const initialStats = (difficulty: Difficulty = 'normal'): GameStats => ({
   factoryCooldown: 0,
   stages: [],
   recentEvents: [],
+  salmonHome: false,
   gamePhase: 'playing',
 });
 

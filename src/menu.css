@@ -1,12 +1,13 @@
 /* The map fills the whole window behind the menu; its controls step aside. */
-.game:has(> .main-menu[open]) :is(.rur-head, .rur-foot) {
+.game:has(> :is(.main-menu, .intro)[open]) :is(.rur-head, .rur-foot) {
   visibility: hidden;
 }
-.game:has(> .main-menu[open]) .rur-world {
+.game:has(> :is(.main-menu, .intro)[open]) .rur-world {
   position: absolute;
   inset: 0;
 }
-.game:has(> .main-menu[open]) :is(.rur-mini, .rur-tools, .rur-goal, .rur-key, .rur-sheet, .placing, .notice) {
+.game:has(> :is(.main-menu, .intro)[open])
+  :is(.rur-mini, .rur-tools, .rur-goal, .rur-key, .rur-sheet, .placing, .notice) {
   visibility: hidden;
 }
 .game .main-menu {

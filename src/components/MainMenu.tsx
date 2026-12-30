@@ -1,5 +1,5 @@
 import { useLayoutEffect, useRef, useState } from 'react';
-import { ArrowLeft, ChevronRight, CircleHelp, Palette, Play, RotateCcw, X } from 'lucide-react';
+import { ArrowLeft, BookOpen, ChevronRight, CircleHelp, Palette, Play, RotateCcw, X } from 'lucide-react';
 import type { Difficulty, GameStats } from '../types';
 import type { Design } from '../design';
 import { DIFFICULTIES, TUTORIAL_STEPS } from '../gameData';
@@ -23,6 +23,7 @@ interface Props {
   difficulty: Difficulty;
   onPlay: () => void;
   onNew: (difficulty: Difficulty, guided: boolean) => void;
+  onStory: () => void;
   /** Back to the map as it was. Missing when the page has just been opened. */
   onClose?: () => void;
 }
@@ -60,6 +61,7 @@ export function MainMenu({
   note,
   onPlay,
   onNew,
+  onStory,
   onClose,
 }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
@@ -152,6 +154,11 @@ export function MainMenu({
                   <ChevronRight />
                 </button>
               )}
+              <button onClick={onStory}>
+                <BookOpen />
+                <span>Vorgeschichte</span>
+                <ChevronRight />
+              </button>
               <button onClick={() => setView('rules')}>
                 <CircleHelp />
                 <span>Spielregeln</span>

@@ -4,6 +4,7 @@
  */
 
 import React from 'react';
+import { Marlene } from './Marlene';
 
 export interface GameNotificationDetail {
   label: string;
@@ -12,7 +13,7 @@ export interface GameNotificationDetail {
 }
 
 export interface GameNotification {
-  type: 'build' | 'card' | 'research' | 'mode' | 'season' | 'event';
+  type: 'build' | 'card' | 'research' | 'mode' | 'season' | 'event' | 'call';
   title: string;
   subtitle?: string;
   icon: string;
@@ -20,6 +21,8 @@ export interface GameNotification {
   badgeStyle?: string;
   details: GameNotificationDetail[];
   breakdown?: GameNotificationDetail[];
+  /** What Marlene Esser says about it. */
+  call?: string;
   flavorText?: string;
   requiresConfirmation?: boolean;
 }
@@ -44,6 +47,8 @@ export const GameFeedbackOverlay: React.FC<GameFeedbackOverlayProps> = ({
   React.useEffect(() => {
     const dialog = ref.current;
     if (notification) dialog?.showModal();
+    // Opening focuses the first control and would scroll a long report down to it.
+    dialog?.scrollTo(0, 0);
     return () => dialog?.close();
   }, [notification]);
   if (!notification) return null;
@@ -64,6 +69,7 @@ export const GameFeedbackOverlay: React.FC<GameFeedbackOverlayProps> = ({
       <h2 id="feedback-title">{n.title}</h2>
       <p>{n.subtitle}</p>
       {hint && <p className="tour-hint">{hint}</p>}
+      {n.call && <Marlene text={n.call} />}
       {n.details.map(renderLine)}
       {n.breakdown && (
         <details>
@@ -71,7 +77,7 @@ export const GameFeedbackOverlay: React.FC<GameFeedbackOverlayProps> = ({
           {n.breakdown.map(renderLine)}
         </details>
       )}
-      <p style={{ marginTop: 18 }}>{n.flavorText}</p>
+      {n.flavorText && <p style={{ marginTop: 18 }}>{n.flavorText}</p>}
       <footer>
         {n.requiresConfirmation && <button onClick={onCancel}>Abbrechen</button>}
         <button className="rur-primary" onClick={n.requiresConfirmation ? onConfirm : onClose}>

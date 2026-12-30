@@ -24,6 +24,7 @@ async function site(page: Page) {
 async function start(page: Page, width = 1366, height = 800, design = '', roll = 0.99) {
   await page.addInitScript((value) => {
     Math.random = () => value;
+    localStorage.setItem('rurnova-intro', 'seen');
   }, roll);
   await page.setViewportSize({ width, height });
   await page.goto('http://127.0.0.1:3000/' + (design && '?design=' + design));

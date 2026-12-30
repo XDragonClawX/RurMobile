@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import React, { useState, useEffect, useRef } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { initialDesign, storeDesign, type Design } from './design';
 import {
   BuildingType,
@@ -32,6 +32,9 @@ import { GameEndScreen } from './components/GameEndScreen';
 import { Playfield } from './components/Playfield';
 import { EventModal } from './components/EventModal';
 import { MainMenu } from './components/MainMenu';
+import { Intro } from './components/Intro';
+import { remember, seen } from './seen';
+import { SALMON_CALL, SCENES, stageCall, valleys } from './story';
 import { clearSave, hasOldSave, loadGame, saveGame } from './save';
 import { reach, START } from './rurtal';
 import { seasonYear } from './seasons';
@@ -126,10 +129,11 @@ export default function App() {
     | null
   >(null);
   useEffect(() => {
-    if (!notice) return;
+    // A dialog hides the notice, so its time starts afterwards.
+    if (!notice || pendingFeedback) return;
     const timeout = setTimeout(() => setNotice(''), Math.max(3200, notice.length * 80));
     return () => clearTimeout(timeout);
-  }, [notice]);
+  }, [notice, pendingFeedback]);
 
   useEffect(() => setGrid(createGrid()), []);
 
@@ -141,6 +145,22 @@ export default function App() {
   const endTour = () => {
     rememberTour();
     setTour(0);
+  };
+  /** The story: told once before the first new game, and again on request from the menu. */
+  const [intro, setIntro] = useState<{ replay: boolean; guided: boolean } | null>(null);
+  const [scene, setScene] = useState(0);
+  const tellStory = (replay: boolean, guided = false) => {
+    setScene(0);
+    setIntro({ replay, guided });
+  };
+  const endStory = () => {
+    remember('rurnova-intro');
+    if (intro?.guided) setTour(Date.now());
+    setIntro(null);
+  };
+  const begin = (guided: boolean) => {
+    if (seen('rurnova-intro')) setTour(guided ? Date.now() : 0);
+    else tellStory(false, guided);
   };
   /** A stored game other than the one on the map. */
   const [offer, setOffer] = useState(loadGame);
@@ -158,8 +178,8 @@ export default function App() {
     setOffer(null);
     setMenu(null);
   };
-  const newGame = (difficulty: Difficulty, guided = false) => {
-    setTour(guided ? Date.now() : 0);
+  const newGame = (difficulty: Difficulty) => {
+    setTour(0);
     ownsSave.current = false;
     setGrid(createGrid());
     setSelectedCoord({ gx: START.x, gy: START.y });
@@ -189,6 +209,12 @@ export default function App() {
     setQuests(offer.quests);
     setActiveEvent(offer.event);
   };
+
+  const film = useMemo(
+    // The story shows the valley as it was handed over, not what the player has built since.
+    () => intro && valleys(started ? createGrid(() => 0.5) : grid),
+    [intro],
+  );
 
   // Recalculates stats whenever grid changes
   useEffect(() => {
@@ -300,6 +326,19 @@ export default function App() {
     });
 
     setSpeciesList(updatedSpecies);
+
+    // In the story she asked for this call.
+    if (!stats.salmonHome && updatedSpecies.some((sp) => sp.name.includes('Lachs') && !sp.locked)) {
+      setStats((prev) => ({ ...prev, salmonHome: true }));
+      setPendingFeedback({
+        type: 'call',
+        title: 'Der Lachs ist da',
+        subtitle: 'Die Rur ist frei genug für ihn. Du rufst Marlene Esser an, wie sie es wollte.',
+        icon: '',
+        call: SALMON_CALL,
+        details: [],
+      });
+    }
 
     // Compute nature points from restoration benchmarks
     let computedNaturePoints = Math.round(globalWrrlPerc * 1.2 + avgFfh * 1.5 + currentContinuity * 0.8);
@@ -642,6 +681,11 @@ export default function App() {
     entry('Einkünfte aus Maßnahmen', measures);
     entry('Protestgebühr', -protest);
     const details: GameNotificationDetail[] = [];
+    const reached = {
+      water: waterScore(turn.grid),
+      continuity: continuityScore(turn.grid),
+      acceptance: stats.citizenAcceptance,
+    };
     if (stage) {
       const goal = (label: string, value: number, target: number) =>
         details.push({
@@ -649,9 +693,9 @@ export default function App() {
           value: value + ' % / ' + target + ' %' + (value >= target ? ' ✓' : ' ✗'),
           changeType: value >= target ? 'positive' : 'negative',
         });
-      goal('Gewässergüte', waterScore(turn.grid), stage.goals.water);
-      goal('Durchgängigkeit', continuityScore(turn.grid), stage.goals.continuity);
-      goal('Akzeptanz', stats.citizenAcceptance, stage.goals.acceptance);
+      goal('Gewässergüte', reached.water, stage.goals.water);
+      goal('Durchgängigkeit', reached.continuity, stage.goals.continuity);
+      goal('Akzeptanz', reached.acceptance, stage.goals.acceptance);
       details.push(
         stage.met
           ? { label: 'Belohnung', value: rewardLabel(stage.reward), changeType: 'positive' }
@@ -682,6 +726,7 @@ export default function App() {
         : 'Quartal abgeschlossen!',
       subtitle: `${seasonYear(stats)} beendet, jetzt kommt ${seasonYear(turn.stats)}`,
       icon: currentSeasonIcon,
+      call: stage ? stageCall(stats.stages.length, stage.goals, reached) : undefined,
       breakdown,
       details,
       flavorText: `${stage ? 'Neue Ziele' : 'Ziele'} bis Ende ${next.year}: ${next.goals.water} % Gewässergüte, ${next.goals.continuity} % Durchgängigkeit und ${next.goals.acceptance} % Akzeptanz.`,
@@ -710,7 +755,8 @@ export default function App() {
     <div className="game" data-design={design}>
       {grid.length > 0 && (
         <Playfield
-          calm={!pendingFeedback && !activeEvent && !menu}
+          calm={!pendingFeedback && !activeEvent && !menu && !intro}
+          film={film && { ...SCENES[scene], grid: film[SCENES[scene].valley] }}
           onMenu={openMenu}
           design={design}
           chooseDesign={chooseDesign}
@@ -782,14 +828,17 @@ export default function App() {
           onPlay={handleContinue}
           difficulty={stats.difficulty}
           onNew={(next, guided) => {
-            if (started || offer || next !== stats.difficulty) return newGame(next, guided);
             // The untouched map behind the menu already is a new game.
-            closeMenu();
-            setTour(guided ? Date.now() : 0);
+            if (started || offer || next !== stats.difficulty) newGame(next);
+            else closeMenu();
+            begin(guided);
           }}
+          onStory={() => tellStory(true)}
           onClose={menu === 'open' ? closeMenu : undefined}
         />
       )}
+
+      {intro && <Intro scene={scene} onScene={setScene} replay={intro.replay} onEnd={endStory} />}
 
       <GameFeedbackOverlay
         notification={pendingFeedback}

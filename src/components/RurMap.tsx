@@ -16,7 +16,11 @@ import type { GameStats, TileData } from '../types';
 import { BUILDINGS_CATALOG } from '../gameData';
 import { designs, type Design } from '../design';
 
+/** Where the camera flies to: a tile and how close. */
+export type Flight = { x: number; y: number; zoom: number };
 type Props = React.ComponentProps<typeof IsometricMap> & {
+  /** While it is set, the camera belongs to the story. Afterwards it returns to where it was. */
+  flight: Flight | null;
   confirming: boolean;
   focusSite: TileData | null;
   onNavigate: (x: number, y: number) => void;
@@ -90,6 +94,10 @@ function createView(
   let lit = { x: 0, z: 0, r: 0 };
   let hover: TileData | undefined;
   let previousView: { x: number; z: number; zoom: number } | undefined;
+  type Shot = [x: number, z: number, zoom: number];
+  let trip: { from: Shot; to: Shot; done: number } | undefined;
+  /** The player's view before the first flight. */
+  let parked: Shot | undefined;
   let ghost: ReturnType<typeof measureMesh> | undefined;
   function clearGhost() {
     if (!ghost) return;
@@ -321,7 +329,11 @@ function createView(
     if (props.design === 'premium' && !debug) vignette.render(renderer);
     last = now;
   }
+  let ticked = 0;
   function tick(now: number) {
+    // A slow first picture of a new valley must not swallow the flight.
+    if (trip) travel(Math.min(now - ticked, 50));
+    ticked = now;
     if (!motion.matches && !document.hidden && now - last >= 1000 / 25) render(now);
     frame = requestAnimationFrame(tick);
   }
@@ -330,6 +342,31 @@ function createView(
   const farZoom = () =>
     Math.min(width / (board.right - board.left + 2), height / ((board.bottom - board.top + 2) * sin)) /
     nearScale();
+  function flyTo(to: Shot) {
+    if (width && !motion.matches) trip = { from: [x, z, zoom], to, done: 0 };
+    else {
+      trip = undefined;
+      [x, z, zoom] = to;
+    }
+  }
+  /** The place lies above the middle, because the text covers the lower part. */
+  function aim(f: Flight): Shot {
+    const near = clamp(f.zoom, Math.min(0.65, farZoom()), 2.7);
+    const [tx, tz] = center(f.x, f.y);
+    return [tx, tz + (0.13 * height) / (nearScale() * near * sin), near];
+  }
+  function travel(ms: number) {
+    const { from, to } = trip!;
+    const far = Math.hypot(to[0] - from[0], to[1] - from[1]);
+    trip!.done = Math.min(1, trip!.done + ms / (1200 + Math.min(far, 40) * 45));
+    const t = trip!.done * trip!.done * (3 - 2 * trip!.done);
+    x = from[0] + (to[0] - from[0]) * t;
+    z = from[1] + (to[1] - from[1]) * t;
+    // Long ways lead a little higher over the valley.
+    zoom = from[2] * (to[2] / from[2]) ** t * (1 - Math.sin(Math.PI * t) * Math.min(0.3, far * 0.012));
+    if (trip!.done === 1) trip = undefined;
+    move();
+  }
   /** Keeps the shadow map around the visible part of the valley, so that shadows stay crisp up close. */
   function light() {
     const seen = Math.hypot(width / scale / 2, height / scale / sin / 2) + 2.5;
@@ -404,6 +441,10 @@ function createView(
     hud.width = width * dpr;
     hud.height = height * dpr;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    if (props.flight) {
+      trip = undefined;
+      [x, z, zoom] = aim(props.flight);
+    }
     move();
   }
   function update(next: Props) {
@@ -415,7 +456,9 @@ function createView(
       previousView = undefined;
       hover = undefined;
     }
+    const flown = props.flight;
     if (next.focusSite && next.focusSite !== props.focusSite) {
+      trip = undefined;
       [x, z] = center(next.focusSite.x, next.focusSite.y);
       hover = next.grid[next.focusSite.y][next.focusSite.x];
       zoom = 1.35;
@@ -468,9 +511,15 @@ function createView(
       scene.add(model.group);
       renderer.shadowMap.needsUpdate = true;
     }
+    if (next.flight !== flown) {
+      if (!flown) parked = [x, z, zoom];
+      if (next.flight) flyTo(aim(next.flight));
+      else if (parked) flyTo(parked);
+    }
     if (width && height) move();
   }
   function magnify(factor: number, dx = 0, dy = 0) {
+    trip = undefined;
     const before = zoom;
     zoom = clamp(zoom * factor, Math.min(0.65, farZoom()), 2.7);
     x += (dx / scale) * (1 - before / zoom);
@@ -539,6 +588,7 @@ function createView(
       const t = hit(e.offsetX, e.offsetY);
       if (!t) return;
       if (scale >= overviewScale) return props.onSelectTile(t.x, t.y);
+      trip = undefined;
       [x, z] = center(t.x, t.y);
       zoom = 1;
       move();
@@ -558,6 +608,7 @@ function createView(
   mini.addEventListener(
     'pointerdown',
     (e) => {
+      trip = undefined;
       // The map is drawn inside the padding of the frame.
       const frame = parseFloat(getComputedStyle(mini).paddingLeft);
       x = (((e.offsetX - frame) / (mini.clientWidth - 2 * frame)) * (COLS + 0.5) - 0.5) * W;
@@ -578,6 +629,7 @@ function createView(
       }
       if (!e.key.startsWith('Arrow')) return;
       e.preventDefault();
+      trip = undefined;
       const tx = clamp(t.gx + Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft'), 0, COLS - 1);
       const ty = clamp(t.gy + Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp'), 0, ROWS - 1);
       [x, z] = center(tx, ty);
@@ -610,12 +662,14 @@ function createView(
       move();
     },
     reset() {
+      trip = undefined;
       zoom = 1;
       [x, z] = home;
       move();
     },
     /** Shows the whole valley, or returns to normal size if it is already in view. */
     overview() {
+      trip = undefined;
       if (scale < overviewScale) zoom = 1;
       else {
         zoom = farZoom();
