@@ -30,6 +30,7 @@ for (const width of [1440, 390, 320]) {
       ['morgen', 'Eifelmorgen'],
       ['chronik', 'Rurchronik'],
       ['atlas', 'Flussatlas'],
+      ['premium', 'Flussatlas Premium'],
       ['bluete', 'Blütenfest'],
     ]) {
       await page.getByTitle('Design wechseln').click();
@@ -52,23 +53,25 @@ for (const width of [1440, 390, 320]) {
     await expect(tilt).toHaveValue('38');
   });
 }
-for (const [width, height] of [
-  [1366, 800],
-  [390, 844],
-  [740, 360],
-]) {
-  test('Diorama ' + width, async ({ page }, info) => {
+for (const [width, height, design] of [
+  [1366, 800, 'morgen'],
+  [390, 844, 'morgen'],
+  [740, 360, 'morgen'],
+  [1366, 800, 'premium'],
+  [390, 844, 'premium'],
+] as const) {
+  test('Diorama ' + design + ' ' + width, async ({ page }, info) => {
     const errors: string[] = [];
     page.on('pageerror', (e) => errors.push(e.message));
     page.on('console', (m) => {
-      if (m.type() === 'error') console.log(m.text().slice(0, 320));
+      if (m.type() === 'error') errors.push(m.text().slice(0, 800));
     });
     await page.setViewportSize({ width, height });
     await page.addInitScript(() => {
       let seed = 54321;
       Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
     });
-    await page.goto('http://127.0.0.1:3000/?design=morgen', { waitUntil: 'domcontentloaded' });
+    await page.goto('http://127.0.0.1:3000/?design=' + design, { waitUntil: 'domcontentloaded' });
     const canvas = page.locator('#rur-3d');
     await expect(canvas).toBeVisible({ timeout: 20000 });
     const pixels = () =>
@@ -94,6 +97,7 @@ for (const [width, height] of [
     const distinct = new Set(first).size,
       moving = second.filter((v, i) => first[i] !== v).length;
     console.log({ width, distinct, moving, errors });
+    expect(errors).toEqual([]);
     expect(distinct).toBeGreaterThan(100);
     expect(moving).toBeGreaterThan(20);
     const map = page.locator('canvas[tabindex]');
@@ -104,7 +108,7 @@ for (const [width, height] of [
     const tilt = page.getByTitle('Karte neigen');
     const slider = page.getByRole('slider', { name: 'Kartenneigung' });
     await tilt.click();
-    await expect(slider).toHaveValue('65');
+    await expect(slider).toHaveValue(design === 'morgen' ? '65' : '53');
     await slider.press('End');
     await expect(slider).toHaveValue('75');
     const steep = await pixels();
@@ -128,7 +132,7 @@ for (const [width, height] of [
     await expect(page.getByTitle('Budget')).toContainText('23 €');
     await page.getByTitle('Karte zentrieren').click();
     await tilt.click();
-    await expect(slider).toHaveValue('65');
+    await expect(slider).toHaveValue(design === 'morgen' ? '65' : '53');
     await tilt.click();
     await page.getByTitle('Rückgängig').click();
     await expect(page.getByTitle('Budget')).toContainText('25 €');
@@ -357,4 +361,24 @@ test('Ersatzkarte ohne WebGL', async ({ page }) => {
   await expect(map).toBeVisible();
   await map.click();
   await expect(page.locator('aside.field')).toBeVisible();
+});
+
+test('Flussatlas bleibt wählbar und behält die gespeicherte Auswahl', async ({ page }) => {
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.setViewportSize({ width: 320, height: 640 });
+  const url = 'http://127.0.0.1:3000/';
+  await page.goto(url);
+  const game = page.locator('.game');
+  await expect(game).toHaveAttribute('data-design', 'premium');
+  for (const [label, design] of [['Flussatlas', 'atlas'], ['Flussatlas Premium', 'premium']]) {
+    await page.getByTitle('Design wechseln').click();
+    const item = page.getByRole('button', { name: label, exact: true });
+    await expect(item).toBeInViewport({ ratio: .99 });
+    await item.click();
+    await expect(game).toHaveAttribute('data-design', design);
+    await page.goto(url);
+    await expect(game).toHaveAttribute('data-design', design);
+  }
+  await page.goto(url + '?design=atlas');
+  await expect(game).toHaveAttribute('data-design', 'atlas');
 });

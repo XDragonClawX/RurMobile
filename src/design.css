@@ -30,8 +30,7 @@
 .game[data-design] :is(.rur-sheet article p, .rur-row small, .rur-dialog p, .rur-foot nav, small) {
   color: var(--muted);
 }
-.game[data-design]
-  :is(.rur-brand, .rur-goal strong, .rur-line b, .rur-brand span, .rur-brand span svg) {
+.game[data-design] :is(.rur-brand, .rur-goal strong, .rur-line b, .rur-brand span, .rur-brand span svg) {
   color: var(--mint);
 }
 .game[data-design] button[aria-pressed='true'],
@@ -72,7 +71,9 @@
   padding: 6px;
   border: 1px solid;
   border-radius: 8px;
-  min-width: 215px;
+  width: min(247px, calc(100vw - 32px));
+  max-height: calc(100dvh - 92px);
+  overflow-y: auto;
   box-shadow: 0 10px 24px #10141d4d;
 }
 .game .design-menu > div button {
@@ -112,7 +113,8 @@
 .game[data-design='bluete'] #rur-3d {
   filter: contrast(1.05) saturate(1.08);
 }
-.game[data-design='morgen'] :is(.rur-season strong, .rur-brand, .rur-sheet h2, .rur-goal strong, .rur-dialog h2) {
+.game[data-design='morgen']
+  :is(.rur-season strong, .rur-brand, .rur-sheet h2, .rur-goal strong, .rur-dialog h2) {
   font-family: Georgia, 'Times New Roman', serif;
   font-weight: 700;
 }
@@ -203,7 +205,7 @@
   font-style: italic;
 }
 
-.game[data-design='atlas'] {
+.game:is([data-design='atlas'], [data-design='premium']) {
   --surface: #f9fcf8;
   --raised: #eef5f2;
   --active: #d1ede5;
@@ -213,33 +215,33 @@
   --mint: #006b5b;
   --contrast: #fff;
 }
-.game[data-design='atlas'] .rur-stats svg {
+.game:is([data-design='atlas'], [data-design='premium']) .rur-stats svg {
   color: #11685f;
 }
-.game[data-design='atlas'] .rur-stats button:first-child svg {
+.game:is([data-design='atlas'], [data-design='premium']) .rur-stats button:first-child svg {
   color: #ac6724;
 }
-.game[data-design='atlas'] .rur-bar i {
+.game:is([data-design='atlas'], [data-design='premium']) .rur-bar i {
   filter: saturate(1.3) brightness(0.71);
 }
-.game[data-design='atlas'] .rur-actions button {
+.game:is([data-design='atlas'], [data-design='premium']) .rur-actions button {
   border-top: 3px solid var(--action);
   border-radius: 3px;
 }
-.game[data-design='atlas'] .rur-actions button[aria-pressed='true'] {
+.game:is([data-design='atlas'], [data-design='premium']) .rur-actions button[aria-pressed='true'] {
   box-shadow: inset 0 0 0 1px var(--action);
 }
-.game[data-design='atlas'] .rur-bar b,
-.game[data-design='atlas'] .rur-stats b {
+.game:is([data-design='atlas'], [data-design='premium']) .rur-bar b,
+.game:is([data-design='atlas'], [data-design='premium']) .rur-stats b {
   font-family: Consolas, monospace;
 }
-.game[data-design='atlas'] .rur-goal {
+.game:is([data-design='atlas'], [data-design='premium']) .rur-goal {
   border-left: 4px solid var(--mint);
 }
-.game[data-design='atlas'] .rur-brand span svg + svg {
+.game:is([data-design='atlas'], [data-design='premium']) .rur-brand span svg + svg {
   display: none;
 }
-.game[data-design='atlas'] .rur-brand svg {
+.game:is([data-design='atlas'], [data-design='premium']) .rur-brand svg {
   width: 28px;
   height: 28px;
 }
@@ -299,7 +301,7 @@
   height: 7px;
 }
 @media (min-width: 1120px) {
-  .game[data-design='atlas'] .rur-actions button {
+  .game:is([data-design='atlas'], [data-design='premium']) .rur-actions button {
     display: grid;
     grid-template-columns: 30px auto;
     grid-template-rows: 1fr 1fr;
@@ -308,13 +310,13 @@
     row-gap: 0;
     justify-items: start;
   }
-  .game[data-design='atlas'] .rur-actions svg {
+  .game:is([data-design='atlas'], [data-design='premium']) .rur-actions svg {
     grid-row: span 2;
   }
-  .game[data-design='atlas'] .rur-actions button span {
+  .game:is([data-design='atlas'], [data-design='premium']) .rur-actions button span {
     align-self: end;
   }
-  .game[data-design='atlas'] .rur-actions button div {
+  .game:is([data-design='atlas'], [data-design='premium']) .rur-actions button div {
     align-self: start;
     margin-top: 8px;
   }
@@ -361,4 +363,85 @@
   .game .design-menu > div {
     right: -55px;
   }
+}
+
+.game[data-design='premium'] {
+  --surface: #f4f7f2;
+  --raised: #e9f0e9;
+  --active: #cfe7dc;
+  --edge: #b6ccc3;
+  --text: #183b3b;
+  --muted: #435d57;
+  --mint: #086451;
+}
+.game[data-design='premium'] :is(.rur-head, .rur-foot) {
+  box-shadow: 0 0 12px #163c362b;
+}
+.game[data-design='premium'] :is(.rur-tools, .rur-mini, .rur-goal, .placing, .rur-sheet) {
+  box-shadow:
+    0 4px 12px #14392e30,
+    inset 0 1px #fff;
+}
+.game[data-design='premium'] .rur-actions button {
+  background: color-mix(in srgb, var(--action) 5%, var(--surface));
+  border-radius: 5px;
+  box-shadow:
+    0 2px 2px #14392e10,
+    inset 0 1px #fff;
+}
+.game[data-design='premium'] .rur-actions button[aria-pressed='true'] {
+  background: var(--action);
+  color: #fff;
+  box-shadow: inset 0 0 0 1px #ffffff38;
+  --empty: #ffffff52;
+  --pip: white;
+}
+.game[data-design='premium'] .rur-actions button[aria-pressed='true'] svg {
+  color: white;
+}
+.game[data-design='premium'] .rur-stats button:nth-child(2) svg {
+  color: #724da3;
+}
+.game[data-design='premium'] .rur-stats button:nth-child(4) svg {
+  color: #116cac;
+}
+.game[data-design='premium'] .blueprint img {
+  filter: saturate(0.8) drop-shadow(0 3px 2px #213c3029);
+}
+.game[data-design='premium'] .blueprint :disabled img {
+  filter: grayscale(0.85);
+}
+.game[data-design='premium'] .blueprint .rur-row small {
+  color: #963e1f;
+}
+.game[data-design='premium'] .design-menu > button span {
+  white-space: nowrap;
+}
+@media (max-width: 1320px) {
+  .game[data-design='premium'] .design-menu > button span {
+    display: none;
+  }
+}
+@media (max-width: 370px) {
+  .game .design-menu > div {
+    right: -78px;
+  }
+}
+.game .target-check {
+  display: none;
+}
+.game[data-design='premium'] .target-check {
+  display: inline-block;
+  vertical-align: middle;
+  width: 14px;
+  height: 14px;
+  margin-right: 3px;
+  stroke-width: 3;
+}
+.game[data-design='premium'] .rur-bar[data-reached] b {
+  color: #067053;
+}
+.game[data-design='premium'] .rur-bar[data-reached] i {
+  background: #19805f !important;
+  filter: none;
 }

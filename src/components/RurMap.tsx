@@ -3,6 +3,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { Axis3D, LocateFixed, Map as MapIcon, Minus, Plus } from 'lucide-react';
 import * as T from 'three';
 import { landscape, level, makeGrain } from '../landscape';
+import { atlasSeasons, createVignettePass } from '../premium';
 import { measureMesh } from '../measures';
 import { eifelLandscape } from '../eifel';
 import { SEASONS } from '../seasons';
@@ -49,6 +50,7 @@ function createView(
   const renderer = new T.WebGLRenderer({ canvas, context, antialias: true });
   const scene = new T.Scene();
   const grain = makeGrain();
+  const vignette = createVignettePass();
   scene.background = new T.Color('#244b49');
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 95);
   let sin = Math.sin(T.MathUtils.degToRad(homeAngle(props.design)));
@@ -125,16 +127,18 @@ function createView(
     const px = width / 2 + (tx - x) * scale,
       py = height / 2 + ((tz - z) * sin - level(tile) * cos) * scale;
     const path = new Path2D();
+    const radius = scale * (props.design === 'premium' && props.selectedBuilding ? 1 : 0.97);
     for (let i = 0; i < 6; i++) {
       const a = (i * Math.PI) / 3;
-      path.lineTo(px + Math.sin(a) * scale * 0.97, py + Math.cos(a) * scale * 0.97 * sin);
+      path.lineTo(px + Math.sin(a) * radius, py + Math.cos(a) * radius * sin);
     }
     path.closePath();
     return { tile, px, py, path };
   };
   function drawHUD() {
     const theme = designs[props.design];
-    const shades = SEASONS[props.season].map;
+    const premium = props.design === 'premium';
+    const shades = (premium ? atlasSeasons : SEASONS)[props.season].map;
     ctx.clearRect(0, 0, width, height);
     const { activeOverlay: ov, selectedTile: sel, selectedBuilding: b } = props;
     const candidate = props.confirming && sel ? props.grid[sel.gy][sel.gx] : hover;
@@ -144,14 +148,44 @@ function createView(
       const { tile: t, path } = entry;
       if (b) {
         const valid = !placementProblem(t, b);
-        ctx.fillStyle = candidate === t
-          ? valid ? '#67ffbc14' : '#d83333a6'
-          : valid ? '#49ffb127' : '#0a1a2bab';
-        ctx.fill(path);
-        if (valid || candidate === t) {
-          ctx.strokeStyle = candidate === t ? valid ? '#fff29f' : '#ffb199' : '#c1ffb1';
-          ctx.lineWidth = candidate === t ? 4 : 2;
-          ctx.stroke(path);
+        if (premium) {
+          ctx.save();
+          ctx.fillStyle = valid ? '#77d7b712' : '#10242782';
+          ctx.fill(path);
+          if (candidate === t) {
+            ctx.lineWidth = 6;
+            ctx.strokeStyle = '#172d32aa';
+            ctx.stroke(path);
+            ctx.strokeStyle = valid ? theme.rim : '#ff886d';
+            ctx.lineWidth = 3.5;
+            if (!valid) ctx.setLineDash([8, 4]);
+            ctx.stroke(path);
+            if (!valid) {
+              const { px, py } = entry;
+              const r = Math.min(9, scale * 0.24);
+              ctx.setLineDash([]);
+              ctx.beginPath();
+              ctx.moveTo(px - r, py - r);
+              ctx.lineTo(px + r, py + r);
+              ctx.moveTo(px + r, py - r);
+              ctx.lineTo(px - r, py + r);
+              ctx.stroke();
+            }
+          } else if (valid) {
+            ctx.lineWidth = 1.2;
+            ctx.strokeStyle = '#aeffdb9a';
+            ctx.stroke(path);
+          }
+          ctx.restore();
+        } else {
+          ctx.fillStyle =
+            candidate === t ? (valid ? '#67ffbc14' : '#d83333a6') : valid ? '#49ffb127' : '#0a1a2bab';
+          ctx.fill(path);
+          if (valid || candidate === t) {
+            ctx.strokeStyle = candidate === t ? (valid ? '#fff29f' : '#ffb199') : '#c1ffb1';
+            ctx.lineWidth = candidate === t ? 4 : 2;
+            ctx.stroke(path);
+          }
         }
       } else if (ov !== 'none') {
         const i =
@@ -193,9 +227,7 @@ function createView(
     const rank = (l: (typeof labels)[number]) => (l.major ? 2 : l.tile.cityName ? 1 : 0);
     for (const { tile: t, px, py: base, major } of labels.sort((a, b) => rank(b) - rank(a))) {
       const name =
-        t.cityName ??
-        BUILDINGS_CATALOG.find((b) => b.id === t.buildingId)?.name.split(' /')[0] ??
-        '';
+        t.cityName ?? BUILDINGS_CATALOG.find((b) => b.id === t.buildingId)?.name.split(' /')[0] ?? '';
       const py = base + (t.cityName ? 0.49 : 0.36) * scale * sin + (scale < overviewScale ? 7 : 0);
       const w = ctx.measureText(name).width + 18;
       const left = px - w / 2,
@@ -210,7 +242,11 @@ function createView(
         continue;
       if (left < 3 || right > width - 3 || py < 14 || py > height - 14) continue;
       if ((left < 76 || right > width - 76) && py > height - 220) continue;
-      if ((right > width - mini.clientWidth - 24 && py < mini.clientHeight + 28) || (left < 260 && py < 155 && width > 890)) continue;
+      if (
+        (right > width - mini.clientWidth - 24 && py < mini.clientHeight + 28) ||
+        (left < 260 && py < 155 && width > 890)
+      )
+        continue;
       if (
         (!t.cityName && scale < 68) ||
         (!major && w > scale * 2.7) ||
@@ -226,7 +262,13 @@ function createView(
       used.push({ px, py, w });
       ctx.fillStyle = theme.panel;
       ctx.beginPath();
-      ctx.roundRect(px - w / 2, py - 11, w, 22, props.design === 'bluete' || props.design === 'morgen' ? 11 : 3);
+      ctx.roundRect(
+        px - w / 2,
+        py - 11,
+        w,
+        22,
+        props.design === 'bluete' || props.design === 'morgen' ? 11 : 3,
+      );
       ctx.fill();
       ctx.strokeStyle = t.buildingId === 'factory' ? '#ed9444' : theme.icon;
       ctx.lineWidth = 1;
@@ -274,6 +316,7 @@ function createView(
     weather.points.visible = !motion.matches;
     weather.uniforms.uTime.value = seconds;
     renderer.render(scene, camera);
+    if (props.design === 'premium' && !debug) vignette.render(renderer);
     last = now;
   }
   function tick(now: number) {
@@ -283,7 +326,8 @@ function createView(
   const nearScale = () => Math.max(width / 18, height / 12, 46);
   /** The zoom at which the whole valley fits into the window. */
   const farZoom = () =>
-    Math.min(width / (board.right - board.left + 2), height / ((board.bottom - board.top + 2) * sin)) / nearScale();
+    Math.min(width / (board.right - board.left + 2), height / ((board.bottom - board.top + 2) * sin)) /
+    nearScale();
   /** Keeps the shadow map around the visible part of the valley, so that shadows stay crisp up close. */
   function light() {
     const seen = Math.hypot(width / scale / 2, height / scale / sin / 2) + 2.5;
@@ -293,8 +337,17 @@ function createView(
     const k = Math.max(1, lit.r / 21);
     sun.target.position.set(lit.x, 0, lit.z);
     sun.position.copy(sunlight).multiplyScalar(k).add(sun.target.position);
-    Object.assign(sun.shadow.camera, { left: -lit.r, right: lit.r, top: lit.r, bottom: -lit.r, near: 0.1, far: 48 * k });
+    Object.assign(sun.shadow.camera, {
+      left: -lit.r,
+      right: lit.r,
+      top: lit.r,
+      bottom: -lit.r,
+      near: 0.1,
+      far: 48 * k,
+    });
     sun.shadow.camera.updateProjectionMatrix();
+    const texel = (lit.r * 2) / sun.shadow.mapSize.x;
+    sun.shadow.normalBias = props.design === 'premium' ? clamp(texel * 0.72, 0.007, 0.025) : 0.018;
     sun.shadow.bias = -0.00022 / k;
     renderer.shadowMap.needsUpdate = true;
   }
@@ -312,7 +365,7 @@ function createView(
       const [tx, tz] = center(gx, gy);
       const side = width > 760 || window.innerHeight <= 560;
       x = tx + (side ? Math.min(206, width * 0.23) / scale : 0);
-      z = tz + ((side ? -0.08 : 0.2) * height / scale - level(props.grid[gy][gx]) * cos) / sin;
+      z = tz + (((side ? -0.08 : 0.2) * height) / scale - level(props.grid[gy][gx]) * cos) / sin;
     }
     light();
     weather.follow(x, z, width / scale, height / scale / sin, scale * renderer.getPixelRatio());
@@ -358,11 +411,18 @@ function createView(
     }
     if (next.grid !== props.grid) hover = undefined;
     props = next;
+    const premium = next.design === 'premium';
     const signature = JSON.stringify([
       next.design,
       next.season,
       next.mode,
-      next.grid.flat().map((t) => [t.terrain, t.buildingId, t.cityName]),
+      next.grid
+        .flat()
+        .map((t) =>
+          premium
+            ? [t.terrain, t.buildingId, t.cityName, t.terrain === 'Water' ? t.wrrl_quality : t.moisture]
+            : [t.terrain, t.buildingId, t.cityName],
+        ),
     ]);
     if (signature !== key) {
       if (model) {
@@ -376,17 +436,19 @@ function createView(
       if (next.season !== air) weather.season((air = next.season), canvas.clientWidth < 650);
       const morning = next.design === 'morgen',
         compact = canvas.clientWidth < 650;
-      if (morning) sunlight.set(-16, 19, -9);
+      if (premium) sunlight.set(-14, 14, 7);
+      else if (morning) sunlight.set(-16, 19, -9);
       else if (next.design === 'chronik') sunlight.set(-17, 12, 9);
       else sunlight.set(-13, 15, 6);
       sunlight.y *= climate.height;
       lit.r = 0;
-      sun.intensity = (morning ? 4.2 : 3.05) * climate.power;
-      sky.intensity = morning ? 2.2 : 1.4;
-      sky.groundColor.set(morning ? '#c9b98c' : '#fee1b6');
-      renderer.toneMapping = morning ? T.ACESFilmicToneMapping : T.NoToneMapping;
-      renderer.toneMappingExposure = 1;
-      renderer.shadowMap.type = morning ? T.PCFSoftShadowMap : T.PCFShadowMap;
+      scene.fog = premium ? new T.Fog(climate.mist, 39, 76) : null;
+      sun.intensity = (morning ? 4.2 : premium ? 3.22 : 3.05) * climate.power;
+      sky.intensity = morning ? 2.2 : premium ? 1.68 : 1.4;
+      sky.groundColor.set(morning ? '#c9b98c' : premium ? '#c6bda8' : '#fee1b6');
+      renderer.toneMapping = morning || premium ? T.ACESFilmicToneMapping : T.NoToneMapping;
+      renderer.toneMappingExposure = premium ? 1.02 : 1;
+      renderer.shadowMap.type = morning || premium ? T.PCFSoftShadowMap : T.PCFShadowMap;
       scene.background = new T.Color(morning ? climate.mist : theme.deep);
       model = morning
         ? eifelLandscape(next.grid, next.season, next.mode, grain, compact)
@@ -473,11 +535,7 @@ function createView(
     opts,
   );
   hud.addEventListener('lostpointercapture', (e) => pointers.delete(e.pointerId), opts);
-  hud.addEventListener(
-    'pointerleave',
-    () => point(undefined),
-    opts,
-  );
+  hud.addEventListener('pointerleave', () => point(undefined), opts);
   hud.addEventListener(
     'wheel',
     (e) => {
@@ -555,6 +613,7 @@ function createView(
       observer.disconnect();
       model.dispose();
       clearGhost();
+      vignette.dispose();
       grain.dispose();
       weather.dispose();
       sun.shadow.dispose();

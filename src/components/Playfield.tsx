@@ -172,10 +172,11 @@ function Bar({
   color?: string;
 }) {
   return (
-    <div className="rur-bar">
+    <div className="rur-bar" data-reached={max !== 100 && value >= max ? true : undefined}>
       <div>
         {label}
         <b>
+          {max !== 100 && value >= max && <Check className="target-check" aria-label="Ziel erreicht" />}
           {value} % {max !== 100 && ' / ' + max + ' %'}
         </b>
       </div>
@@ -197,7 +198,9 @@ function Goals({ stats: s }: { stats: GameStats }) {
 }
 export function Playfield(p: Props) {
   const theme = designs[p.design];
-  const Logo = { morgen: Sunrise, chronik: BookOpen, atlas: Compass, bluete: Flower2 }[p.design];
+  const Logo = { morgen: Sunrise, chronik: BookOpen, atlas: Compass, premium: Compass, bluete: Flower2 }[
+    p.design
+  ];
   const [picker, setPicker] = useState(false);
   const designMenu = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
@@ -267,7 +270,13 @@ export function Playfield(p: Props) {
               aria-label={label + ': ' + value + (targets[label] ? ', Ziel ' + targets[label] + '%' : '')}
               onClick={() => open(key)}
             >
-              <Icon color={p.design === 'atlas' || p.design === 'morgen' ? 'currentColor' : color} />
+              <Icon
+                color={
+                  p.design === 'premium' || p.design === 'atlas' || p.design === 'morgen'
+                    ? 'currentColor'
+                    : color
+                }
+              />
               <span>
                 <small>{label}</small>
                 <b>{value}</b>

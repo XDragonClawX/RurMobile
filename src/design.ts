@@ -1,4 +1,24 @@
 export const designs = {
+  premium: {
+    title: 'Flussatlas Premium',
+    icon: '#146659',
+    panel: '#f4f7f2',
+    ink: '#183b3b',
+    grass: ['#86ad72', '#9cbb83', '#91b77c', '#a8c18a', '#99bd87'],
+    broadleaf: ['#397854', '#609453', '#2c7058', '#79a254', '#4f866b'],
+    pine: ['#244d43', '#326449', '#51825f'],
+    roofs: ['#9e503d', '#b96649', '#a45238', '#445766'],
+    forest: '#5d885b',
+    soil: ['#736f5e', '#b7b28c', '#8d9672'],
+    deep: '#265e79',
+    shallows: '#65aaa8',
+    rim: '#ffd36e',
+    sun: '#ffe2b8',
+    sky: '#d3e6ff',
+    relief: 0.095,
+    edge: 0.986,
+    actions: ['#966115', '#116cac', '#147351', '#724da3', '#ae4629'],
+  },
   morgen: {
     title: 'Eifelmorgen',
     icon: '#c98a2b',
@@ -90,7 +110,7 @@ export function initialDesign(): Design {
   } catch {
     // Storage is blocked: start with the default design.
   }
-  return designKeys.find((k) => k === wanted) ?? 'atlas';
+  return designKeys.find((k) => k === wanted) ?? 'premium';
 }
 export function storeDesign(design: Design) {
   try {

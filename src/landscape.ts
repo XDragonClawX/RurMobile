@@ -1,3 +1,4 @@
+import { atlasSeasons, premiumWater, riverField, textureModels } from './premium';
 import { drawMeasure, measureShapes } from './measures';
 import * as T from 'three';
 import { designs, type Design } from './design';
@@ -105,7 +106,7 @@ function hexSurface(edge: number, divisions: number) {
   return mesh;
 }
 
-function groundMaterial(grain: T.Texture, design: Design) {
+function groundMaterial(grain: T.Texture, design: Design, field?: ReturnType<typeof riverField>) {
   const theme = designs[design];
   const ground = new T.MeshStandardMaterial({
     roughness: design === 'bluete' ? 0.58 : 0.93,
@@ -133,6 +134,11 @@ function groundMaterial(grain: T.Texture, design: Design) {
   ground.onBeforeCompile = (shader) => {
     shader.uniforms.uGrain = { value: grain };
     shader.uniforms.uStyle = { value: design === 'chronik' ? 0 : design === 'atlas' ? 1 : 2 };
+    if (field) {
+      shader.defines = { ...shader.defines, PREMIUM_ATLAS: 1 };
+      shader.uniforms.uField = { value: field.texture };
+      shader.uniforms.uFieldUV = { value: field.uv };
+    }
     shader.uniforms.uEdge = { value: theme.edge };
     const varyings = 'varying vec3 vGround; varying vec3 vHex;\n';
     shader.vertexShader =
@@ -147,7 +153,7 @@ function groundMaterial(grain: T.Texture, design: Design) {
       );
     shader.fragmentShader =
       varyings +
-      'uniform sampler2D uGrain; uniform int uStyle; uniform float uEdge;\n' +
+      'uniform sampler2D uGrain, uField; uniform vec4 uFieldUV; uniform int uStyle; uniform float uEdge;\n' +
       shader.fragmentShader.replace(
         '#include <color_fragment>',
         `#include <color_fragment>
@@ -164,6 +170,18 @@ function groundMaterial(grain: T.Texture, design: Design) {
        float dist = uEdge-edge;
        float aa = max(fwidth(edge),.001);
        float lip = 1.-smoothstep(.005,.011+aa,abs(dist-.013));
+       #ifdef PREMIUM_ATLAS
+         vec4 surface = texture2D(uField, p*uFieldUV.xy+uFieldUV.zw);
+         float bank = smoothstep(.08,.57,surface.r);
+         float shade = 1.-.24*surface.a-.10*surface.b;
+         vec2 drift = vec2(patchiness, fleck) - .5;
+         float meadow = texture2D(uGrain, p*.148 + drift*.065).r;
+         float tuft = smoothstep(.39,.66,grain*.54+fleck*.46);
+         vec3 cover = mix(vec3(.77,.86,.81), vec3(1.17,1.08,.90), smoothstep(.34,.69,meadow));
+         diffuseColor.rgb *= mix(vec3(1.),tint,.69)*shade*cover*(.93+.14*tuft);
+         diffuseColor.rgb *= mix(vec3(1.),vec3(.76,.89,.92),bank);
+         diffuseColor.rgb += vec3(.034,.031,.019)*lip;
+       #else
        if(uStyle==0){
          float fibre = sin((p.x+.25*p.y+patchiness*.27)*150.)*.045;
          tint *= 1.+fibre*(1.-smoothstep(.01,.04,aa));
@@ -178,7 +196,8 @@ function groundMaterial(grain: T.Texture, design: Design) {
        } else {
          diffuseColor.rgb *= mix(vec3(1.),tint,.46);
          diffuseColor.rgb += vec3(.18,.22,.11)*lip;
-       }`,
+       }
+       #endif`,
       );
   };
   return { ground, depth };
@@ -207,16 +226,36 @@ export function landscape(
 ) {
   const theme = designs[design];
   const climate = SEASONS[season];
-  // Two designs have a spring of their own. The colours of the chronicle belong to autumn.
+  const premium = design === 'premium';
+  const fieldMap = premium ? riverField(grid) : undefined;
+  const palette = atlasSeasons[season];
   const ownSpring = season === 0 && design !== 'chronik';
   const group = new T.Group();
-  const { ground, depth: groundDepth } = groundMaterial(grain, design);
+  const { ground, depth: groundDepth } = groundMaterial(grain, design, fieldMap);
   const amplitudes: number[] = [];
   const shores: number[] = [];
   const matte = new T.MeshStandardMaterial({
     roughness: design === 'bluete' ? 0.56 : 0.92,
     flatShading: design !== 'bluete',
   });
+  if (premium) {
+    textureModels(matte, grain);
+    // Grade only the lit terrain and structures, never map labels or HUD colours.
+    for (const material of [matte, ground]) {
+      const compile = material.onBeforeCompile;
+      material.customProgramCacheKey = () => (material === ground ? 'premium-ground' : 'premium-model');
+      material.onBeforeCompile = function (shader, renderer) {
+        compile.call(this, shader, renderer);
+        shader.fragmentShader = shader.fragmentShader.replace(
+          '#include <colorspace_fragment>',
+          `#include <colorspace_fragment>
+           float luma = dot(gl_FragColor.rgb, vec3(.2126,.7152,.0722));
+           gl_FragColor.rgb = mix(gl_FragColor.rgb, vec3(luma), .18);
+           gl_FragColor.rgb += vec3(.01,.023,.04) * (1.-smoothstep(.12,.48,luma));`,
+        );
+      };
+    }
+  }
   const contact = new T.ShaderMaterial({
     transparent: true,
     depthWrite: false,
@@ -235,7 +274,14 @@ export function landscape(
       }`,
   });
   const water = new T.ShaderMaterial({
+    fog: premium,
     uniforms: {
+      ...(fieldMap && {
+        ...T.UniformsUtils.clone(T.UniformsLib.fog),
+        uField: { value: fieldMap.texture },
+        uFieldUV: { value: fieldMap.uv },
+        canopy: { value: new T.Color(palette.canopy) },
+      }),
       time: { value: 0 },
       uFlow: { value: grain },
       deep: { value: new T.Color(theme.deep).lerp(new T.Color('#5d93b4'), season === 3 ? 0.4 : 0) },
@@ -243,6 +289,7 @@ export function landscape(
       sparkle: { value: design === 'bluete' ? 1.3 : design === 'chronik' ? 0.64 : 0.92 },
     },
     vertexShader: `
+      #include <fog_pars_vertex>
       varying vec2 p;
       attribute vec3 shoreA;
       attribute vec3 shoreB;
@@ -257,9 +304,13 @@ export function landscape(
         dA = .8660254 - side + shoreA;
         dB = .8660254 + side + shoreB;
         sight = vec3(viewMatrix[0][2],viewMatrix[1][2],viewMatrix[2][2]);
-        gl_Position = projectionMatrix * viewMatrix * wp;
+        vec4 mvPosition = viewMatrix * wp;
+        gl_Position = projectionMatrix * mvPosition;
+        #include <fog_vertex>
       }`,
-    fragmentShader: `
+    fragmentShader: premium
+      ? premiumWater
+      : `
       varying vec2 p;
       varying vec3 dA;
       varying vec3 dB;
@@ -298,14 +349,17 @@ export function landscape(
     river: new T.CircleGeometry(1.002, 6, Math.PI / 2).rotateX(-Math.PI / 2),
   };
   type Shape = keyof typeof shapes;
-  const batches = new Map<Shape, Item[]>();
+  const batches = new Map<Shape, (Item & { surface: number })[]>();
   const obj = new T.Object3D();
   const winter = season === 3;
+  const dryGrass = new T.Color('#bda469');
+  const wetGrass = new T.Color('#588260');
   for (const t of grid.flat()) {
     const [cx, cz] = center(t.x, t.y),
       h = level(t);
     const rand = randomStream(170119 + t.y * 37751 + t.x * 977);
     const detail = randomStream(711831 + t.y * 116987 + t.x * 61327);
+    const variation = randomStream(719 + t.x * 38747 + t.y * 91771);
     const pick = (colors: string[]) => colors[Math.floor(rand() * colors.length)];
     function add(
       shape: Shape,
@@ -319,18 +373,39 @@ export function landscape(
       yaw = 0,
       tilt = 0,
       pitch = 0,
+      surface = 0,
     ) {
       obj.position.set(cx + x, h + y, cz + z);
       obj.rotation.set(pitch, yaw, tilt, 'YXZ');
       obj.scale.set(w, height, d);
       obj.updateMatrix();
       if (!batches.has(shape)) batches.set(shape, []);
-      batches.get(shape)!.push({ matrix: obj.matrix.clone(), color: new T.Color(paint) });
+      const color = new T.Color(paint);
+      if (fieldMap && shape !== 'shadow' && shape !== 'river') {
+        if (shape === 'bank' && !winter && !field && !town && !industry) {
+          const damp = T.MathUtils.clamp(
+            (t.moisture - 54) / 50 + (t.hasRiverConnection ? 0.28 : 0) - h * 0.18,
+            -1,
+            1,
+          );
+          color.lerp(damp < 0 ? dryGrass : wetGrass, Math.abs(damp) * 0.32);
+        }
+        if (shape === 'round' || shape === 'fir') {
+          if (y > 0.2) fieldMap.occlude(cx + x, cz + z, Math.max(w, d) * 2.1, true);
+          color.multiplyScalar(0.84 + 0.26 * Math.min(y, 1) + variation() * 0.09);
+          surface = 1;
+        }
+        if (shape === 'box' && y < 0.3 && height > 0.1)
+          fieldMap.occlude(cx + x, cz + z, Math.max(w, d) * 0.95);
+      }
+      batches.get(shape)!.push({ matrix: obj.matrix.clone(), color, surface });
     }
     function shade(x: number, z: number, r: number, base = 0) {
-      add('shadow', '#153e2c', x + r * 0.68, base + 0.005, z - r * 0.31, r * 1.65, 1, r * 1.05, 0.42);
+      if (fieldMap) fieldMap.occlude(cx + x, cz + z, r * 1.85);
+      else add('shadow', '#153e2c', x + r * 0.68, base + 0.005, z - r * 0.31, r * 1.65, 1, r * 1.05, 0.42);
     }
     function tree(x: number, z: number, s: number, fir = false) {
+      if (premium) s *= 0.88 + variation() * 0.24;
       shade(x, z, 0.25 * s);
       add('stem', '#815134', x, 0.18 * s, z, 0.045 * s, 0.36 * s, 0.045 * s);
       if (fir) {
@@ -379,7 +454,7 @@ export function landscape(
       }
     }
     function house(x: number, z: number, s: number, yaw: number, tower = false) {
-      const wall = pick(['#fff1c6', '#ffe2ac', '#f7f3dc']);
+      const wall = pick(premium ? ['#efdfc3', '#e3cda9', '#f3eddb'] : ['#fff1c6', '#ffe2ac', '#f7f3dc']);
       const roof = winter ? '#e4f0f3' : pick(theme.roofs);
       const block = (
         paint: string,
@@ -402,6 +477,8 @@ export function landscape(
           d * s,
           yaw,
           tilt,
+          0,
+          paint === roof ? 2 : 0,
         );
       shade(x, z, 0.31 * s);
       block(wall, 0, 0.14, 0, 0.34, 0.28, 0.43);
@@ -439,7 +516,8 @@ export function landscape(
     const field = t.terrain === 'Acker' || id === 'intensiv_farm';
     const town = t.terrain === 'Siedlung';
     const industry = t.terrain === 'Gewerbe';
-    const crop = climate.crops[(t.x * 7 + t.y * 3) % climate.crops.length];
+    const crops = premium ? palette.crops : climate.crops;
+    const crop = crops[(t.x * 7 + t.y * 3) % crops.length];
     if (wet) {
       for (let i = 0; i < 6; i++) {
         const a = (i * Math.PI) / 3,
@@ -456,9 +534,13 @@ export function landscape(
           ? '#a5762f'
           : theme.forest
         : town
-          ? '#b7c774'
+          ? premium
+            ? '#a4af79'
+            : '#b7c774'
           : industry
-            ? '#aab76f'
+            ? premium
+              ? '#969e78'
+              : '#aab76f'
             : field
               ? crop[1]
               : pick(ownSpring ? theme.grass : greens[season]);
@@ -479,11 +561,15 @@ export function landscape(
       }
     } else if (id === 'factory' || (!id && placeAt(t.x, t.y)?.works)) mill();
     else if (town && !id) {
-      house(0, -0.23, 1.22, 0.42, true);
-      house(-0.43, 0.13, 0.86, -0.46);
-      house(0.39, 0.21, 0.83, 0.3);
-      house(-0.07, 0.42, 0.65, 0.45);
-      tree(0.46, -0.32, 0.8);
+      const mirror = premium && variation() < 0.5 ? -1 : 1;
+      const turn = premium ? (variation() - 0.5) * 0.63 : 0;
+      const spire = !premium || placeAt(t.x, t.y)?.major || variation() > 0.55;
+      house(0, -0.23, premium ? 1.01 + variation() * 0.25 : 1.22, 0.42 + turn, spire);
+      house(-0.43 * mirror, 0.13, 0.86, -0.46 + turn);
+      house(0.39 * mirror, 0.21, 0.83, 0.3 - turn);
+      if (premium && variation() < 0.28) tree(-0.07 * mirror, 0.42, 0.78);
+      else house(-0.07 * mirror, 0.42, 0.65, 0.45);
+      tree(0.46 * mirror, -0.32, 0.8);
     } else if (!id && industry) {
       shade(0, 0, 0.47);
       add('box', '#c4b897', 0, 0.015, 0, 1.08, 0.03, 0.87);
@@ -511,8 +597,11 @@ export function landscape(
       tree(0.44, 0.37, 0.52);
     } else if (field && !id) {
       const yaw = (Math.floor(rand() * 3) * Math.PI) / 3;
-      for (let i = -6; i <= 6; i++) {
-        const d = i * 0.117,
+      const rows = premium ? 4 + Math.floor(variation() * 4) : 6;
+      const spacing = premium ? 0.79 / (rows + 0.5) : 0.117;
+      const density = premium ? 0.69 + variation() * 0.22 : 0.092 / spacing;
+      for (let i = -rows; i <= rows; i++) {
+        const d = i * spacing,
           l = 1.84 - Math.abs(d) * 1.16;
         add(
           'box',
@@ -520,10 +609,13 @@ export function landscape(
           d * Math.cos(yaw),
           0.022,
           -d * Math.sin(yaw),
-          0.092,
-          0.047,
+          spacing * density,
+          premium ? 0.042 + detail() * 0.016 : 0.047,
           l,
           yaw,
+          0,
+          0,
+          3,
         );
       }
     } else if (!wet) {
@@ -571,14 +663,35 @@ export function landscape(
           dx = Math.cos(a),
           dz = Math.sin(a);
         const row = t.y + Math.round(dz);
-        if (grid[row]?.[Math.round((cx + dx * W) / W - (row % 2) / 2)]?.terrain !== 'Water') continue;
+        const river = grid[row]?.[Math.round((cx + dx * W) / W - (row % 2) / 2)];
+        if (river?.terrain !== 'Water') continue;
+        const vitality = (5 - river.wrrl_quality) / 4;
+        if (premium && !winter && !id && !town && !industry && vitality > 0.55) {
+          const n = Math.round(vitality * 6);
+          for (let j = 0; j < n; j++) {
+            const offset = (j - n / 2) * 0.088;
+            add(
+              'fir',
+              j % 2 ? '#829646' : '#58804e',
+              dx * 0.79 - dz * offset,
+              0.07,
+              dz * 0.79 + dx * offset,
+              0.035,
+              0.14 + 0.055 * (j % 3),
+              0.034,
+              j,
+              0.18,
+            );
+          }
+        }
         for (let k = 0; k < 8; k++) {
           const d = rand() - 0.5,
             r = 0.04 + rand() * 0.076;
           const x = dx * 0.89 - dz * d,
             z = dz * 0.89 + dx * d;
           add('rock', pick(['#d0bf94', '#aca78c', '#ddd3b1']), x, -h + 0.043, z, r, r, r * 1.25, k);
-          if (k % 3 === 0) add('fir', '#779a35', x, -h + 0.135, z, 0.043, 0.27, 0.043, k, 0.19);
+          if (k % 3 === 0 && (!premium || k < 2 + vitality * 7))
+            add('fir', '#779a35', x, -h + 0.135, z, 0.043, 0.27, 0.043, k, 0.19);
         }
       }
   }
@@ -592,7 +705,11 @@ export function landscape(
       shape === 'river' ? water : shape === 'shadow' ? contact : shape === 'bank' ? ground : matte;
     for (const part of regions(items.map((item, at) => ({ ...item, at })))) {
       // Tiles carry values per instance, so each region needs its own copy of their geometry.
-      const own = shape === 'river' || shape === 'bank' ? geometry.clone() : geometry;
+      const own = premium || shape === 'river' || shape === 'bank' ? geometry.clone() : geometry;
+      if (premium && material === matte) {
+        const kinds = Uint8Array.from(part, (item) => item.surface);
+        own.setAttribute('surfaceKind', new T.InstancedBufferAttribute(kinds, 1));
+      }
       const batch = new T.InstancedMesh(own, material, part.length);
       if (shape === 'river') {
         const values = part.flatMap(({ at }) => shores.slice(at * 6, at * 6 + 6));
@@ -626,6 +743,7 @@ export function landscape(
       ground.dispose();
       groundDepth.dispose();
       contact.dispose();
+      fieldMap?.texture.dispose();
       water.dispose();
     },
   };

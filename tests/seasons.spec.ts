@@ -40,12 +40,18 @@ test('Jede Runde zeigt die nächste Jahreszeit an', async ({ page }) => {
   await start(page);
   const date = page.locator('.rur-date strong');
   const banner = page.locator('.rur-season');
-  const quarter = () => page.locator('.rur-dial circle').evaluateAll((all) => all.findIndex((c) => c.classList.contains('now')));
+  const quarter = () =>
+    page.locator('.rur-dial circle').evaluateAll((all) => all.findIndex((c) => c.classList.contains('now')));
   const first = await date.innerText();
   expect(first).toMatch(/^Frühling \d+$/);
   const year = +first.split(' ')[1];
   await expect(banner).toHaveCount(0);
-  for (const [i, name] of [`Sommer ${year}`, `Herbst ${year}`, `Winter ${year}`, `Frühling ${year + 1}`].entries()) {
+  for (const [i, name] of [
+    `Sommer ${year}`,
+    `Herbst ${year}`,
+    `Winter ${year}`,
+    `Frühling ${year + 1}`,
+  ].entries()) {
     await page.getByRole('button', { name: 'Runde beenden' }).click();
     await expect(page.getByRole('dialog')).toContainText('jetzt kommt ' + name);
     await expect(banner).toHaveCount(0);
@@ -57,7 +63,7 @@ test('Jede Runde zeigt die nächste Jahreszeit an', async ({ page }) => {
   await expect(banner).toHaveCount(0, { timeout: 5000 });
 });
 
-for (const design of ['morgen', 'atlas'])
+for (const design of ['morgen', 'atlas', 'premium'])
   test('Die Landschaft wechselt mit der Jahreszeit: ' + design, async ({ page }) => {
     await start(page, 'http://127.0.0.1:3000/?design=' + design);
     const seen = [];
@@ -90,4 +96,42 @@ test('Schneefall nur, wenn Bewegung erwünscht ist', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' });
   await page.waitForTimeout(700);
   expect((await page.screenshot({ clip })).equals(still)).toBe(false);
+});
+
+test('Vignette lässt die Bildmitte unverändert und dunkelt die Ecken leicht ab', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1366, height: 800 });
+  await page.addInitScript(() => {
+    let seed = 54321;
+    Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
+  });
+  const capture = async (pass: boolean) => {
+    await page.goto('http://127.0.0.1:3000/?design=premium' + (pass ? '' : '&view=no-post'));
+    await expect(page.locator('#rur-3d')).toBeVisible();
+    await page.getByTitle('Karte zentrieren').click();
+    const shot = await page.screenshot({ path: info.outputPath(pass ? 'final.png' : 'no-post.png') });
+    return page.evaluate(async (data) => {
+      const image = new Image();
+      image.src = 'data:image/png;base64,' + data;
+      await image.decode();
+      const canvas = document.createElement('canvas');
+      canvas.width = image.width;
+      canvas.height = image.height;
+      const ctx = canvas.getContext('2d')!;
+      ctx.drawImage(image, 0, 0);
+      function mean(x: number, y: number, w: number, h: number) {
+        const pixels = ctx.getImageData(x, y, w, h).data;
+        let sum = 0;
+        for (let i = 0; i < pixels.length; i += 4) sum += pixels[i] + pixels[i + 1] + pixels[i + 2];
+        return sum / (w * h * 3);
+      }
+      return [mean(475, 300, 390, 166), mean(0, 68, 100, 14), mean(0, 0, 1366, 58)];
+    }, shot.toString('base64'));
+  };
+  const base = await capture(false);
+  const post = await capture(true);
+  console.log({ base, post });
+  expect(Math.abs(base[0] - post[0])).toBeLessThan(0.2);
+  expect(post[1] / base[1]).toBeGreaterThan(0.85);
+  expect(post[1] / base[1]).toBeLessThan(0.97);
+  expect(post[2]).toBeCloseTo(base[2], 1);
 });

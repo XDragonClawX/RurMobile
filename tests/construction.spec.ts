@@ -18,7 +18,7 @@ for (const [width, height] of [
     page.on('pageerror', (err) => errors.push(err.message));
     await page.setViewportSize({ width, height });
     await page.goto('http://127.0.0.1:3000');
-    await expect(page.locator('.game')).toHaveAttribute('data-design', 'atlas');
+    await expect(page.locator('.game')).toHaveAttribute('data-design', 'premium');
     const build = page.locator('.rur-actions').getByRole('button', { name: 'Bauen' });
     const catalog = page.locator('aside.build');
     const pass = page.getByTitle('Durchgängigkeit', { exact: true });
