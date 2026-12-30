@@ -6,6 +6,7 @@
 import React, { useRef, useEffect, useState, MouseEvent, TouchEvent } from 'react';
 import { TileData, TerrainType, BuildingType } from '../types';
 import { LocateFixed, Minus, Plus } from 'lucide-react';
+import { drawGlyph } from '../glyphs';
 import { COLS, PLACES, ROWS, START } from '../rurtal';
 import { SEASONS } from '../seasons';
 
@@ -699,7 +700,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
             ctx.textAlign = 'center';
             ctx.textBaseline = 'middle';
             ctx.fillStyle = '#22282A';
-            ctx.font = `500 ${Math.max(8, Math.floor(9 * zoom))}px "JetBrains Mono"`;
+            ctx.font = `500 ${Math.max(8, Math.floor(9 * zoom))}px "Fira Sans"`;
 
             let displayVal = '';
             if (activeOverlay === 'wrrl') {
@@ -707,7 +708,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
             } else if (activeOverlay === 'ffh') {
               displayVal = `${cell.ffh_value}`;
             } else if (activeOverlay === 'flood') {
-              displayVal = cell.flood_risk === 'Hoch' ? '🌋' : cell.flood_risk === 'Mittel' ? '⚠️' : '🛡️';
+              displayVal = cell.flood_risk;
             }
             ctx.fillText(displayVal, cx, cy);
             ctx.restore();
@@ -745,21 +746,17 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
             ctx.stroke();
             ctx.restore();
 
-            // Icon/Emoji inside the green bubble
-            ctx.fillStyle = '#0EC97C';
-            ctx.font = `bold ${Math.max(8, Math.floor(11 * zoom))}px "Inter"`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(selectedBuilding.icon || '🏗️', cx, previewY);
+            drawGlyph(ctx, selectedBuilding.id, cx, previewY, 13 * zoom, '#0EC97C');
 
             // "Platzieren" label below bubble
             ctx.fillStyle = '#0EC97C';
-            ctx.font = `bold ${Math.max(8, Math.floor(8 * zoom))}px "Space Grotesk"`;
+            ctx.font = `bold ${Math.max(8, Math.floor(8 * zoom))}px "Fira Sans"`;
             ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
             ctx.fillText('Platzieren', cx, previewY + 14 * zoom);
           }
 
-          // Draw Buildings or Emojis + Modern Game Floating Pin Bubbles
+          // Draw Buildings + Modern Game Floating Pin Bubbles
           if (cell.buildingId) {
             // first, draw custom flat building vectors directly on map base
             if (cell.buildingId === 'windkraft') {
@@ -840,34 +837,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
             ctx.restore();
             ctx.shadowBlur = 0;
 
-            // Put Emoji inside the bubble
-            let iconText = '🌿';
-            if (cell.buildingId === 'altarm') iconText = '〰️';
-            else if (cell.buildingId === 'auenwald') iconText = '🌲';
-            else if (cell.buildingId === 'totholz') iconText = '🪵';
-            else if (cell.buildingId === 'ufer_entfesselung') iconText = '🏞️';
-            else if (cell.buildingId === 'kiesbett') iconText = '🪨';
-            else if (cell.buildingId === 'fischpass') iconText = '🐟';
-            else if (cell.buildingId === 'deichrueck') iconText = '🌊';
-            else if (cell.buildingId === 'polder') iconText = '💧';
-            else if (cell.buildingId === 'sohlgleite') iconText = '〰️';
-            else if (cell.buildingId === 'biber_station') iconText = '🦫';
-            else if (cell.buildingId === 'lachs_zucht') iconText = '🐟';
-            else if (cell.buildingId === 'eisvogel_nist') iconText = '🐦';
-            else if (cell.buildingId === 'insektenhotel') iconText = '🌸';
-            else if (cell.buildingId === 'solarpark') iconText = '☀️';
-            else if (cell.buildingId === 'windkraft') iconText = '🌬️';
-            else if (cell.buildingId === 'intensiv_farm') iconText = '🚜';
-            else if (cell.buildingId === 'extensive_weide') iconText = '🐄';
-            else if (cell.buildingId === 'klaerwerk_upgrade') iconText = '⚗️';
-            else if (cell.buildingId === 'rurtalbahn_halt') iconText = '🚇';
-            else if (cell.buildingId === 'factory') iconText = '🏭';
-
-            ctx.fillStyle = '#0f172a';
-            ctx.font = `bold ${Math.max(8, Math.floor(10 * zoom))}px "Inter"`;
-            ctx.textAlign = 'center';
-            ctx.textBaseline = 'middle';
-            ctx.fillText(iconText, cx, bubbleY);
+            drawGlyph(ctx, cell.buildingId, cx, bubbleY, 13 * zoom, '#0f172a');
           }
 
           // Draw rising flat smoke from factories
@@ -893,7 +863,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
         // Cull city labels off screen
         if (cx < 20 || cx > canvas.width - 20 || textY < 10 || textY > canvas.height - 10) return;
 
-        ctx.font = `bold ${Math.max(9, Math.floor(11 * zoom))}px "Space Grotesk"`;
+        ctx.font = `bold ${Math.max(9, Math.floor(11 * zoom))}px Vollkorn, Georgia, serif`;
         const tw = ctx.measureText(name).width;
 
         // CD city label: dark ink chip (Kartentisch-Stil)
@@ -1188,10 +1158,10 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
         style={{ background: 'rgba(250,247,240,.92)', border: '1px solid rgba(34,40,42,.18)', boxShadow: '0 2px 8px rgba(34,40,42,.12)', backdropFilter: 'blur(4px)' }}
       >
         <div className="flex items-center justify-between px-1 pb-1 gap-4">
-          <span style={{ font: '600 8px/1 "Inter", sans-serif', letterSpacing: '.16em', textTransform: 'uppercase', color: '#8A8F95' }}>
+          <span style={{ font: '600 8px/1 var(--text-font)', letterSpacing: '.16em', textTransform: 'uppercase', color: '#8A8F95' }}>
             Minikarte
           </span>
-          <span style={{ font: '500 8px/1 "JetBrains Mono", monospace', color: '#B2B7BC' }}>
+          <span style={{ font: '500 8px/1 var(--text-font)', color: '#B2B7BC' }}>
             Navigation
           </span>
         </div>
@@ -1215,7 +1185,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
 
       {/* On-screen Zoom Control for Tablet touch ease */}
       <div
-        className="absolute bottom-4 left-4 z-40 rounded-lg flex items-center gap-2 p-1.5 scale-90 sm:scale-100"
+        className="absolute bottom-4 right-4 z-40 rounded-lg flex items-center gap-2 p-1.5 scale-90 sm:scale-100"
         style={{ background: 'rgba(250,247,240,.92)', border: '1px solid rgba(34,40,42,.18)', boxShadow: '0 2px 8px rgba(34,40,42,.10)', backdropFilter: 'blur(4px)' }}
       >
         <button
@@ -1224,7 +1194,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
         >
           −
         </button>
-        <span style={{ font: '500 10px/1 "JetBrains Mono", monospace', color: '#8A8F95', width: 40, textAlign: 'center' }}>
+        <span style={{ font: '500 10px/1 var(--text-font)', color: '#8A8F95', width: 40, textAlign: 'center' }}>
           {Math.round(zoom * 100)}%
         </span>
         <button

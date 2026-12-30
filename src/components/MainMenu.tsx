@@ -109,7 +109,7 @@ export function MainMenu({
       <div className="menu-panel">
         <header>
           <h1 id="menu-title" className="rur-brand">
-            <Brand design={design} />
+            <Brand />
           </h1>
           {onClose && (
             <button title="Menü schließen" onClick={onClose}>

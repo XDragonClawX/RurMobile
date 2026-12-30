@@ -10,25 +10,23 @@ import {
   Waves,
   Trees,
   Layers,
-  WavesLadder,
   Coins,
   FlaskConical,
   ArrowRight,
-  Hammer,
+  Shovel,
   X,
   Check,
-  Users,
+  Handshake,
   Factory,
   Sun,
   Snowflake,
   Flower2,
   Leaf,
   MapPin,
-  Landmark,
+  HandCoins,
   Droplets,
   ChevronRight,
-  Target,
-  Route,
+  Flag,
   Repeat2,
 } from 'lucide-react';
 import type { ActionCard, BuildingType, GameStats, Quest, ResearchNode, Species, TileData } from '../types';
@@ -39,6 +37,7 @@ import { SEASONS, seasonYear } from '../seasons';
 import { RurMap } from './RurMap';
 import { designs, type Design } from '../design';
 import { Brand, DesignOptions } from './Brand';
+import { FishRamp, Flood } from './Icons';
 import { BuildCatalog, type Filter } from './BuildCatalog';
 import { Tour } from './Tour';
 import {
@@ -95,17 +94,17 @@ interface Props {
   endTour: () => void;
 }
 const actions = {
-  FUNDING: [Landmark, 'Förderung', 0],
+  FUNDING: [HandCoins, 'Förderung', 0],
   HYDROLOGY: [Waves, 'Wasser', 1],
   PLANT: [Sprout, 'Pflanzen', 2],
   RESEARCH: [Microscope, 'Forschung', 3],
-  BUILD: [Hammer, 'Bauen', 4],
+  BUILD: [Shovel, 'Bauen', 4],
 } as const;
 const layers = [
   ['none', Layers, 'Landschaft'],
   ['wrrl', Droplets, 'Gewässergüte'],
   ['ffh', Trees, 'Biotopwert'],
-  ['flood', WavesLadder, 'Hochwasser'],
+  ['flood', Flood, 'Hochwasser'],
 ] as const;
 const panels = {
   stats: [ChartNoAxesCombined, 'Bilanz'],
@@ -115,7 +114,7 @@ const panels = {
   metric: [ChartNoAxesCombined, 'Kennzahl'],
   help: [CircleHelp, 'Spielregeln'],
   field: [MapPin, 'Felddetails'],
-  build: [Hammer, 'Maßnahmen'],
+  build: [Shovel, 'Maßnahmen'],
 } as const;
 type Panel = keyof typeof panels;
 const seasonIcons = [Flower2, Sun, Leaf, Snowflake];
@@ -255,9 +254,16 @@ export function Playfield(p: Props) {
     [FlaskConical, 'Forschung', s.researchPoints, '#c7c1ff', 'research'],
     [Sprout, 'Biodiversität', s.globalFfh + '%', '#b5e880', 'nature'],
     [Droplets, 'Gewässergüte', s.globalWrrl + '%', '#77d8ff', 'water', s.globalWrrl / goals.water],
-    [Route, 'Durchgängigkeit', s.continuity + '%', '#8fc7c1', 'continuity', s.continuity / goals.continuity],
     [
-      Users,
+      FishRamp,
+      'Durchgängigkeit',
+      s.continuity + '%',
+      '#8fc7c1',
+      'continuity',
+      s.continuity / goals.continuity,
+    ],
+    [
+      Handshake,
       'Akzeptanz',
       s.citizenAcceptance + '%',
       '#ffb18d',
@@ -288,7 +294,7 @@ export function Playfield(p: Props) {
             p.onMenu();
           }}
         >
-          <Brand design={p.design} />
+          <Brand />
         </button>
         <div className="rur-date">
           <SeasonDial season={s.season} />
@@ -396,7 +402,7 @@ export function Playfield(p: Props) {
         {!panel && !building && (
           <button className="rur-goal" onClick={() => open('quests')}>
             <strong>
-              <Target size={18} /> {stageTitle(s)} <ChevronRight size={16} />
+              <Flag size={18} /> {stageTitle(s)} <ChevronRight size={16} />
             </strong>
             <Goals stats={s} />
           </button>
@@ -435,7 +441,7 @@ export function Playfield(p: Props) {
                 setPanel('build');
               }}
             >
-              <Hammer />
+              <Shovel />
               <span>
                 {building.name}
                 <small>{building.allowedTerrain?.map(terrainName).join(' · ')}</small>

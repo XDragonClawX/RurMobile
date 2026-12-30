@@ -12,13 +12,13 @@ import {
   X,
   Trees,
   Droplets,
-  Fish,
+  Bird,
+  Waves,
   Zap,
   TrainFront,
   Tent,
   LockKeyhole,
-  Route,
-  Users,
+  Handshake,
   Coins,
   MapPin,
 } from 'lucide-react';
@@ -35,20 +35,21 @@ import {
   tileName,
 } from '../rules';
 import { thumbnails } from '../measures';
+import { FishRamp } from './Icons';
 
 const categories = {
   all: [LayoutGrid, 'Alle'],
   ecology: [Trees, 'Natur'],
-  water: [Droplets, 'Wasser'],
-  fauna: [Fish, 'Arten'],
+  water: [Waves, 'Wasser'],
+  fauna: [Bird, 'Arten'],
   economy: [Zap, 'Wirtschaft'],
   infrastructure: [TrainFront, 'Verkehr'],
   tourism: [Tent, 'Tourismus'],
 } as const;
 const goals = {
-  continuity: [Route, 'Durchgängigkeit'],
+  continuity: [FishRamp, 'Durchgängigkeit'],
   water: [Droplets, 'Gewässergüte'],
-  acceptance: [Users, 'Akzeptanz'],
+  acceptance: [Handshake, 'Akzeptanz'],
   income: [Coins, 'Einnahmen'],
 } as const;
 type Category = keyof typeof categories;

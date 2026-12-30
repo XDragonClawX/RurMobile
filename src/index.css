@@ -2,9 +2,10 @@
 
 @theme {
   /* ── Typography ── */
-  --font-display:  "Plus Jakarta Sans", system-ui, sans-serif;
-  --font-sans:     "Inter", "Helvetica Neue", system-ui, sans-serif;
-  --font-mono:     "JetBrains Mono", "SF Mono", ui-monospace, monospace;
+  --font-display:  var(--title-font);
+  --font-serif:    var(--title-font);
+  --font-sans:     var(--text-font);
+  --font-mono:     var(--text-font);
 
   /* ── Material You Dark — Surface Scale ── */
   --color-bg:                   #0d1417;
@@ -62,7 +63,7 @@ html, body {
 body {
   background: #0d1417;
   color: #dde4e7;
-  font-family: "Inter", system-ui, sans-serif;
+  font-family: var(--text-font);
   font-size: 14px;
   line-height: 1.5;
   -webkit-font-smoothing: antialiased;
@@ -70,16 +71,6 @@ body {
   user-select: none;
   -webkit-user-select: none;
   touch-action: manipulation;
-}
-
-/* ── Material Symbols ──────────────────────────────────── */
-.material-symbols-outlined {
-  font-family: 'Material Symbols Outlined', sans-serif;
-  font-variation-settings: 'FILL' 0, 'wght' 400, 'GRAD' 0, 'opsz' 24;
-  display: inline-block;
-  line-height: 1;
-  vertical-align: middle;
-  font-style: normal;
 }
 
 /* ── Glass Panel ───────────────────────────────────────── */
@@ -235,7 +226,7 @@ body {
 
 /* ── Utility: Label Caps ───────────────────────────────── */
 .label-caps {
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--text-font);
   font-size: 10px;
   font-weight: 500;
   letter-spacing: .08em;
@@ -245,7 +236,7 @@ body {
 
 /* ── Utility: Data Numeral ─────────────────────────────── */
 .data-num {
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--text-font);
   font-size: 18px;
   font-weight: 600;
   line-height: 1;
@@ -259,7 +250,7 @@ body {
   gap: 4px;
   padding: 3px 9px;
   border-radius: 99px;
-  font-family: "JetBrains Mono", monospace;
+  font-family: var(--text-font);
   font-size: 10px;
   font-weight: 500;
   letter-spacing: .06em;
@@ -311,7 +302,7 @@ body {
   margin-bottom: 12px;
 }
 .section-header .title {
-  font-family: "Plus Jakarta Sans", sans-serif;
+  font-family: var(--text-font);
   font-size: 13px;
   font-weight: 700;
   color: #dde4e7;

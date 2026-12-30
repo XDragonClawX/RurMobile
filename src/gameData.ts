@@ -549,7 +549,7 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
         effect: { acceptanceChange: -7, ffhChange: 1 }
       },
       {
-        text: 'Not-Abfischung & Beschattung (3 🧪)',
+        text: 'Not-Abfischung & Beschattung (3 Forschungspunkte)',
         cost: 0,
         researchCost: 3,
         effectText: 'Dank Forschung überleben die Bachforellen. FFH +1 Punkt, 5 Naturpunkte.',
@@ -602,7 +602,7 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
         effect: { budgetChange: -6, acceptanceChange: 3, natureChange: 3 }
       },
       {
-        text: 'Wissenschaftlicher Vortragsabend (3 🧪)',
+        text: 'Wissenschaftlicher Vortragsabend (3 Forschungspunkte)',
         cost: 0,
         researchCost: 3,
         effectText: 'Fakten entkräften die Sorgen. Akzeptanz +1 Punkt.',
@@ -822,7 +822,7 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
         effect: { acceptanceChange: 2 }
       },
       {
-        text: 'Gutachten einreichen (4 🧪, bringt 7 €)',
+        text: 'Gutachten einreichen (4 Forschungspunkte, bringt 7 €)',
         cost: 0,
         researchCost: 4,
         effectText: 'Gute Unterlagen überzeugen alle.',
@@ -878,7 +878,7 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
         effect: { budgetChange: -9, acceptanceChange: 1 }
       },
       {
-        text: 'Auf Nassgrünland umstellen helfen (6 🧪)',
+        text: 'Auf Nassgrünland umstellen helfen (6 Forschungspunkte)',
         cost: 0,
         researchCost: 6,
         effectText: 'Aus dem Problem wird ein neues Geschäft. FFH +2 Punkte, 6 Naturpunkte.',
@@ -907,7 +907,7 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
         effect: { budgetChange: -8, acceptanceChange: 1 }
       },
       {
-        text: 'Frühwarnung mit Sensoren (5 🧪)',
+        text: 'Frühwarnung mit Sensoren (5 Forschungspunkte)',
         cost: 0,
         researchCost: 5,
         effectText: 'Glutnester werden rechtzeitig entdeckt. 5 Naturpunkte.',
@@ -936,7 +936,7 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
         effect: { budgetChange: -14, acceptanceChange: 1 }
       },
       {
-        text: 'In kleinen Schüben spülen (8 🧪)',
+        text: 'In kleinen Schüben spülen (8 Forschungspunkte)',
         cost: 0,
         researchCost: 8,
         effectText: 'Der Fluss bekommt neuen Sand und Kies. Gewässergüte +1 Punkt.',

@@ -8,9 +8,24 @@
  */
 
 import React from 'react';
+import {
+  Check,
+  Droplets,
+  Factory,
+  Handshake,
+  RotateCcw,
+  Sprout,
+  Star,
+  Thermometer,
+  Trophy,
+  Waves,
+  X,
+  type LucideIcon,
+} from 'lucide-react';
 import { BALANCE, DIFFICULTIES } from '../gameData';
 import { FINAL_GOALS, questsDone } from '../rules';
 import { GameStats, Quest, Species } from '../types';
+import { FishRamp } from './Icons';
 
 interface Props {
   won: boolean;
@@ -26,7 +41,7 @@ interface ScoreRow {
   label: string;
   value: string;
   met: boolean;
-  icon: string;
+  icon: LucideIcon;
 }
 
 export function GameEndScreen({ won, stats, speciesList, quests, stars, onRestart }: Props) {
@@ -37,37 +52,37 @@ export function GameEndScreen({ won, stats, speciesList, quests, stars, onRestar
       label: 'WRRL Gewässerqualität',
       value: `${stats.globalWrrl}%`,
       met: stats.globalWrrl >= FINAL_GOALS.water,
-      icon: '💧',
+      icon: Droplets,
     },
     {
       label: 'Bürgerakzeptanz',
       value: `${stats.citizenAcceptance}%`,
       met: stats.citizenAcceptance >= FINAL_GOALS.acceptance,
-      icon: '🤝',
+      icon: Handshake,
     },
     {
       label: 'FFH Biodiversität',
       value: `${stats.globalFfh}%`,
       met: stats.globalFfh >= 55,
-      icon: '🌿',
+      icon: Sprout,
     },
     {
       label: 'Klimarisiko',
       value: `${stats.climateRisk}%`,
       met: stats.climateRisk < 50,
-      icon: '🌡️',
+      icon: Thermometer,
     },
     {
       label: 'Durchgängigkeit Rur',
       value: `${stats.continuity}%`,
       met: stats.continuity >= FINAL_GOALS.continuity,
-      icon: '🐟',
+      icon: FishRamp,
     },
     {
       label: 'CO₂-Fußabdruck',
       value: `${stats.co2Footprint}t`,
       met: stats.co2Footprint < 100,
-      icon: '🏭',
+      icon: Factory,
     },
   ];
 
@@ -98,9 +113,12 @@ export function GameEndScreen({ won, stats, speciesList, quests, stars, onRestar
               : 'linear-gradient(135deg,#6E3A22 0%,#22282A 100%)',
           }}
         >
-          <span style={{ fontSize: 56, lineHeight: 1 }}>
-            {won ? '🏆' : '🌊'}
-          </span>
+          {/* The stylesheet of the game sets a size for every symbol, only a style is stronger. */}
+          {won ? (
+            <Trophy style={{ width: 56, height: 56 }} color="#FFD873" aria-hidden />
+          ) : (
+            <Waves style={{ width: 56, height: 56 }} color="#FAF7F0" aria-hidden />
+          )}
           <div>
             <h1
               className="font-serif font-semibold text-2xl"
@@ -108,7 +126,7 @@ export function GameEndScreen({ won, stats, speciesList, quests, stars, onRestar
             >
               {won ? 'Renaturierung erfolgreich!' : 'Ökologischer Kollaps'}
             </h1>
-            <p style={{ color: 'rgba(250,247,240,.7)', fontSize: 14, marginTop: 6 }}>
+            <p style={{ color: 'rgba(250,247,240,.7)', fontSize: 14, marginTop: 6, textWrap: 'balance' }}>
               {won
                 ? `Die Rur erreicht 2040 EU-Umweltziele — Düren wird Vorbild für ganz NRW.`
                 : `Zu viele ökologische oder gesellschaftliche Ziele wurden verfehlt.`}
@@ -118,16 +136,13 @@ export function GameEndScreen({ won, stats, speciesList, quests, stars, onRestar
           {/* Star rating */}
           <div className="flex gap-2 mt-1" role="img" aria-label={stars + ' von 3 Sternen'}>
             {[1, 2, 3].map(s => (
-              <span
+              <Star
                 key={s}
-                style={{
-                  fontSize: 28,
-                  opacity: s <= stars ? 1 : 0.25,
-                  filter: s <= stars ? 'drop-shadow(0 0 6px #F0DC80)' : 'none',
-                }}
-              >
-                ⭐
-              </span>
+                style={{ width: 30, height: 30 }}
+                color="#FFD873"
+                fill={s <= stars ? '#FFD873' : 'none'}
+                opacity={s <= stars ? 1 : 0.55}
+              />
             ))}
           </div>
           {nextStar && <p style={{ color: 'rgba(250,247,240,.85)', fontSize: 14 }}>{nextStar}</p>}
@@ -147,21 +162,25 @@ export function GameEndScreen({ won, stats, speciesList, quests, stars, onRestar
               }}
             >
               <div className="flex items-center gap-2">
-                <span style={{ fontSize: 16 }}>{row.icon}</span>
-                <span style={{ font: '500 13px/1 "Inter", sans-serif', color: '#22282A' }}>
+                <row.icon color="#075F4E" aria-hidden />
+                <span style={{ font: '500 13px/1 var(--text-font)', color: '#22282A' }}>
                   {row.label}
                 </span>
               </div>
               <div className="flex items-center gap-2">
                 <span
                   style={{
-                    font: '500 13px/1 "JetBrains Mono", monospace',
+                    font: '500 13px/1 var(--text-font)',
                     color: row.met ? '#4A7A3A' : '#AE3C28',
                   }}
                 >
                   {row.value}
                 </span>
-                <span style={{ fontSize: 14 }}>{row.met ? '✓' : '✗'}</span>
+                {row.met ? (
+                  <Check color="#4A7A3A" role="img" aria-label="erreicht" />
+                ) : (
+                  <X color="#AE3C28" role="img" aria-label="verfehlt" />
+                )}
               </div>
             </div>
           ))}
@@ -204,14 +223,14 @@ export function GameEndScreen({ won, stats, speciesList, quests, stars, onRestar
               { l: 'Runden gespielt', v: String(stats.round - 1) },
               { l: 'Endjahr', v: String(stats.year) },
               { l: 'Naturpunkte', v: String(stats.naturePoints) },
-              { l: 'Forschungspunkte', v: `${stats.researchPoints} 🧪` },
+              { l: 'Forschungspunkte', v: String(stats.researchPoints) },
               { l: 'Fabrik-Status', v: stats.paperFactoryMode },
             ].map(item => (
               <div key={item.l} className="flex flex-col">
-                <span style={{ font: '500 9px/1 "Inter",sans-serif', letterSpacing: '.1em', textTransform: 'uppercase', color: '#8A8F95' }}>
+                <span style={{ font: '500 9px/1 var(--text-font)', letterSpacing: '.1em', textTransform: 'uppercase', color: '#8A8F95' }}>
                   {item.l}
                 </span>
-                <span style={{ font: '500 13px/1.4 "Playfair Display",serif', color: '#22282A', marginTop: 2 }}>
+                <span style={{ font: '500 13px/1.4 var(--text-font)', color: '#22282A', marginTop: 2 }}>
                   {item.v}
                 </span>
               </div>
@@ -226,7 +245,7 @@ export function GameEndScreen({ won, stats, speciesList, quests, stars, onRestar
             style={{ minWidth: 160 }}
             onClick={onRestart}
           >
-            🔄 Neues Spiel starten
+            <RotateCcw aria-hidden /> Neues Spiel starten
           </button>
         </div>
       </div>

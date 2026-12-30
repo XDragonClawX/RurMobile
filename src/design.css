@@ -113,16 +113,8 @@
 .game[data-design='bluete'] #rur-3d {
   filter: contrast(1.05) saturate(1.08);
 }
-.game[data-design='morgen']
-  :is(.rur-season strong, .rur-brand, .rur-sheet h2, .rur-goal strong, .rur-dialog h2) {
-  font-family: Georgia, 'Times New Roman', serif;
-  font-weight: 700;
-}
 .game[data-design='morgen'] .rur-brand span svg {
   color: #b9791f;
-}
-.game[data-design='morgen'] .rur-brand span svg + svg {
-  display: none;
 }
 .game[data-design='morgen'] .rur-stats svg {
   color: #2f6b4f;
@@ -161,19 +153,6 @@
   --muted: #ebd1af;
   --mint: #ffda8a;
   --contrast: #3b2013;
-}
-.game[data-design='chronik']
-  :is(
-    .rur-brand,
-    .rur-sheet h2,
-    .rur-goal strong,
-    .rur-dialog h2,
-    .rur-actions button,
-    .rur-primary,
-    .rur-stats b
-  ) {
-  font-family: Georgia, serif;
-  font-weight: 700;
 }
 .game[data-design='chronik']
   :is(.rur-mini, .rur-goal, .rur-tools, .rur-sheet, .rur-actions button, .rur-dialog, .rur-primary) {
@@ -231,19 +210,8 @@
 .game:is([data-design='atlas'], [data-design='premium']) .rur-actions button[aria-pressed='true'] {
   box-shadow: inset 0 0 0 1px var(--action);
 }
-.game:is([data-design='atlas'], [data-design='premium']) .rur-bar b,
-.game:is([data-design='atlas'], [data-design='premium']) .rur-stats b {
-  font-family: Consolas, monospace;
-}
 .game:is([data-design='atlas'], [data-design='premium']) .rur-goal {
   border-left: 4px solid var(--mint);
-}
-.game:is([data-design='atlas'], [data-design='premium']) .rur-brand span svg + svg {
-  display: none;
-}
-.game:is([data-design='atlas'], [data-design='premium']) .rur-brand svg {
-  width: 28px;
-  height: 28px;
 }
 
 .game[data-design='bluete'] {
@@ -257,16 +225,9 @@
   --contrast: #302144;
   --pip: #392649;
   --empty: #39264935;
-  font-family: 'Trebuchet MS', system-ui, sans-serif;
-}
-.game[data-design='bluete'] :is(.rur-brand, .rur-goal strong, .rur-sheet h2) {
-  font-weight: 900;
 }
 .game[data-design='bluete'] .rur-brand span svg {
   color: #ff88ac;
-}
-.game[data-design='bluete'] .rur-brand span svg + svg {
-  color: #5ce8ff;
 }
 .game[data-design='bluete'] .rur-actions button {
   background: var(--action);

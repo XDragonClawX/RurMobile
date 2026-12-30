@@ -10,6 +10,7 @@ import { SEASONS } from '../seasons';
 import { createWeather } from '../weather';
 import { placementProblem } from '../rules';
 import { center, COLS, FACTORY, placeAt, ROWS, START, W } from '../rurtal';
+const labelFont = '600 13px Vollkorn, Georgia, serif';
 const IsometricMap = React.lazy(() => import('./IsometricMap').then((m) => ({ default: m.IsometricMap })));
 import type { GameStats, TileData } from '../types';
 import { BUILDINGS_CATALOG } from '../gameData';
@@ -219,7 +220,7 @@ function createView(
       if (!props.confirming && (t.cityName || t.buildingId)) labels.push({ ...entry, major: !!place?.major });
     }
     if ('mark' in model) model.mark(sel ? props.grid[sel.gy]?.[sel.gx] : undefined, hover);
-    ctx.font = props.design === 'chronik' ? 'bold 13px Georgia' : 'bold 12px system-ui';
+    ctx.font = labelFont;
     ctx.textAlign = 'center';
     ctx.textBaseline = 'middle';
     const used: { px: number; py: number; w: number }[] = [];
@@ -588,6 +589,11 @@ function createView(
     opts,
   );
   update(props);
+  // A canvas does not redraw itself once the font has arrived.
+  document.fonts.load(labelFont).then(
+    () => events.signal.aborted || drawHUD(),
+    () => {},
+  );
   const observer = new ResizeObserver(resize);
   observer.observe(hud);
   resize();

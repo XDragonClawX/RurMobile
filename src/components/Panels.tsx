@@ -4,11 +4,11 @@ import {
   ChevronRight,
   Factory,
   FlaskConical,
-  Hammer,
+  Shovel,
   LockKeyhole,
   MapPin,
   Star,
-  Target,
+  Flag,
   X,
 } from 'lucide-react';
 import type { ActionCard, BuildingType, GameStats, Quest, ResearchNode, TileData } from '../types';
@@ -89,7 +89,7 @@ export function Stages({ stats: s }: { stats: GameStats }) {
             i > now
               ? (['offen', null] as const)
               : i === now
-                ? (['läuft', Target] as const)
+                ? (['läuft', Flag] as const)
                 : s.stages[i]
                   ? (['geschafft', Check] as const)
                   : (['verpasst', X] as const);
@@ -241,7 +241,7 @@ export function MetricPanel({ metric, stats: s, grid, nodes, openCatalog, openFa
   const turn = metric === 'budget' || metric === 'water' ? endTurn(grid, s, nodes) : null;
   const measures = (filter: Filter, label: string) => (
     <button className="rur-primary" onClick={() => openCatalog(filter)}>
-      <Hammer /> {label}
+      <Shovel /> {label}
     </button>
   );
   const factory = (

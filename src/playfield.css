@@ -9,10 +9,13 @@
   background: #102421;
   color: #f5faf7;
   letter-spacing: 0;
-  font:
-    14px/1.4 system-ui,
-    sans-serif;
+  font: 14px/1.4 var(--text-font);
   font-variant-numeric: tabular-nums;
+}
+.game :is(.rur-brand, .rur-sheet h2, .rur-dialog h2, .rur-goal strong, .rur-season strong, .tour-box strong) {
+  font-family: var(--title-font);
+  font-weight: 700;
+  font-variant-numeric: lining-nums;
 }
 .game button {
   cursor: pointer;
@@ -51,7 +54,7 @@
   font-size: 12px;
   color: #bccdc7;
   display: block;
-  font-weight: 450;
+  font-weight: 400;
 }
 .rur-head,
 .rur-foot,
@@ -84,7 +87,6 @@
   border-bottom: 1px solid var(--line);
 }
 .rur-brand {
-  font-weight: 800;
   font-size: 23px;
   gap: 10px;
   color: #f2fae9;
@@ -95,11 +97,9 @@
   gap: 0;
   color: #aff294;
 }
-.rur-brand span svg + svg {
-  height: 13px;
+.game .rur-brand svg {
   width: 28px;
-  color: #74e6d9;
-  margin-top: -3px;
+  height: 28px;
 }
 .rur-date {
   gap: 10px;
@@ -625,6 +625,8 @@
     width: 7px;
   }
   .game .rur-foot nav button {
+    /* As wide as the word needs: "Technologien" is the longest. */
+    flex: 1 1 auto;
     height: 48px;
     font-size: 11px;
     gap: 2px;

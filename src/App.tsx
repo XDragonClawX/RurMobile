@@ -412,7 +412,7 @@ export default function App() {
         icon: card.emoji || '🧪',
         badgeText: 'AKTION BESTÄTIGEN',
         requiresConfirmation: true,
-        details: [{ label: 'Erwartete Forschungspunkte', value: `+${reward} 🧪`, changeType: 'positive' }],
+        details: [{ label: 'Erwartete Forschungspunkte', value: `+${reward}`, changeType: 'positive' }],
         flavorText:
           'Bürgerwissenschaftler und Institute erfassen wichtige Daten an der Rur zur Optimierung von Renaturierungsansätzen.',
       });
