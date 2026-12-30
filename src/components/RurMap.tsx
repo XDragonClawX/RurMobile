@@ -1,10 +1,13 @@
 /// <reference types="vite/client" />
 import React, { useEffect, useRef, useState } from 'react';
-import { LocateFixed, Minus, Plus, Axis3D } from 'lucide-react';
+import { Axis3D, LocateFixed, Map as MapIcon, Minus, Plus } from 'lucide-react';
 import * as T from 'three';
-import { center, landscape, level, makeGrain, W } from '../landscape';
-import { eifelLandscape, MIST } from '../eifel';
+import { landscape, level, makeGrain } from '../landscape';
+import { eifelLandscape } from '../eifel';
+import { SEASONS } from '../seasons';
+import { createWeather } from '../weather';
 import { placementProblem } from '../rules';
+import { center, COLS, FACTORY, placeAt, ROWS, START, W } from '../rurtal';
 const IsometricMap = React.lazy(() => import('./IsometricMap').then((m) => ({ default: m.IsometricMap })));
 import type { GameStats, TileData } from '../types';
 import { BUILDINGS_CATALOG } from '../gameData';
@@ -21,6 +24,15 @@ const minAngle = 38;
 const maxAngle = 75;
 const clamp = T.MathUtils.clamp;
 const colors = ['#2dcca0', '#ffd166', '#fb6b56'];
+/** Outline of the board in world units. */
+const board = { left: -0.8, right: (COLS - 0.5) * W + 0.85, top: -0.9, bottom: (ROWS - 1) * 1.5 + 0.9 };
+const middle = [(board.left + board.right) / 2, (board.top + board.bottom) / 2];
+/** The game opens between Düren and the paper mill. */
+const home = [14.5 * W, 17.1 * 1.5];
+/** Below this size a tile is too small to aim at. A tap then brings the place closer instead. */
+const overviewScale = 30;
+const mapWidth = 220,
+  mapHeight = 320;
 
 function createView(
   canvas: HTMLCanvasElement,
@@ -38,14 +50,12 @@ function createView(
   let sin = Math.sin(T.MathUtils.degToRad(homeAngle(props.design)));
   let cos = Math.cos(T.MathUtils.degToRad(homeAngle(props.design)));
   const sun = new T.DirectionalLight('#fff1d2', 3.05);
-  sun.target.position.set(13, 0, 11);
-  sun.position.set(0, 15, 17);
+  const sunlight = new T.Vector3();
+  const weather = createWeather();
+  scene.add(weather.points);
   sun.castShadow = true;
-  Object.assign(sun.shadow.camera, { left: -21, right: 21, top: 21, bottom: -21, near: 0.1, far: 48 });
-  sun.shadow.camera.updateProjectionMatrix();
   sun.shadow.mapSize.setScalar(canvas.clientWidth < 600 ? 1024 : 2048);
   sun.shadow.normalBias = 0.018;
-  sun.shadow.bias = -0.00022;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.autoUpdate = false;
   const sky = new T.HemisphereLight('#e5f5ff', '#fee1b6', 1.4);
@@ -58,6 +68,7 @@ function createView(
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
   const events = new AbortController();
   const opts = { signal: events.signal };
+  let air = -1;
   let model: ReturnType<typeof landscape> | ReturnType<typeof eifelLandscape>,
     key = '',
     frame = 0,
@@ -66,8 +77,9 @@ function createView(
     height = 0,
     scale = 1,
     zoom = 1,
-    x = 6.9 * W,
-    z = 11.2;
+    [x, z] = home;
+  /** Circle on the ground that the shadow map currently covers. */
+  let lit = { x: 0, z: 0, r: 0 };
   let hover: TileData | undefined;
   const pointers = new Map<number, [number, number]>();
   let moved = false,
@@ -88,9 +100,10 @@ function createView(
   };
   function drawHUD() {
     const theme = designs[props.design];
+    const shades = SEASONS[props.season].map;
     ctx.clearRect(0, 0, width, height);
     const { activeOverlay: ov, selectedTile: sel, selectedBuilding: b } = props;
-    const labels: typeof projected = [];
+    const labels: ((typeof projected)[number] & { major: boolean })[] = [];
     for (const entry of projected) {
       const { tile: t, path } = entry;
       if (b) {
@@ -129,7 +142,8 @@ function createView(
         ctx.strokeStyle = selected ? theme.rim : '#fff';
         ctx.stroke(path);
       }
-      if (t.cityName || t.buildingId) labels.push(entry);
+      const place = placeAt(t.x, t.y);
+      if (t.cityName || t.buildingId) labels.push({ ...entry, major: !!place?.major });
     }
     if ('mark' in model) model.mark(sel ? props.grid[sel.gy]?.[sel.gx] : undefined, hover);
     ctx.font = props.design === 'chronik' ? 'bold 13px Georgia' : 'bold 12px system-ui';
@@ -138,14 +152,13 @@ function createView(
     const used: { px: number; py: number; w: number }[] = [];
     const slider = hud.parentElement?.querySelector('.rur-tilt')?.getBoundingClientRect();
     const bounds = slider && hud.getBoundingClientRect();
-    for (const { tile: t, px, py: base } of labels.sort(
-      (a, b) => Number(!!b.tile.cityName) - Number(!!a.tile.cityName),
-    )) {
+    const rank = (l: (typeof labels)[number]) => (l.major ? 2 : l.tile.cityName ? 1 : 0);
+    for (const { tile: t, px, py: base, major } of labels.sort((a, b) => rank(b) - rank(a))) {
       const name =
-        t.cityName?.replace(' Zentrum', '') ??
+        t.cityName ??
         BUILDINGS_CATALOG.find((b) => b.id === t.buildingId)?.name.split(' /')[0] ??
         '';
-      const py = base + (t.cityName ? 0.49 : 0.36) * scale * sin;
+      const py = base + (t.cityName ? 0.49 : 0.36) * scale * sin + (scale < overviewScale ? 7 : 0);
       const w = ctx.measureText(name).width + 18;
       const left = px - w / 2,
         right = px + w / 2;
@@ -159,15 +172,16 @@ function createView(
         continue;
       if (left < 3 || right > width - 3 || py < 14 || py > height - 14) continue;
       if ((left < 76 || right > width - 76) && py > height - 220) continue;
-      if ((right > width - 150 && py < 135) || (left < 260 && py < 155 && width > 890)) continue;
+      if ((right > width - mini.clientWidth - 24 && py < mini.clientHeight + 28) || (left < 260 && py < 155 && width > 890)) continue;
       if (
         (!t.cityName && scale < 68) ||
-        w > scale * 2.7 ||
+        (!major && w > scale * 2.7) ||
         used.some((l) => Math.abs(l.py - py) < 27 && Math.abs(l.px - px) < (l.w + w) / 2 + 5)
       ) {
+        if (used.some((l) => Math.abs(l.px - px) < l.w / 2 + 4 && Math.abs(l.py - base) < 15)) continue;
         ctx.fillStyle = '#ffce5a';
         ctx.beginPath();
-        ctx.arc(px, base, 4, 0, 7);
+        ctx.arc(px, base, scale < overviewScale ? 2.5 : 4, 0, 7);
         ctx.fill();
         continue;
       }
@@ -183,34 +197,44 @@ function createView(
       ctx.fillText(name, px, py);
     }
     mc.fillStyle = theme.panel;
-    mc.fillRect(0, 0, 160, 136);
+    mc.fillRect(0, 0, mapWidth, mapHeight);
+    const a = mapWidth / (COLS + 0.5),
+      c = mapHeight / ROWS;
     for (const t of props.grid.flat()) {
-      mc.fillStyle = t.cityName
-        ? '#fff4bf'
-        : t.terrain === 'Water'
+      mc.fillStyle =
+        t.terrain === 'Water'
           ? theme.deep
           : t.terrain === 'Auwald'
-            ? theme.forest
+            ? shades.forest
             : t.terrain === 'Acker'
-              ? '#e7c068'
-              : theme.grass[0];
-      mc.fillRect(t.x * 9.65 + (t.y % 2) * 4.825, t.y * 8.5, 10, 9);
+              ? shades.field
+              : t.terrain === 'Siedlung'
+                ? '#fff4bf'
+                : t.terrain === 'Gewerbe'
+                  ? '#a7a49a'
+                  : shades.grass;
+      mc.fillRect((t.x + (t.y % 2) / 2) * a, t.y * c, a + 0.4, c + 0.4);
     }
-    const a = 9.65 / W,
-      c = 8.5 / 1.5;
+    mc.fillStyle = '#ed9444';
+    mc.beginPath();
+    mc.arc((FACTORY.x + 0.5) * a, (FACTORY.y + 0.5) * c, 7, 0, 7);
+    mc.fill();
     mc.lineWidth = 3;
     mc.strokeStyle = 'white';
     mc.strokeRect(
-      5 + (x - width / scale / 2) * a,
-      4 + (z - height / scale / sin / 2) * c,
-      (width / scale) * a,
-      (height / scale / sin) * c,
+      ((x - width / scale / 2) / W + 0.5) * a,
+      ((z - height / scale / sin / 2) / 1.5 + 0.5) * c,
+      (width / scale / W) * a,
+      (height / scale / sin / 1.5) * c,
     );
   }
   function render(now = performance.now()) {
     const seconds = motion.matches ? 0 : now / 1000;
     model.water.uniforms.time.value = seconds;
     if ('animate' in model) model.animate(seconds);
+    // Flakes frozen in mid-air would only look like dirt.
+    weather.points.visible = !motion.matches;
+    weather.uniforms.uTime.value = seconds;
     renderer.render(scene, camera);
     last = now;
   }
@@ -218,13 +242,34 @@ function createView(
     if (!motion.matches && !document.hidden && now - last >= 1000 / 25) render(now);
     frame = requestAnimationFrame(tick);
   }
+  const nearScale = () => Math.max(width / 18, height / 12, 46);
+  /** The zoom at which the whole valley fits into the window. */
+  const farZoom = () =>
+    Math.min(width / (board.right - board.left + 2), height / ((board.bottom - board.top + 2) * sin)) / nearScale();
+  /** Keeps the shadow map around the visible part of the valley, so that shadows stay crisp up close. */
+  function light() {
+    const seen = Math.hypot(width / scale / 2, height / scale / sin / 2) + 2.5;
+    const all = seen > 31;
+    if (all ? lit.r === 36 : Math.hypot(x - lit.x, z - lit.z) + seen <= lit.r && lit.r < seen * 1.8) return;
+    lit = all ? { x: middle[0], z: middle[1], r: 36 } : { x, z, r: seen + 4 };
+    const k = Math.max(1, lit.r / 21);
+    sun.target.position.set(lit.x, 0, lit.z);
+    sun.position.copy(sunlight).multiplyScalar(k).add(sun.target.position);
+    Object.assign(sun.shadow.camera, { left: -lit.r, right: lit.r, top: lit.r, bottom: -lit.r, near: 0.1, far: 48 * k });
+    sun.shadow.camera.updateProjectionMatrix();
+    sun.shadow.bias = -0.00022 / k;
+    renderer.shadowMap.needsUpdate = true;
+  }
   function move() {
-    scale = Math.max(width / 18, height / 12, 46) * zoom;
-    const padX = Math.min(13, (width / scale) * 0.4),
-      padZ = Math.min(11, (height / scale / sin) * 0.4);
-    x = clamp(x, padX - 0.8, 27.7 - padX);
+    zoom = clamp(zoom, Math.min(0.65, farZoom()), 2.7);
+    scale = nearScale() * zoom;
+    const padX = Math.min(middle[0] - board.left, (width / scale) * 0.4),
+      padZ = Math.min(middle[1] - board.top, (height / scale / sin) * 0.4);
+    x = clamp(x, board.left + padX, board.right - padX);
     // The morning valley ends in misty hills, so the view may reach a little beyond its northern edge.
-    z = clamp(z, padZ - (props.design === 'morgen' ? 4.4 : 0.9), 23.4 - padZ);
+    z = clamp(z, board.top + padZ - (props.design === 'morgen' ? 3.5 : 0), board.bottom - padZ);
+    light();
+    weather.follow(x, z, width / scale, height / scale / sin, scale * renderer.getPixelRatio());
     camera.position.set(x, 40 * sin, z + 40 * cos);
     camera.lookAt(x, 0, z);
     camera.right = width / (2 * scale);
@@ -265,20 +310,24 @@ function createView(
         model.dispose();
       }
       const theme = designs[next.design];
-      sun.color.set(theme.sun);
+      const climate = SEASONS[next.season];
+      sun.color.set(theme.sun).lerp(new T.Color(climate.sun), 0.6);
       sky.color.set(theme.sky);
+      if (next.season !== air) weather.season((air = next.season), canvas.clientWidth < 650);
       const morning = next.design === 'morgen',
         compact = canvas.clientWidth < 650;
-      if (morning) sun.position.set(-3, 19, 2);
-      else if (next.design === 'chronik') sun.position.set(-4, 12, 20);
-      else sun.position.set(0, 15, 17);
-      sun.intensity = morning ? 4.2 : 3.05;
+      if (morning) sunlight.set(-16, 19, -9);
+      else if (next.design === 'chronik') sunlight.set(-17, 12, 9);
+      else sunlight.set(-13, 15, 6);
+      sunlight.y *= climate.height;
+      lit.r = 0;
+      sun.intensity = (morning ? 4.2 : 3.05) * climate.power;
       sky.intensity = morning ? 2.2 : 1.4;
       sky.groundColor.set(morning ? '#c9b98c' : '#fee1b6');
       renderer.toneMapping = morning ? T.ACESFilmicToneMapping : T.NoToneMapping;
       renderer.toneMappingExposure = 1;
       renderer.shadowMap.type = morning ? T.PCFSoftShadowMap : T.PCFShadowMap;
-      scene.background = new T.Color(morning ? MIST : theme.deep);
+      scene.background = new T.Color(morning ? climate.mist : theme.deep);
       model = morning
         ? eifelLandscape(next.grid, next.season, next.mode, grain, compact)
         : landscape(next.grid, next.season, next.mode, grain, next.design, compact);
@@ -290,7 +339,7 @@ function createView(
   }
   function magnify(factor: number, dx = 0, dy = 0) {
     const before = zoom;
-    zoom = clamp(zoom * factor, 0.65, 2.7);
+    zoom = clamp(zoom * factor, Math.min(0.65, farZoom()), 2.7);
     x += (dx / scale) * (1 - before / zoom);
     z += (dy / scale / sin) * (1 - before / zoom);
     move();
@@ -355,7 +404,11 @@ function createView(
     (e) => {
       if (!pointers.delete(e.pointerId) || moved) return;
       const t = hit(e.offsetX, e.offsetY);
-      if (t) props.onSelectTile(t.x, t.y);
+      if (!t) return;
+      if (scale >= overviewScale) return props.onSelectTile(t.x, t.y);
+      [x, z] = center(t.x, t.y);
+      zoom = 1;
+      move();
     },
     opts,
   );
@@ -376,8 +429,10 @@ function createView(
   mini.addEventListener(
     'pointerdown',
     (e) => {
-      x = (e.offsetX / mini.clientWidth) * 16.5 * W;
-      z = (e.offsetY / mini.clientHeight) * 24;
+      // The map is drawn inside the padding of the frame.
+      const frame = parseFloat(getComputedStyle(mini).paddingLeft);
+      x = (((e.offsetX - frame) / (mini.clientWidth - 2 * frame)) * (COLS + 0.5) - 0.5) * W;
+      z = (((e.offsetY - frame) / (mini.clientHeight - 2 * frame)) * ROWS - 0.5) * 1.5;
       move();
     },
     opts,
@@ -385,7 +440,7 @@ function createView(
   hud.addEventListener(
     'keydown',
     (e) => {
-      const t = props.selectedTile ?? { gx: 7, gy: 8 };
+      const t = props.selectedTile ?? { gx: START.x, gy: START.y };
       if (e.key === 'Enter') {
         // Otherwise the same key press also activates the first button of the dialog it opens.
         e.preventDefault();
@@ -394,8 +449,8 @@ function createView(
       }
       if (!e.key.startsWith('Arrow')) return;
       e.preventDefault();
-      const tx = clamp(t.gx + Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft'), 0, 15);
-      const ty = clamp(t.gy + Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp'), 0, 15);
+      const tx = clamp(t.gx + Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft'), 0, COLS - 1);
+      const ty = clamp(t.gy + Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp'), 0, ROWS - 1);
       [x, z] = center(tx, ty);
       move();
       props.onSelectTile(tx, ty);
@@ -420,8 +475,16 @@ function createView(
     },
     reset() {
       zoom = 1;
-      x = 6.9 * W;
-      z = 11.2;
+      [x, z] = home;
+      move();
+    },
+    /** Shows the whole valley, or returns to normal size if it is already in view. */
+    overview() {
+      if (scale < overviewScale) zoom = 1;
+      else {
+        zoom = farZoom();
+        [x, z] = middle;
+      }
       move();
     },
     dispose() {
@@ -430,6 +493,7 @@ function createView(
       observer.disconnect();
       model.dispose();
       grain.dispose();
+      weather.dispose();
       sun.shadow.dispose();
       if (scene.overrideMaterial instanceof T.Material) scene.overrideMaterial.dispose();
       renderer.dispose();
@@ -495,8 +559,11 @@ export function RurMap(props: Props) {
         tabIndex={0}
         aria-label="Rurtal, interaktive Hexkarte"
       />
-      <canvas ref={mini} width="160" height="136" className="rur-mini" aria-label="Minikarte" />
+      <canvas ref={mini} width={mapWidth} height={mapHeight} className="rur-mini" aria-label="Minikarte" />
       <div className="rur-tools zoom">
+        <button title="Ganzes Tal zeigen" onClick={() => view.current?.overview()}>
+          <MapIcon />
+        </button>
         <div
           ref={tiltTools}
           onKeyDown={(e) => {

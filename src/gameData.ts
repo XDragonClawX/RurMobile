@@ -18,8 +18,10 @@ export const BALANCE = {
   repeatSurcharge: 3,
   /** Only this many measures of each kind earn money. */
   earningCopies: 1,
+  /** Share of a river measure's effect that also reaches the water tiles next to it. */
+  waterSpread: 0.2,
   /** Quality class lost per quarter and % climate risk on river tiles without a measure. */
-  riverPressure: 0.0003,
+  riverPressure: 0.0001,
   /** Chance of an event per quarter: base + climate risk (in %) * perRisk. */
   events: { base: 0.15, perRisk: 0.004 },
 };
@@ -559,7 +561,7 @@ export const STAKEHOLDER_QUESTS_DATA: Quest[] = [
   {
     id: 'quest_rurtalbahn',
     title: 'Rurtalbahn Ausbau',
-    description: 'Errichte einen Rurtalbahn-Haltepunkt im Oberlauf bei Kreuzau oder Heimbach (Reihen 11 bis 15).',
+    description: 'Errichte einen Rurtalbahn-Haltepunkt südlich von Schoellershammer, etwa bei Kreuzau, Nideggen oder Heimbach.',
     rewardText: '2 € · 1 Forschungspunkt · 10 Naturpunkte · 8 % Akzeptanz',
     status: 'available',
     requiredBuildingId: 'rurtalbahn_halt',
@@ -709,7 +711,7 @@ export const TUTORIAL_STEPS = [
   },
   {
     title: 'Das Hex-Spielfeld',
-    text: 'Die Rur fließt von Süden (Eifel-Oberlauf, unten-rechts) nach Norden (Jülicher Tiefland, oben-links). Schoellershammer liegt bei Düren-Mitte. Klicke Kacheln auf dem Tablet an, um Details zu sehen!'
+    text: 'Die Karte folgt dem echten Lauf der Rur: vom Rursee in der Eifel (unten) über Heimbach, Kreuzau und Düren nach Jülich und Linnich (oben links). Schoellershammer liegt am rechten Ufer südlich von Düren. Das Kartensymbol unten rechts zeigt das ganze Tal, ein Klick auf die Minikarte springt an jeden Ort. Kartendaten: © OpenStreetMap-Mitwirkende.'
   },
   {
     title: 'Spielstand',
@@ -717,6 +719,6 @@ export const TUTORIAL_STEPS = [
   },
   {
     title: 'Standorte und Gewässergüte',
-    text: 'Wasser und Pflanzen bieten spezialisierte Maßnahmen. Bauen umfasst alle Kategorien. Helle Felder sind geeignet. Eine niedrigere Güteklasse bedeutet saubereres Wasser.'
+    text: 'Maßnahmen im Fluss verbessern auch die Flussfelder daneben ein wenig. Wasser und Pflanzen bieten spezialisierte Maßnahmen. Bauen umfasst alle Kategorien. Helle Felder sind geeignet. Eine niedrigere Güteklasse bedeutet saubereres Wasser.'
   }
 ];

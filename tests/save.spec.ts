@@ -44,10 +44,10 @@ test('Fortsetzen stellt die ganze Partie wieder her', async ({ page }) => {
   await page.getByTitle('Technologien').click();
   await page.getByRole('button', { name: /^Sohlgleiten-Technologie/ }).click();
   await endRound(page);
-  // Build on a river tile: from the selected tile 10/8 four steps to the left.
+  // Build on a river tile: one step to the left of Düren, where the game starts.
   const map = page.locator('canvas[tabindex]');
-  for (let i = 0; i < 4; i++) await map.press('ArrowLeft');
-  await expect(page.locator('aside.field')).toContainText('Feld 6 / 8 · Gewässer');
+  await map.press('ArrowLeft');
+  await expect(page.locator('aside.field')).toContainText('Feld 14 / 16 · Gewässer');
   const actions = page.locator('.rur-actions');
   await actions.getByRole('button', { name: 'Pflanzen' }).click();
   await page.getByRole('button', { name: /Totholz-Eintrag/ }).click();
@@ -76,7 +76,7 @@ test('Fortsetzen stellt die ganze Partie wieder her', async ({ page }) => {
   await page.getByTitle('Missionen').click();
   await expect(page.locator('aside')).toContainText('Schoellershammer Pfad · Erfüllt');
   await page.getByTitle('Schließen').click();
-  for (let i = 0; i < 4; i++) await map.press('ArrowLeft');
+  await map.press('ArrowLeft');
   await expect(page.locator('aside.field')).toContainText('Totholz-Eintrag');
 });
 
@@ -167,6 +167,17 @@ test('Beschädigte Spielstände werden ignoriert', async ({ page }) => {
   await expect(round(page)).toHaveText('Runde 1 / 60');
   await expect(resume(page)).toBeHidden();
   expect(errors).toEqual([]);
+});
+
+test('Eine Partie von der alten Karte wird erklärt statt still verworfen', async ({ page }) => {
+  await open(page);
+  await luck(page, 0.99);
+  await endRound(page);
+  await tamper(page, (save) => (save.version = 1));
+  await page.reload();
+  await expect(page.getByRole('status')).toContainText('Neue Karte');
+  await expect(resume(page)).toBeHidden();
+  await expect(round(page)).toHaveText('Runde 1 / 60');
 });
 
 test('Nach dem Partieende gibt es nichts fortzusetzen', async ({ page }) => {

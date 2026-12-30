@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test';
 import { walls } from '../src/eifel';
 import { createGrid } from '../src/rules';
+import { reach, START } from '../src/rurtal';
 
 test.use({
   channel: process.platform === 'win32' ? 'msedge' : undefined,
@@ -295,10 +296,10 @@ test('Sieg durch Bauen am Fluss und Polder', async ({ page }) => {
   const sites = tiles
     .filter((t) => t.terrain === 'Water')
     .sort((a, b) => b.wrrl_quality - a.wrrl_quality);
-  const bank = tiles.filter((t) => t.terrain === 'Auwald' && t.y > 4 && t.y < 11);
+  const bank = tiles.filter((t) => t.terrain === 'Auwald' && t.hasRiverConnection && reach(t.y) === 'Mittellauf');
   // Without polders this strategy misses the water goal by one point.
   [6, 11, 16, 21].forEach((at, i) => sites.splice(at, 0, bank[i]));
-  const at = { x: 10, y: 8 };
+  const at = { ...START };
   const build = async (onRiver: boolean) => {
     await page.locator('.rur-actions').getByRole('button', { name: 'Bauen' }).click();
     const offers = page

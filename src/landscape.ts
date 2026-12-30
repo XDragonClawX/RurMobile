@@ -1,15 +1,16 @@
 import * as T from 'three';
 import { designs, type Design } from './design';
+import { center, placeAt, W } from './rurtal';
+import { SEASONS } from './seasons';
 import type { GameStats, TileData } from './types';
 
-export const W = Math.sqrt(3);
-export const center = (x: number, y: number) => [(x + (y % 2) / 2) * W, y * 1.5];
 export function level(t: TileData) {
   if (t.terrain === 'Water') return 0;
   const [x, z] = center(t.x, t.y);
   const hills = Math.sin(x * 0.95 + z * 0.53) + Math.cos(x * 0.48 - z * 1.15);
   const relief = Math.round((hills + 2) * 1.45) * 0.048;
-  const uplands = Math.max(0, t.y - 10) * 0.062;
+  // South of Kreuzau the land rises into the Eifel, while the river stays in its valley.
+  const uplands = Math.max(0, t.y - 20) * 0.05;
   return t.hasRiverConnection ? 0.15 + relief * 0.32 : 0.23 + relief + uplands;
 }
 
@@ -18,6 +19,19 @@ function randomStream(seed: number) {
     seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0;
     return seed / 4294967296;
   };
+}
+
+export type Item = { matrix: T.Matrix4; color: T.Color };
+/** Splits instances by map region, so that only the part of the long valley in view gets drawn. */
+export function regions<I extends { matrix: T.Matrix4 }>(items: I[]) {
+  const found = new Map<string, I[]>();
+  for (const item of items) {
+    const [x, z] = [item.matrix.elements[12], item.matrix.elements[14]];
+    const key = Math.floor(x / 12) + ',' + Math.floor(z / 10);
+    if (!found.has(key)) found.set(key, []);
+    found.get(key)!.push(item);
+  }
+  return [...found.values()];
 }
 
 // A single tileable noise atlas is reused by every instance and every season.
@@ -170,16 +184,16 @@ function groundMaterial(grain: T.Texture, design: Design) {
 }
 
 const greens = [
-  ['#99c565', '#7eb85b', '#a8cb66', '#8bbf5a', '#a5ca68'],
-  ['#94b84a', '#8bb256', '#b6c35a', '#a8bf51', '#82ad4b'],
-  ['#b2ad53', '#c4b95d', '#a0ac4e', '#9caa55', '#c1ad56'],
-  ['#d3e2e8', '#e4edea', '#cbdee5', '#d2e6e9', '#ecf1f2'],
+  ['#a0cf5c', '#84c152', '#b0d65e', '#92c952', '#acd460'],
+  ['#7fae3c', '#74a53f', '#98b944', '#88b13e', '#6c9f3c'],
+  ['#bfa945', '#cfb54e', '#ab9f42', '#a59845', '#cba646'],
+  ['#d6e5f0', '#e6eff6', '#cbdeec', '#d8e7f1', '#edf4f9'],
 ];
 const leaves = [
-  ['#51a54b', '#7cb83a', '#378654', '#b0ce48', '#35805a'],
-  ['#358244', '#649f32', '#247355', '#8ab637', '#28694b'],
-  ['#e78a32', '#d85525', '#b5a131', '#f7bd33', '#a2a338'],
-  ['#9cc0b6', '#82a796', '#528077', '#c8dcd3', '#71968a'],
+  ['#5cb046', '#86c43c', '#a2d047', '#f7b5cb', '#fbdde6'],
+  ['#2c7a3c', '#4f942d', '#1f6b48', '#74a932', '#236342'],
+  ['#ee8326', '#d8481f', '#c89a28', '#fbb928', '#b8372a'],
+  ['#a9c6d2', '#8badb8', '#6d8f98', '#cfe0ea', '#7f8f8c'],
 ];
 
 export function landscape(
@@ -191,6 +205,9 @@ export function landscape(
   compact: boolean,
 ) {
   const theme = designs[design];
+  const climate = SEASONS[season];
+  // Two designs have a spring of their own. The colours of the chronicle belong to autumn.
+  const ownSpring = season === 0 && design !== 'chronik';
   const group = new T.Group();
   const { ground, depth: groundDepth } = groundMaterial(grain, design);
   const amplitudes: number[] = [];
@@ -220,8 +237,8 @@ export function landscape(
     uniforms: {
       time: { value: 0 },
       uFlow: { value: grain },
-      deep: { value: new T.Color(theme.deep) },
-      shallow: { value: new T.Color(theme.shallows) },
+      deep: { value: new T.Color(theme.deep).lerp(new T.Color('#5d93b4'), season === 3 ? 0.4 : 0) },
+      shallow: { value: new T.Color(theme.shallows).lerp(new T.Color('#e3f2fa'), season === 3 ? 0.7 : 0) },
       sparkle: { value: design === 'bluete' ? 1.3 : design === 'chronik' ? 0.64 : 0.92 },
     },
     vertexShader: `
@@ -285,7 +302,7 @@ export function landscape(
     river: new T.CircleGeometry(1.002, 6, Math.PI / 2).rotateX(-Math.PI / 2),
   };
   type Shape = keyof typeof shapes;
-  const batches = new Map<Shape, { matrix: T.Matrix4; color: T.Color }[]>();
+  const batches = new Map<Shape, Item[]>();
   const obj = new T.Object3D();
   const winter = season === 3;
   for (const t of grid.flat()) {
@@ -336,7 +353,7 @@ export function landscape(
           );
         }
       } else {
-        const c = pick(season === 0 ? theme.broadleaf : leaves[season]);
+        const c = pick(ownSpring ? [...theme.broadleaf, '#f7b5cb'] : leaves[season]);
         for (let i = 0; i < 3; i++) {
           const a = i * 2.094 + rand() * 0.45,
             r = (0.16 + rand() * 0.04) * s;
@@ -424,8 +441,9 @@ export function landscape(
     const restored = id === 'factory' && mode === 'Renaturierung';
     const forest = t.terrain === 'Auwald' || restored;
     const field = t.terrain === 'Acker' || id === 'intensiv_farm';
-    const town = !!t.cityName || t.terrain === 'Siedlung';
+    const town = t.terrain === 'Siedlung';
     const industry = t.terrain === 'Gewerbe';
+    const crop = climate.crops[(t.x * 7 + t.y * 3) % climate.crops.length];
     if (wet) {
       for (let i = 0; i < 6; i++) {
         const a = (i * Math.PI) / 3,
@@ -438,14 +456,16 @@ export function landscape(
       add('hex', '#1d7994', 0, -0.256, 0, 1, 0.5, 1);
     } else {
       const color = forest
-        ? theme.forest
+        ? season === 2
+          ? '#a5762f'
+          : theme.forest
         : town
           ? '#b7c774'
           : industry
             ? '#aab76f'
             : field
-              ? '#c2974d'
-              : pick(season === 0 ? theme.grass : greens[season]);
+              ? crop[1]
+              : pick(ownSpring ? theme.grass : greens[season]);
       const depth = h + 0.5;
       add('hex', theme.soil[0], 0, -(depth + 0.14) / 2, 0, 1, depth - 0.14, 1);
       add('hex', theme.soil[1], 0, -0.1175, 0, 0.999, 0.045, 0.999);
@@ -460,7 +480,7 @@ export function landscape(
           r = Math.sqrt(i) * 0.218;
         tree(r * Math.cos(a), r * Math.sin(a), 0.73 + rand() * 0.72, rand() < 0.46);
       }
-    } else if (id === 'factory') mill();
+    } else if (id === 'factory' || (!id && placeAt(t.x, t.y)?.works)) mill();
     else if (town && !id) {
       house(0, -0.23, 1.22, 0.42, true);
       house(-0.43, 0.13, 0.86, -0.46);
@@ -506,17 +526,12 @@ export function landscape(
       }
     } else if (field && (!id || id === 'intensiv_farm')) {
       const yaw = (Math.floor(rand() * 3) * Math.PI) / 3;
-      const rows = [
-        ['#d59639', '#ffd061'],
-        ['#daa94c', '#fce184'],
-        ['#b99f41', '#dcd55c'],
-      ][Math.floor(detail() * 3)];
       for (let i = -6; i <= 6; i++) {
         const d = i * 0.117,
           l = 1.84 - Math.abs(d) * 1.16;
         add(
           'box',
-          winter ? '#eee8cd' : rows[Math.abs(i % 2)],
+          crop[Math.abs(i % 2)],
           d * Math.cos(yaw),
           0.022,
           -d * Math.sin(yaw),
@@ -612,23 +627,29 @@ export function landscape(
     }
     const material =
       shape === 'river' ? water : shape === 'shadow' ? contact : shape === 'bank' ? ground : matte;
-    const batch = new T.InstancedMesh(geometry, material, items.length);
-    if (shape === 'river') {
-      const distances = new T.InstancedInterleavedBuffer(new Float32Array(shores), 6);
-      geometry.setAttribute('shoreA', new T.InterleavedBufferAttribute(distances, 3, 0));
-      geometry.setAttribute('shoreB', new T.InterleavedBufferAttribute(distances, 3, 3));
+    for (const part of regions(items.map((item, at) => ({ ...item, at })))) {
+      // Tiles carry values per instance, so each region needs its own copy of their geometry.
+      const own = shape === 'river' || shape === 'bank' ? geometry.clone() : geometry;
+      const batch = new T.InstancedMesh(own, material, part.length);
+      if (shape === 'river') {
+        const values = part.flatMap(({ at }) => shores.slice(at * 6, at * 6 + 6));
+        const distances = new T.InstancedInterleavedBuffer(new Float32Array(values), 6);
+        own.setAttribute('shoreA', new T.InterleavedBufferAttribute(distances, 3, 0));
+        own.setAttribute('shoreB', new T.InterleavedBufferAttribute(distances, 3, 3));
+      }
+      if (shape === 'bank') {
+        const values = part.map(({ at }) => amplitudes[at]);
+        own.setAttribute('relief', new T.InstancedBufferAttribute(new Float32Array(values), 1));
+        batch.customDepthMaterial = groundDepth;
+      }
+      part.forEach(({ matrix, color }, i) => {
+        batch.setMatrixAt(i, matrix);
+        if (shape !== 'river') batch.setColorAt(i, color);
+      });
+      batch.castShadow = batch.receiveShadow = shape !== 'river' && shape !== 'shadow';
+      batch.name = shape;
+      group.add(batch);
     }
-    if (shape === 'bank') {
-      geometry.setAttribute('relief', new T.InstancedBufferAttribute(new Float32Array(amplitudes), 1));
-      batch.customDepthMaterial = groundDepth;
-    }
-    items.forEach(({ matrix, color }, i) => {
-      batch.setMatrixAt(i, matrix);
-      if (shape !== 'river') batch.setColorAt(i, color);
-    });
-    batch.castShadow = batch.receiveShadow = shape !== 'river' && shape !== 'shadow';
-    batch.name = shape;
-    group.add(batch);
   }
   return {
     group,

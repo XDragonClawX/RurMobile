@@ -6,6 +6,8 @@
 import React, { useRef, useEffect, useState, MouseEvent, TouchEvent } from 'react';
 import { TileData, TerrainType, BuildingType } from '../types';
 import { LocateFixed, Minus, Plus } from 'lucide-react';
+import { COLS, PLACES, ROWS, START } from '../rurtal';
+import { SEASONS } from '../seasons';
 
 interface IsometricMapProps {
   grid: TileData[][];
@@ -13,6 +15,7 @@ interface IsometricMapProps {
   onSelectTile: (gx: number, gy: number) => void;
   activeOverlay: 'none' | 'wrrl' | 'ffh' | 'flood';
   selectedBuilding?: BuildingType | null;
+  season: number;
 }
 
 // Fixed dimensions for modern symmetric pointy-top hex grid (Tactical 2D bird's-eye view!)
@@ -29,15 +32,22 @@ const T_STYLE: Record<TerrainType, { fill: string; fillDark: string; fillLight: 
   Siedlung: { fill: '#C85E20', fillDark: '#883808', fillLight: '#E88040', stroke: '#703010', accent: '#F8C098' },
 };
 
-// Cities markers (gx, gy, name)
-const CITIES: [number, number, string][] = [
-  [12, 14, 'Heimbach (Oberlauf)'],
-  [4, 12, 'Kreuzau'],
-  [10, 8, 'Düren Zentrum'],
-  [3, 8, 'Schoellershammer 🏭'],
-  [9, 4, 'Jülich (Mitte)'],
-  [2, 1, 'Linnich (Unterlauf)'],
-];
+/** Meadow, forest and field in the colours of the season. */
+const seasonStyle = (terrain: TerrainType, season: number) => {
+  const style = T_STYLE[terrain] || T_STYLE.Wiese,
+    { grass, forest, field } = SEASONS[season].map;
+  const fill = terrain === 'Wiese' ? grass : terrain === 'Auwald' ? forest : terrain === 'Acker' ? field : null;
+  if (!fill) return style;
+  const mix = (target: number, amount: number) =>
+    '#' + [1, 3, 5].map((i) => Math.round(parseInt(fill.slice(i, i + 2), 16) * (1 - amount) + target * amount).toString(16).padStart(2, '0')).join('');
+  return { ...style, fill, fillDark: mix(0, 0.3), fillLight: mix(255, 0.35) };
+};
+
+/** The offset at which the starting town lies in the middle of the view. */
+const homeOffset = (container: HTMLElement, zoom: number) => ({
+  x: container.clientWidth / 2 - (START.x + 0.5) * HEX_W * zoom,
+  y: container.clientHeight / 2 - (START.y * 0.75 + 0.5) * HEX_H * zoom,
+});
 
 const getTileSeed = (gx: number, gy: number) => Math.sin(gx * 12.9898 + gy * 78.233) * 43758.5453;
 
@@ -266,7 +276,8 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
   selectedTile,
   onSelectTile,
   activeOverlay,
-  selectedBuilding = null
+  selectedBuilding = null,
+  season
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -286,10 +297,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
     const container = containerRef.current;
     if (!container) return;
 
-    const nextOffset = {
-      x: (container.clientWidth - 16 * HEX_W) / 2 + 50,
-      y: (container.clientHeight - 16 * HEX_H * 0.75) / 2 + 30,
-    };
+    const nextOffset = homeOffset(container, 1.1);
 
     setZoom(1.1);
     setDragOffset(nextOffset);
@@ -307,8 +315,8 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
     const clmx = Math.max(0, Math.min(mW, mx));
     const clmy = Math.max(0, Math.min(mH, my));
 
-    const gridW = 16.5 * HEX_W;
-    const gridH = 16 * HEX_H * 0.75 + HEX_H;
+    const gridW = (COLS + 0.5) * HEX_W;
+    const gridH = (ROWS * 0.75 + 0.25) * HEX_H;
     const gridX = (clmx / mW) * gridW;
     const gridY = (clmy / mH) * gridH;
 
@@ -406,14 +414,8 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
 
     // Center map initially, once dimensions are ready
     if (container.clientWidth > 0 && container.clientHeight > 0) {
-      setDragOffset({
-        x: (container.clientWidth - 16 * HEX_W) / 2 + 50,
-        y: (container.clientHeight - 16 * HEX_H * 0.75) / 2 + 30,
-      });
-      currentOffset.current = {
-        x: (container.clientWidth - 16 * HEX_W) / 2 + 50,
-        y: (container.clientHeight - 16 * HEX_H * 0.75) / 2 + 30,
-      };
+      setDragOffset(homeOffset(container, 1.1));
+      currentOffset.current = homeOffset(container, 1.1);
     } else {
       // Fallback center defaults if container not styled yet
       setDragOffset({ x: 300, y: 150 });
@@ -455,8 +457,8 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
     let best: { gx: number; gy: number } | null = null;
     let bestDist = Infinity;
 
-    for (let gy = 0; gy < 16; gy++) {
-      for (let gx = 0; gx < 16; gx++) {
+    for (let gy = 0; gy < ROWS; gy++) {
+      for (let gx = 0; gx < COLS; gx++) {
         const [cx, cy] = getTileCenter(gx, gy, dragOffset.x, dragOffset.y, zoom);
         const dist = Math.hypot(mx - cx, my - cy);
         if (dist < bestDist) {
@@ -511,8 +513,8 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
       ctx.fillRect(0, 0, canvas.width, canvas.height);
 
       // Drawing hex grid in clean 2D top-down sequential layer order
-      for (let gy = 0; gy < 16; gy++) {
-        for (let gx = 0; gx < 16; gx++) {
+      for (let gy = 0; gy < ROWS; gy++) {
+        for (let gx = 0; gx < COLS; gx++) {
           const cell = grid[gy]?.[gx];
           if (!cell) continue;
 
@@ -524,7 +526,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
             continue;
           }
 
-          const style = T_STYLE[cell.terrain] || T_STYLE.Wiese;
+          const style = seasonStyle(cell.terrain, season);
           const isHov = hoverTile && hoverTile.gx === gx && hoverTile.gy === gy;
           const isSel = selectedTile && selectedTile.gx === gx && selectedTile.gy === gy;
 
@@ -574,7 +576,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
             const count = 3 + Math.floor(Math.abs(seed * 4) % 3);
             for (let i = 0; i < count; i++)
               drawGrassTuft(ctx, cx + Math.sin(seed+i*1.7)*14*zoom, cy + Math.cos(seed+i*2.3)*12*zoom, zoom, seed+i);
-            if (Math.abs(seed * 9) % 3 < 1.0) {
+            if (season !== 3 && Math.abs(seed * 9) % 3 < 1.0) {
               const flowerColors = ['#FFFFFF','#FFE8F0','#E8FFEE','#FFFCE0'];
               drawFlower(ctx, cx + Math.sin(seed+6.3)*11*zoom, cy + Math.cos(seed+3.8)*10*zoom, zoom, flowerColors[Math.floor(Math.abs(seed*11))%4]);
             }
@@ -592,6 +594,10 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
               const sz = 3.5 + Math.abs(seed*5+i)%2.5;
               Math.abs(seed*13+i*7)%2 > 0.7 ? drawPine(ctx, cx+ox, cy+oy, sz, zoom) : drawOak(ctx, cx+ox, cy+oy, sz, zoom);
             }
+            if (season > 1) {
+              ctx.globalAlpha = 0.45; ctx.fillStyle = season === 2 ? '#e8741f' : '#ffffff';
+              clipHex(); ctx.fill(); ctx.globalAlpha = 1;
+            }
           } else if (cell.terrain === 'Acker') {
             const ang = Math.sin(seed * 4) * 0.3;
             ctx.save(); ctx.translate(cx, cy); ctx.rotate(ang);
@@ -602,7 +608,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
               ctx.beginPath(); ctx.moveTo(off,-30*zoom); ctx.lineTo(off,30*zoom); ctx.stroke();
             }
             ctx.restore();
-            if (Math.abs(seed*7)%3 < 1.0)
+            if (season === 1 && Math.abs(seed*7)%3 < 1.0)
               drawHayBale(ctx, cx+Math.sin(seed+1.2)*10*zoom, cy+Math.cos(seed+2.1)*9*zoom, zoom);
           } else if (cell.terrain === 'Siedlung') {
             const hc = 1 + Math.floor(Math.abs(seed*3)%2);
@@ -880,7 +886,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
 
       // ── Draw Geography City Labels on Top of Hexes ──
       ctx.textAlign = 'center';
-      CITIES.forEach(([gx, gy, name]) => {
+      PLACES.forEach(({ x: gx, y: gy, name }) => {
         const [cx, cy] = getTileCenter(gx, gy, dragOffset.x, dragOffset.y, zoom);
         const textY = cy - 25 * zoom;
 
@@ -921,14 +927,14 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
           mCtx.fillRect(0, 0, mW, mH);
 
           // Grid coordinates run dynamically matching HEX_W and HEX_H
-          const gridW = 16.5 * HEX_W;
-          const gridH = 16 * HEX_H * 0.75 + HEX_H;
+          const gridW = (COLS + 0.5) * HEX_W;
+          const gridH = (ROWS * 0.75 + 0.25) * HEX_H;
           const scaleX = mW / gridW;
           const scaleY = mH / gridH;
 
           // Draw grid tiles
-          for (let gy = 0; gy < 16; gy++) {
-            for (let gx = 0; gx < 16; gx++) {
+          for (let gy = 0; gy < ROWS; gy++) {
+            for (let gx = 0; gx < COLS; gx++) {
               const cell = grid[gy]?.[gx];
               if (!cell) continue;
 
@@ -944,11 +950,11 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
               if (cell.terrain === 'Water' || cell.hasRiverConnection) {
                 tileColor = '#3a82be';
               } else if (cell.terrain === 'Auwald') {
-                tileColor = '#235c1d';
+                tileColor = SEASONS[season].map.forest;
               } else if (cell.terrain === 'Wiese') {
-                tileColor = '#73cf45';
+                tileColor = SEASONS[season].map.grass;
               } else if (cell.terrain === 'Acker') {
-                tileColor = '#edd65e';
+                tileColor = SEASONS[season].map.field;
               } else if (cell.terrain === 'Siedlung') {
                 tileColor = '#e07638';
               } else if (cell.terrain === 'Gewerbe') {
@@ -1056,7 +1062,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
       active = false;
       cancelAnimationFrame(animationRef.current);
     };
-  }, [grid, selectedTile, hoverTile, dragOffset, zoom, activeOverlay, selectedBuilding, isPanningMinimap]);
+  }, [grid, selectedTile, hoverTile, dragOffset, zoom, activeOverlay, selectedBuilding, isPanningMinimap, season]);
 
   // ── Touch and Mouse Event Responders for Android Tablet ──
 
@@ -1192,8 +1198,8 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
         <div className="relative border border-parch-4/50 bg-parch-1 rounded overflow-hidden">
           <canvas
             ref={minimapCanvasRef}
-            width={160}
-            height={100}
+            width={110}
+            height={150}
             onMouseDown={handleMinimapDown}
             onMouseMove={handleMinimapMove}
             onMouseUp={handleMinimapUpOrLeave}
@@ -1201,7 +1207,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
             onTouchStart={handleMinimapTouchStart}
             onTouchMove={handleMinimapTouchMove}
             onTouchEnd={handleMinimapTouchEnd}
-            className="block cursor-crosshair h-[100px] w-[160px] touch-none"
+            className="block cursor-crosshair h-[150px] w-[110px] touch-none"
             aria-label="Minikarte zur schnellen Navigation"
           />
         </div>
@@ -1232,10 +1238,7 @@ export const IsometricMap: React.FC<IsometricMapProps> = ({
             const container = containerRef.current;
             if (container) {
               setZoom(1.1);
-              setDragOffset({
-                x: (container.clientWidth - 16 * HEX_W) / 2 + 50,
-                y: (container.clientHeight - 16 * HEX_H * 0.75) / 2 + 30,
-              });
+              setDragOffset(homeOffset(container, 1.1));
             }
           }}
           style={{ width: 32, height: 32, borderRadius: 6, background: '#F2EDE0', border: '1px solid #E2DBC8', color: '#4E545A', fontSize: 13, display: 'flex', alignItems: 'center', justifyContent: 'center' }}

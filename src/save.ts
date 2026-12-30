@@ -7,11 +7,12 @@ import {
   RESEARCH_TECH_TREE,
   STAKEHOLDER_QUESTS_DATA,
 } from './gameData';
-import { GRID_SIZE, initialStats } from './rules';
+import { initialStats } from './rules';
+import { COLS, ROWS } from './rurtal';
 
 const KEY = 'rurnova-save';
 /** Raise this when older saves can no longer be read. They are then ignored. */
-const VERSION = 1;
+const VERSION = 2;
 
 export interface SavedGame {
   grid: TileData[][];
@@ -70,6 +71,15 @@ function validStats(stats: GameStats) {
   );
 }
 
+/** A game from before the map followed the real river. Its measures have no place on the new one. */
+export function hasOldSave() {
+  try {
+    return JSON.parse(localStorage.getItem(KEY) ?? 'null')?.version < VERSION;
+  } catch {
+    return false;
+  }
+}
+
 /** Returns null if there is no save or if it cannot be used. */
 export function loadGame(): SavedGame | null {
   try {
@@ -77,8 +87,8 @@ export function loadGame(): SavedGame | null {
     if (data?.version !== VERSION) return null;
     const grid: TileData[][] = data.grid;
     const gridValid =
-      grid.length === GRID_SIZE &&
-      grid.every((row, y) => row.length === GRID_SIZE && row.every((t, x) => validTile(t, x, y)));
+      grid.length === ROWS &&
+      grid.every((row, y) => row.length === COLS && row.every((t, x) => validTile(t, x, y)));
     if (!gridValid || !validStats(data.stats)) return null;
 
     const cards = INITIAL_ACTION_CARDS.map((card) => {

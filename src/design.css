@@ -31,7 +31,7 @@
   color: var(--muted);
 }
 .game[data-design]
-  :is(.rur-brand, .rur-goal strong, .rur-line b, .rur-brand span, .rur-brand span svg, .rur-date svg) {
+  :is(.rur-brand, .rur-goal strong, .rur-line b, .rur-brand span, .rur-brand span svg) {
   color: var(--mint);
 }
 .game[data-design] button[aria-pressed='true'],
@@ -106,7 +106,13 @@
   --mint: #2f6b4f;
   --contrast: #fffaf0;
 }
-.game[data-design='morgen'] :is(.rur-brand, .rur-sheet h2, .rur-goal strong, .rur-dialog h2) {
+.game[data-design='morgen'] #rur-3d {
+  filter: contrast(1.1) saturate(1.14);
+}
+.game[data-design='bluete'] #rur-3d {
+  filter: contrast(1.05) saturate(1.08);
+}
+.game[data-design='morgen'] :is(.rur-season strong, .rur-brand, .rur-sheet h2, .rur-goal strong, .rur-dialog h2) {
   font-family: Georgia, 'Times New Roman', serif;
   font-weight: 700;
 }
@@ -332,9 +338,6 @@
   }
 }
 @media (max-width: 405px) {
-  .game .rur-date svg {
-    display: none;
-  }
   .game .rur-options button {
     min-width: 38px;
     padding-inline: 5px;

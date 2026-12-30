@@ -107,8 +107,85 @@
   border-left: 1px solid var(--line);
   white-space: nowrap;
 }
-.rur-date svg {
-  color: #ffcca5;
+.rur-dial {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 40px;
+  height: 40px;
+  flex-shrink: 0;
+}
+.game .rur-dial svg {
+  width: 19px;
+  height: 19px;
+}
+.game .rur-dial svg:first-child {
+  position: absolute;
+  width: 100%;
+  height: 100%;
+}
+.rur-dial circle {
+  fill: none;
+  stroke-width: 2.5;
+  opacity: 0.36;
+}
+.rur-dial .now {
+  stroke-width: 5;
+  opacity: 1;
+}
+/* The scene only: labels, panels and buttons keep their tested text contrast. */
+#rur-3d {
+  filter: contrast(1.07) saturate(1.16);
+}
+.rur-season {
+  --season: #888;
+  position: absolute;
+  z-index: 3;
+  left: 50%;
+  top: 27%;
+  transform: translateX(-50%);
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  padding: 14px 26px 14px 14px;
+  border-radius: 99px;
+  background: var(--surface, #122a27);
+  color: var(--text, #f5faf7);
+  box-shadow: 0 8px 30px #1a201a59;
+  pointer-events: none;
+  white-space: nowrap;
+  animation: rur-season 3s ease both;
+}
+.game .rur-season svg {
+  width: 52px;
+  height: 52px;
+  padding: 11px;
+  border-radius: 50%;
+  background: var(--season);
+  color: white;
+}
+.rur-season strong {
+  display: block;
+  font-size: 23px;
+  line-height: 1.2;
+}
+.rur-season span {
+  font-size: 14px;
+}
+@keyframes rur-season {
+  0% {
+    opacity: 0;
+    transform: translate(-50%, 14px);
+  }
+  12%,
+  82% {
+    opacity: 1;
+    transform: translate(-50%, 0);
+  }
+  100% {
+    opacity: 0;
+    transform: translate(-50%, -8px);
+  }
 }
 .rur-stats {
   justify-content: space-evenly;
@@ -149,8 +226,8 @@
   box-shadow: 0 4px 16px #0e282c44;
 }
 .rur-mini {
-  width: 126px;
-  height: 108px;
+  width: 120px;
+  height: 170px;
   right: 18px;
   top: 18px;
   padding: 5px;
@@ -582,8 +659,8 @@
     font-size: 16px;
   }
   .rur-mini {
-    width: 88px;
-    height: 76px;
+    width: 78px;
+    height: 110px;
     right: 8px;
     top: 8px;
   }
@@ -631,11 +708,36 @@
   .notice {
     top: 100px;
   }
+  .rur-season {
+    gap: 11px;
+    padding: 9px 20px 9px 9px;
+  }
+  .game .rur-season svg {
+    width: 42px;
+    height: 42px;
+    padding: 9px;
+  }
+  .rur-season strong {
+    font-size: 18px;
+  }
+  .rur-season span {
+    font-size: 12px;
+  }
 }
 @media (max-width: 380px) {
-  .rur-date svg,
   .next svg {
     display: none;
+  }
+  .rur-date {
+    gap: 5px;
+  }
+  .rur-dial {
+    width: 26px;
+    height: 26px;
+  }
+  .game .rur-dial svg {
+    width: 13px;
+    height: 13px;
   }
   .game .rur-actions button,
   .game .rur-foot nav button {

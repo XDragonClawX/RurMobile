@@ -5,12 +5,11 @@ import type {
   GameStats,
   Quest,
   ResearchNode,
-  TerrainType,
   TileData,
 } from './types';
 import { BALANCE, FACTORY_MODES, getEffectiveCost } from './gameData';
+import { center, COLS, FACTORY, PLACES, reach, riverAt, ROWS, terrainAt } from './rurtal';
 
-export const GRID_SIZE = 16;
 export const LAST_YEAR = 2040;
 
 export const percent = (n: number) => Math.max(0, Math.min(100, n));
@@ -31,6 +30,9 @@ export function neighbors(grid: TileData[][], x: number, y: number) {
   ].filter(Boolean);
 }
 export const terrainName = (s: string) => (s === 'Water' ? 'Gewässer' : s);
+/** Woods away from the river are ordinary Eifel forest, although they follow the same rules. */
+export const tileName = (t: TileData) =>
+  t.terrain === 'Auwald' && !t.hasRiverConnection ? 'Wald' : terrainName(t.terrain);
 export function placementProblem(tile: TileData, b: BuildingType) {
   if (tile.buildingId) return 'Dieses Feld ist bereits belegt.';
   if (b.allowedTerrain && !b.allowedTerrain.includes(tile.terrain))
@@ -63,7 +65,7 @@ export function emissions(grid: TileData[][], nodes: ResearchNode[]) {
     142 -
       grid
         .flat()
-        .reduce((sum, t) => sum + (carbon[t.buildingId ?? ''] ?? (t.terrain === 'Auwald' ? 2 : 0)), 0) -
+        .reduce((sum, t) => sum + (carbon[t.buildingId ?? ''] ?? 0), 0) -
       (nodes.some((n) => n.unlocked && n.id === 'zerkall_faserzentrum') ? 15 : 0),
   );
 }
@@ -79,29 +81,24 @@ export const measureIncome = (grid: TileData[][]) =>
     0,
   );
 
-export const riverCenter = (y: number) => 3.5 + (y / 15) * 5.6 + Math.sin(y * 0.7 + 0.5) * 0.55;
+/** The river is cleaner near the source and worst in the lower course. */
+const startQuality = { Unterlauf: 4.1, Mittellauf: 3.5, Oberlauf: 1.9 };
 
-/** Builds the starting map. y=0 is the lower course in the north, y=15 the Eifel source. */
+/** Builds the starting map. Row 0 is Linnich in the north, the last row the Rursee in the Eifel. */
 export function createGrid(random: () => number = Math.random): TileData[][] {
-  const grid = Array.from({ length: GRID_SIZE }, (_, y) =>
-    Array.from({ length: GRID_SIZE }, (_, x): TileData => {
-      const dist = Math.abs(x - riverCenter(y));
-      let terrain: TerrainType;
-      if (dist < 0.95 || (y >= 13 && dist < 1.5)) terrain = 'Water';
-      else if (dist < 1.8) terrain = 'Auwald';
-      else if (y >= 5 && y <= 10) terrain = random() < 0.18 ? 'Gewerbe' : 'Wiese';
-      else if (y < 5) terrain = random() < 0.35 ? 'Acker' : random() < 0.08 ? 'Siedlung' : 'Wiese';
-      else terrain = random() < 0.15 ? 'Auwald' : 'Wiese';
+  const grid = Array.from({ length: ROWS }, (_, y) =>
+    Array.from({ length: COLS }, (_, x): TileData => {
+      const terrain = terrainAt(x, y);
+      const [cx, cz] = center(x, y);
       const water = terrain === 'Water';
       return {
         x,
         y,
         terrain,
         baseTerrain: terrain,
-        // The river is cleaner near the source and worst in the lower course.
-        wrrl_quality: water ? (y < 5 ? 4.1 : y < 11 ? 3.5 : 1.9) : 2.2 + random() * 2.5,
+        wrrl_quality: water ? startQuality[reach(y)] : 2.2 + random() * 2.5,
         ffh_value: Math.round(18 + random() * 64),
-        flood_risk: water ? 'Hoch' : dist < 2.5 ? 'Mittel' : 'Niedrig',
+        flood_risk: water ? 'Hoch' : Math.abs(riverAt(cx, cz)) < 3.4 ? 'Mittel' : 'Niedrig',
         moisture: water ? 100 : Math.round(30 + random() * 50),
         biodiversity: terrain === 'Auwald' ? 85 : terrain === 'Siedlung' || terrain === 'Gewerbe' ? 20 : 50,
         buildingId: null,
@@ -110,12 +107,8 @@ export function createGrid(random: () => number = Math.random): TileData[][] {
       };
     }),
   );
-  grid[14][12].cityName = 'Heimbach';
-  grid[12][4].cityName = 'Kreuzau';
-  grid[8][10].cityName = 'Düren Zentrum';
-  grid[4][9].cityName = 'Jülich';
-  grid[1][2].cityName = 'Linnich';
-  Object.assign(grid[8][3], { terrain: 'Gewerbe', buildingId: 'factory', cityName: 'Schoellershammer' });
+  for (const { x, y, name } of PLACES) grid[y][x].cityName = name;
+  grid[FACTORY.y][FACTORY.x].buildingId = 'factory';
   for (const t of grid.flat())
     t.hasRiverConnection =
       t.terrain === 'Water' || neighbors(grid, t.x, t.y).some((n) => n.terrain === 'Water');
@@ -172,6 +165,9 @@ export function switchFactory(stats: GameStats, mode: GameStats['paperFactoryMod
   };
 }
 
+/** River rows that carry the waste water of the factory: its own and the next ones downstream. */
+const dischargeAt = (y: number) => y <= FACTORY.y && y > FACTORY.y - 3;
+
 export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNode[]) {
   const mode = FACTORY_MODES[stats.paperFactoryMode];
   const season = (stats.season + 1) % 4;
@@ -179,12 +175,12 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
   const measures = measureIncome(grid);
   const protest = year > 2026 && stats.citizenAcceptance < 40 ? 2 : 0;
   const net = BALANCE.baseIncome + mode.roundIncome + measures - protest;
-  // Climate stress wears down river tiles without a measure. The factory discharges at Düren (row 8).
+  // Climate stress wears down river tiles without a measure. The factory discharges into the river at Düren.
   const stress = stats.climateRisk * BALANCE.riverPressure;
   const next = grid.map((row, y) =>
     row.map((t) => {
       if (t.terrain !== 'Water') return t;
-      const change = (t.buildingId ? 0 : stress) + (y === 8 ? mode.wrrlEffectPerTurn : 0);
+      const change = (t.buildingId ? 0 : stress) + (dischargeAt(y) ? mode.wrrlEffectPerTurn : 0);
       return change ? { ...t, wrrl_quality: quality(t.wrrl_quality + change) } : t;
     }),
   );
@@ -214,7 +210,9 @@ export function questMet(q: Quest, grid: TileData[][], mode: GameStats['paperFac
     .some(
       (t) =>
         t.buildingId === q.requiredBuildingId &&
-        (q.id === 'quest_rurtalbahn' ? t.y > 10 : q.id !== 'quest_mikroschadstoffe' || (t.y >= 5 && t.y <= 10)),
+        (q.id === 'quest_rurtalbahn'
+          ? t.y > FACTORY.y
+          : q.id !== 'quest_mikroschadstoffe' || reach(t.y) === 'Mittellauf'),
     );
 }
 export const withReward = (stats: GameStats, reward: Quest['reward']): GameStats => ({
@@ -253,6 +251,14 @@ export function resolveChoice(grid: TileData[][], stats: GameStats, choice: Clim
   };
 }
 
+/** A measure in the river also helps the water next to it, just less. */
+function improveWater(grid: TileData[][], target: TileData, amount: number) {
+  target.wrrl_quality = quality(target.wrrl_quality - amount);
+  if (target.terrain !== 'Water') return;
+  for (const t of neighbors(grid, target.x, target.y))
+    if (t.terrain === 'Water') t.wrrl_quality = quality(t.wrrl_quality - amount * BALANCE.waterSpread);
+}
+
 export function preview(
   grid: TileData[][],
   stats: GameStats,
@@ -270,9 +276,9 @@ export function preview(
   target.buildingId = b.id;
   if (b.category === 'ecology') {
     target.ffh_value = percent(target.ffh_value + 15);
-    if (target.hasRiverConnection) target.wrrl_quality = quality(target.wrrl_quality - 0.8);
+    if (target.hasRiverConnection) improveWater(next, target, 0.8);
   }
-  if (b.category === 'water') target.wrrl_quality = quality(target.wrrl_quality - 1.2);
+  if (b.category === 'water') improveWater(next, target, 1.2);
   if (b.id === 'auenwald') {
     target.terrain = 'Auwald';
     target.moisture = percent(target.moisture + 5);
@@ -282,11 +288,11 @@ export function preview(
   if (b.id === 'intensiv_farm' || b.id === 'klaerwerk_upgrade') {
     for (const t of next.flat()) {
       if (t.terrain !== 'Water') continue;
-      if (b.id === 'klaerwerk_upgrade' && t.y >= 5 && t.y <= 10) {
+      if (b.id === 'klaerwerk_upgrade' && reach(t.y) === 'Mittellauf') {
         const bonus = nodes.some((n) => n.id === 'mikroschadstoffe' && n.unlocked) ? 0.4 : 0;
         t.wrrl_quality = quality(t.wrrl_quality - 0.48 - bonus);
       }
-      if (b.id === 'intensiv_farm' && t.y === y) t.wrrl_quality = quality(t.wrrl_quality + 0.32);
+      if (b.id === 'intensiv_farm' && Math.abs(t.y - y) < 2) t.wrrl_quality = quality(t.wrrl_quality + 0.32);
     }
   }
   if (['deichrueck', 'polder', 'ufer_entfesselung'].includes(b.id)) {

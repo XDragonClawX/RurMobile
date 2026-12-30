@@ -1,6 +1,7 @@
 import * as T from 'three';
-import { center, level, W } from './landscape';
-import { riverCenter } from './rules';
+import { level, regions, type Item } from './landscape';
+import { center, COLS, FACTORY, placeAt, RIVER, riverAt, ROWS, W, type Place } from './rurtal';
+import { SEASONS } from './seasons';
 import type { GameStats, TileData } from './types';
 
 /**
@@ -9,36 +10,40 @@ import type { GameStats, TileData } from './types';
  * banks, gravel bars and foam come from a small field texture, and a few animated props.
  */
 
-export const MIST = '#dfe2d2';
-const BOUNDS = { x0: -0.9, x1: 27.7, z0: -1, z1: 23.5 };
+const BOUNDS = { x0: -0.9, x1: COLS * W, z0: -1, z1: ROWS * 1.5 - 0.5 };
 
 /* ---------- River ---------- */
 
 /** Measures that turn a walled bank back into a natural one. */
 const NATURAL = new Set(['ufer_entfesselung', 'auenwald', 'altarm', 'kiesbett', 'deichrueck', 'totholz']);
-const riverX = (row: number) => (riverCenter(row) + 0.25) * W;
-const riverRow = (x: number, y: number) => {
-  const d = Math.abs(x - riverCenter(y));
-  return d < 0.95 || (y >= 13 && d < 1.5);
+/** Which bank a tile lies on: positive is right, looking downstream. */
+const bankOf = (x: number, y: number) => {
+  const [cx, cz] = center(x, y);
+  return riverAt(cx, cz);
 };
+const beyond = new Map<string, boolean>();
+/** The river enters and leaves the board, so its course outside is looked up as well. */
 const isWater = (grid: TileData[][], x: number, y: number) => {
   const t = grid[y]?.[x];
-  return t ? t.terrain === 'Water' : riverRow(x, y);
+  if (t) return t.terrain === 'Water';
+  const key = x + ',' + y;
+  if (!beyond.has(key)) beyond.set(key, Math.abs(bankOf(x, y)) < 0.95);
+  return beyond.get(key)!;
 };
 const DIRECTIONS = [0, 1, 2, 3, 4, 5].map((i) => (i * Math.PI) / 3);
 /** The offset coordinates of the neighbour in direction i, counted clockwise from the east. */
 function neighbour(x: number, y: number, i: number): [number, number] {
   const a = DIRECTIONS[i];
   const row = y + Math.round(Math.sin(a));
-  const cx = center(x, Math.abs(y))[0];
+  const cx = center(x, y)[0];
   return [Math.round((cx + Math.cos(a) * W) / W - Math.abs(row % 2) / 2), row];
 }
 
-/** Straight concrete revetment on the right bank of the middle course, until a measure removes it. */
+/** Straight concrete revetment on the right bank between Kreuzau and Schophoven, until a measure removes it. */
 export function walls(grid: TileData[][]) {
   const found: { x: number; y: number; side: number }[] = [];
   for (const t of grid.flat()) {
-    if (t.terrain === 'Water' || t.y < 5 || t.y > 11 || t.x < riverCenter(t.y)) continue;
+    if (t.terrain === 'Water' || t.y < 11 || t.y > 21 || bankOf(t.x, t.y) < 0) continue;
     if (NATURAL.has(t.buildingId ?? '')) continue;
     for (let side = 0; side < 6; side++) {
       const [nx, ny] = neighbour(t.x, t.y, side);
@@ -50,41 +55,40 @@ export function walls(grid: TileData[][]) {
   return found;
 }
 
-/** Meadows on the right bank that serve as the building site while nothing has been built there. */
+/** Meadows next to Schoellershammer that serve as the building site while nothing has been built there. */
 function buildingSite(grid: TileData[][]) {
+  const distance = (t: TileData) => {
+    const [x, z] = center(t.x, t.y),
+      [fx, fz] = center(FACTORY.x, FACTORY.y);
+    return Math.hypot(x - fx, z - fz) - (t.hasRiverConnection ? 1.5 : 0);
+  };
   return grid
     .flat()
-    .filter((t) => {
-      const d = t.x - riverCenter(t.y);
-      return t.terrain === 'Wiese' && !t.buildingId && !t.cityName && t.y >= 6 && t.y <= 11 && d > 1.7 && d < 3;
-    })
-    .sort((a, b) => Math.abs(a.y - 8.6) - Math.abs(b.y - 8.6))
+    .filter((t) => t.terrain === 'Wiese' && !t.buildingId && distance(t) < 3.6 && bankOf(t.x, t.y) > 0)
+    .sort((a, b) => distance(a) - distance(b))
     .slice(0, 3);
 }
 
-const SIZE = 512;
-const FIELD = { x: -9, z: -9, w: 46, h: 42 };
+/** The field texture: its place in the world and its texels, about eleven per unit. */
+const FIELD = { x: -9, z: -9, w: 54, h: 69 };
+const NX = 592,
+  NZ = 768;
 type Course = { tile: Int16Array; along: Float32Array; across: Float32Array };
 let course: Course | undefined;
 /** The river itself never moves, so its curve coordinates are computed once. */
 function riverCourse(): Course {
   if (course) return course;
-  const line: [number, number, number][] = [];
-  for (let row = -7; row <= 23; row += 0.4) {
-    const x = riverX(row),
-      z = row * 1.5,
-      p = line.at(-1);
-    line.push([x, z, p ? p[2] + Math.hypot(x - p[0], z - p[1]) : -22]);
-  }
-  const tile = new Int16Array(SIZE * SIZE * 2);
-  const along = new Float32Array(SIZE * SIZE),
-    across = new Float32Array(SIZE * SIZE);
-  for (let j = 0; j < SIZE; j++) {
-    const z = FIELD.z + ((j + 0.5) / SIZE) * FIELD.h;
-    const near = T.MathUtils.clamp(Math.round((z / 1.5 + 7) / 0.4), 0, line.length - 1);
-    for (let i = 0; i < SIZE; i++) {
-      const x = FIELD.x + ((i + 0.5) / SIZE) * FIELD.w,
-        at = j * SIZE + i;
+  const tile = new Int16Array(NX * NZ * 2);
+  const along = new Float32Array(NX * NZ),
+    across = new Float32Array(NX * NZ),
+    nearest = new Float32Array(NX * NZ).fill(Infinity);
+  const px = (i: number) => FIELD.x + ((i + 0.5) / NX) * FIELD.w,
+    pz = (j: number) => FIELD.z + ((j + 0.5) / NZ) * FIELD.h;
+  for (let j = 0; j < NZ; j++)
+    for (let i = 0; i < NX; i++) {
+      const x = px(i),
+        z = pz(j),
+        at = j * NX + i;
       let best = Infinity;
       for (let row = Math.floor(z / 1.5); row <= Math.floor(z / 1.5) + 1; row++) {
         const shift = Math.abs(row % 2) / 2,
@@ -95,22 +99,35 @@ function riverCourse(): Course {
         tile[at * 2] = col;
         tile[at * 2 + 1] = row;
       }
-      best = Infinity;
-      for (let k = Math.max(1, near - 6); k <= Math.min(line.length - 1, near + 6); k++) {
-        const [ax, az, as] = line[k - 1],
-          [bx, bz, bs] = line[k];
-        const ex = bx - ax,
-          ez = bz - az;
+    }
+  const steps = RIVER.map(([x, z], i) => (i ? Math.hypot(x - RIVER[i - 1][0], z - RIVER[i - 1][1]) : 0));
+  // Counted from the middle of the course, where half floats are finest.
+  let start = -steps.reduce((a, b) => a + b) / 2;
+  const reach = 3.6;
+  for (let k = 1; k < RIVER.length; k++) {
+    const [ax, az] = RIVER[k - 1],
+      [bx, bz] = RIVER[k];
+    const ex = bx - ax,
+      ez = bz - az;
+    const cell = (v: number, o: number, size: number, n: number) =>
+      T.MathUtils.clamp(Math.round(((v - o) / size) * n), 0, n);
+    const i1 = cell(Math.max(ax, bx) + reach, FIELD.x, FIELD.w, NX),
+      j1 = cell(Math.max(az, bz) + reach, FIELD.z, FIELD.h, NZ);
+    for (let j = cell(Math.min(az, bz) - reach, FIELD.z, FIELD.h, NZ); j < j1; j++)
+      for (let i = cell(Math.min(ax, bx) - reach, FIELD.x, FIELD.w, NX); i < i1; i++) {
+        const x = px(i),
+          z = pz(j),
+          at = j * NX + i;
         const t = T.MathUtils.clamp(((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez), 0, 1);
         const dx = x - ax - ex * t,
           dz = z - az - ez * t,
           d = Math.hypot(dx, dz);
-        if (d >= best) continue;
-        best = d;
-        along[at] = as + (bs - as) * t;
+        if (d >= nearest[at]) continue;
+        nearest[at] = d;
+        along[at] = start + steps[k] * t;
         across[at] = d * Math.sign(ex * dz - ez * dx);
       }
-    }
+    start += steps[k];
   }
   return (course = { tile, along, across });
 }
@@ -121,8 +138,8 @@ type Obstacle = { x: number; z: number; r: number };
 function riverField(grid: TileData[][], bars: Bar[], obstacles: Obstacle[]) {
   const { tile, along, across } = riverCourse();
   const walled = new Set(walls(grid).map((w) => w.x + ',' + w.y));
-  let mask = new Float32Array(SIZE * SIZE),
-    swap = new Float32Array(SIZE * SIZE);
+  let mask = new Float32Array(NX * NZ),
+    swap = new Float32Array(NX * NZ);
   for (let i = 0; i < mask.length; i++) {
     const x = tile[i * 2],
       y = tile[i * 2 + 1];
@@ -131,13 +148,12 @@ function riverField(grid: TileData[][], bars: Bar[], obstacles: Obstacle[]) {
   }
   const radius = 4;
   for (let pass = 0; pass < 6; pass++) {
-    const step = pass % 2 ? SIZE : 1,
-      line = pass % 2 ? 1 : SIZE;
-    for (let l = 0; l < SIZE; l++) {
+    const [step, line, length, lines] = pass % 2 ? [NX, 1, NZ, NX] : [1, NX, NX, NZ];
+    for (let l = 0; l < lines; l++) {
       let sum = 0;
-      const at = (k: number) => l * line + T.MathUtils.clamp(k, 0, SIZE - 1) * step;
+      const at = (k: number) => l * line + T.MathUtils.clamp(k, 0, length - 1) * step;
       for (let k = -radius; k <= radius; k++) sum += mask[at(k)];
-      for (let k = 0; k < SIZE; k++) {
+      for (let k = 0; k < length; k++) {
         swap[at(k)] = sum / (radius * 2 + 1);
         sum += mask[at(k + radius + 1)] - mask[at(k - radius)];
       }
@@ -146,13 +162,16 @@ function riverField(grid: TileData[][], bars: Bar[], obstacles: Obstacle[]) {
   }
   const foam = swap.fill(0);
   const around = (x: number, z: number, r: number, visit: (i: number, x: number, z: number) => void) => {
-    const cell = (v: number, o: number, s: number) => Math.round(((v - o) / s) * SIZE);
-    for (let j = Math.max(0, cell(z - r, FIELD.z, FIELD.h)); j < Math.min(SIZE, cell(z + r, FIELD.z, FIELD.h)); j++)
-      for (let i = Math.max(0, cell(x - r, FIELD.x, FIELD.w)); i < Math.min(SIZE, cell(x + r, FIELD.x, FIELD.w)); i++)
+    const cell = (v: number, o: number, size: number, n: number) =>
+      T.MathUtils.clamp(Math.round(((v - o) / size) * n), 0, n);
+    const i1 = cell(x + r, FIELD.x, FIELD.w, NX),
+      j1 = cell(z + r, FIELD.z, FIELD.h, NZ);
+    for (let j = cell(z - r, FIELD.z, FIELD.h, NZ); j < j1; j++)
+      for (let i = cell(x - r, FIELD.x, FIELD.w, NX); i < i1; i++)
         visit(
-          j * SIZE + i,
-          FIELD.x + ((i + 0.5) / SIZE) * FIELD.w - x,
-          FIELD.z + ((j + 0.5) / SIZE) * FIELD.h - z,
+          j * NX + i,
+          FIELD.x + ((i + 0.5) / NX) * FIELD.w - x,
+          FIELD.z + ((j + 0.5) / NZ) * FIELD.h - z,
         );
   };
   for (const b of bars)
@@ -166,7 +185,7 @@ function riverField(grid: TileData[][], bars: Bar[], obstacles: Obstacle[]) {
     around(o.x, o.z, o.r + 0.42, (i, dx, dz) => {
       foam[i] = Math.max(foam[i], T.MathUtils.clamp(1 - (Math.hypot(dx, dz) - o.r) / 0.42, 0, 1));
     });
-  const data = new Uint16Array(SIZE * SIZE * 4),
+  const data = new Uint16Array(NX * NZ * 4),
     half = T.DataUtils.toHalfFloat;
   for (let i = 0; i < mask.length; i++) {
     data[i * 4] = half(mask[i]);
@@ -174,7 +193,7 @@ function riverField(grid: TileData[][], bars: Bar[], obstacles: Obstacle[]) {
     data[i * 4 + 2] = half(along[i]);
     data[i * 4 + 3] = half(across[i]);
   }
-  const field = new T.DataTexture(data, SIZE, SIZE, T.RGBAFormat, T.HalfFloatType);
+  const field = new T.DataTexture(data, NX, NZ, T.RGBAFormat, T.HalfFloatType);
   field.minFilter = field.magFilter = T.LinearFilter;
   field.needsUpdate = true;
   return field;
@@ -207,7 +226,7 @@ function patch<M extends T.Material>(material: M, name: string, uniforms: Unifor
       varyings + shader.vertexShader.replace('#include <project_vertex>', '#include <project_vertex>' + PATCH_VERTEX);
     shader.fragmentShader =
       varyings +
-      'uniform vec4 uBounds;\nuniform vec3 uMist;\nuniform sampler2D uGrain;\nuniform sampler2D uField;\nuniform float uTime;\n' +
+      'uniform vec4 uBounds;\nuniform vec3 uMist;\nuniform sampler2D uGrain;\nuniform sampler2D uField;\nuniform float uTime, uIce;\nuniform vec3 uStream;\n' +
       HELPERS +
       shader.fragmentShader
         .replace('#include <color_fragment>', '#include <color_fragment>\n' + color)
@@ -278,7 +297,15 @@ const WATER = `
   float waves = sin(ring * 11. + uTime * 1.7 + (ripple - .5) * 22.);
   foam = max(foam, .8 * smoothstep(.45, .9, waves) * smoothstep(.12, .6, ring) * smoothstep(.46, .56, fine + ring * .1));
   foam = max(foam, smoothstep(.78, .98, ring + (fine - .5) * 1.1));
+  stream *= uStream;
   stream = mix(stream, vec3(.86, .9, .84), clamp(foam, 0., 1.) * .88);
+  // Winter: ice grows from the banks and leaves only the main current open.
+  float frost = grainAt(vWorld.xz * .55 + 3.) - .5;
+  float sheet = uIce * (1. - smoothstep(.85, .865, level + frost * .4));
+  vec3 ice = mix(vec3(.46, .66, .78), vec3(.8, .88, .93), smoothstep(-.1, .12, frost + (fine - .5) * .2));
+  ice = mix(vec3(.93, .96, .98), ice, smoothstep(.0, .012, abs(ripple - .5)));
+  stream = mix(stream, ice, sheet * .94);
+  gravel = mix(gravel, vec3(.8, .86, .91), uIce * .62 * smoothstep(.3, .6, grainAt(vWorld.xz * .8)));
   diffuseColor.rgb = mix(gravel, stream, wet);`;
 const WATER_SURFACE = `
   roughnessFactor = mix(.96, .34, wet);
@@ -412,52 +439,57 @@ type Shape = keyof ReturnType<typeof makeShapes>;
 
 /* ---------- Seasons ---------- */
 
-const SEASONS = [
+const LOOKS = [
   {
-    meadow: ['#a3bb5c', '#94b35a', '#b3c266', '#9ab36a', '#a9b95b'],
-    wet: ['#84a857', '#8fb062'],
-    floor: '#7f9a56',
-    alder: ['#6c9b4c', '#7da653', '#5a8a48', '#88ad58'],
-    willow: ['#aebf74', '#bac983', '#9fb56a'],
-    fir: ['#4b7558', '#557f5c'],
-    tuft: ['#86a24d', '#97b058'],
-    field: ['#cdb672', '#bda562'],
-    flowers: ['#fff6e0', '#f6d667', '#e9a0a8', '#b7a2dc'],
+    meadow: ['#a4cc52', '#92c24b', '#b4d45a', '#9bc75c', '#aaca4e'],
+    wet: ['#80b851', '#8dc259'],
+    floor: '#79a94e',
+    alder: ['#84bd48', '#9acb50', '#70ab46', '#a8d158'],
+    blossom: ['#f8bfd2', '#fce6ec', '#f3a2bf'],
+    willow: ['#c0d765', '#cde073', '#b0cb5c'],
+    fir: ['#3f7a50', '#4a8656'],
+    tuft: ['#76a93f', '#8aba48'],
+    furrow: 0.05,
+    flowers: ['#fffbe8', '#ffd93d', '#f291ad', '#b08be0'],
   },
   {
-    meadow: ['#9cb055', '#8fa851', '#adb65c', '#96a95e', '#a3ae52'],
-    wet: ['#7d9f50', '#88a759'],
-    floor: '#738f4f',
-    alder: ['#5b8a43', '#6a964a', '#4d7b40', '#779f4f'],
-    willow: ['#9fb368', '#abbd76', '#91a85f'],
-    fir: ['#446e52', '#4d7656'],
-    tuft: ['#7d9947', '#8fa650'],
-    field: ['#e2c069', '#d1ab54'],
-    flowers: ['#fff6e0', '#f2c64f', '#e58c7a', '#a995d6'],
+    meadow: ['#8db843', '#7dab3e', '#a2c047', '#86b049', '#97b741'],
+    wet: ['#6ca241', '#78ad47'],
+    floor: '#5b8a3c',
+    alder: ['#3d8035', '#4d9139', '#316f34', '#5f9d3b'],
+    blossom: [],
+    willow: ['#8ab150', '#99bd57', '#7ba44b'],
+    fir: ['#2e6845', '#38744b'],
+    tuft: ['#66953a', '#7ba641'],
+    furrow: 0.1,
+    flowers: ['#e8402c', '#fffbe8', '#4c78dc', '#f8c628'],
   },
   {
-    meadow: ['#bdb167', '#b1a75f', '#c6b870', '#aca763'],
-    wet: ['#a09f5a', '#a8a661'],
-    floor: '#8f8650',
-    alder: ['#cf8f3f', '#b9753a', '#d9a94c', '#a3853f'],
-    willow: ['#cdb75c', '#d8c36c', '#bca950'],
-    fir: ['#456c50', '#4f7555'],
-    tuft: ['#a3954d', '#b3a259'],
-    field: ['#a98a5a', '#97794d'],
-    flowers: ['#e8dcb8', '#d9b05a', '#c98a5e', '#b59b6a'],
+    meadow: ['#b9a650', '#aa9c4b', '#c4ae58', '#9d994c'],
+    wet: ['#979848', '#a3a24e'],
+    floor: '#9b7434',
+    alder: ['#e27a22', '#c94e27', '#f0b232', '#a94229', '#d9942a'],
+    blossom: [],
+    willow: ['#e2c246', '#eccd54', '#d0ae3e'],
+    fir: ['#33664a', '#3d7250'],
+    tuft: ['#a18f3f', '#b59f49'],
+    furrow: 0.035,
+    flowers: ['#d99a3c', '#b56a3a'],
   },
   {
-    meadow: ['#ccd8dc', '#c1cfd6', '#d6dfdf', '#bccad2'],
-    wet: ['#b2c3c8', '#bccbcd'],
-    floor: '#cfd8d0',
-    alder: ['#8f8778', '#a0988a', '#847f74', '#aaa496'],
-    willow: ['#b3a67e', '#c0b58e', '#a69a75'],
-    fir: ['#7f9c8c', '#8ca797'],
-    tuft: ['#b7b795', '#c4c3a4'],
-    field: ['#dcdccf', '#cbc9b8'],
+    meadow: ['#e2ecf5', '#d6e3ef', '#eaf2f8', '#dce8f2'],
+    wet: ['#cbdcea', '#d5e4ef'],
+    floor: '#d0deea',
+    alder: ['#5d4a3e', '#6b5546', '#524238'],
+    blossom: [],
+    willow: ['#b39c70', '#a48d63', '#c0aa7e'],
+    fir: ['#2f6354', '#3a7261'],
+    tuft: ['#c4b277', '#a89a68'],
+    furrow: 0.03,
     flowers: [],
   },
 ];
+const SNOW = '#f5f9fd';
 const CONCRETE = ['#bdbab0', '#b2afa6', '#c6c3b8'];
 const SLATE = ['#5b6670', '#66717a', '#525d68'];
 const PEBBLE = ['#cabfa3', '#a9a594', '#dcd2b8', '#97968a'];
@@ -565,12 +597,13 @@ export function eifelLandscape(
   grain: T.Texture,
   compact: boolean,
 ) {
-  const look = SEASONS[season],
+  const climate = SEASONS[season],
+    look = LOOKS[season],
     winter = season === 3;
   const group = new T.Group();
   const time = { value: 0 };
   const shapes = makeShapes();
-  const batches = new Map<Shape, { matrix: T.Matrix4; color: T.Color }[]>();
+  const batches = new Map<Shape, Item[]>();
   const obj = new T.Object3D();
   const bars: Bar[] = [],
     obstacles: Obstacle[] = [];
@@ -608,14 +641,32 @@ export function eifelLandscape(
     add('shade', '#fff', x + r * 0.25, y, z + r * 0.12, r * 1.25, 1, r);
 
   /* Plants */
-  function alder(x: number, z: number, s: number) {
-    const c = pick(look.alder),
+  /** Broadleaf tree. In spring those in gardens and meadows can blossom, in winter all stand bare. */
+  function alder(x: number, z: number, s: number, garden = false) {
+    const c = pick(garden && look.blossom.length && rand() < 0.65 ? look.blossom : look.alder),
       yaw = rand() * 6;
+    if (winter) {
+      shade(x, z, 0.2 * s);
+      add('post', c, x, 0, z, 0.038 * s, 0.52 * s, 0.038 * s);
+      for (let k = 0; k < 6; k++) {
+        const a = yaw + k * 2.4,
+          lean = k < 4 ? 0.85 : 0.4,
+          l = (k < 4 ? 0.36 : 0.32) * s,
+          y = (0.2 + k * 0.055) * s;
+        add('post', c, x, y, z, 0.019 * s, l, 0.019 * s, a, lean);
+        // Snow rests on the outer twigs.
+        if (k % 2 === 0) {
+          const r = Math.sin(lean) * l * 0.85;
+          add('stone', SNOW, x - Math.cos(a) * r, y + Math.cos(lean) * l * 0.95, z + Math.sin(a) * r, 0.085 * s, 0.04 * s, 0.07 * s, a);
+        }
+      }
+      return;
+    }
     shade(x, z, 0.27 * s);
     add('post', '#7b6250', x, 0, z, 0.04 * s, 0.36 * s, 0.04 * s);
     add('crown', c, x, 0.5 * s, z, 0.25 * s, 0.27 * s, 0.24 * s, yaw);
     add('crown', c, x + 0.1 * s * Math.cos(yaw), 0.4 * s, z + 0.1 * s * Math.sin(yaw), 0.19 * s, 0.18 * s, 0.19 * s, yaw + 1);
-    add('crown', winter ? '#e6ecee' : c, x - 0.03 * s, 0.7 * s, z - 0.02 * s, (winter ? 0.2 : 0.165) * s, 0.17 * s, (winter ? 0.2 : 0.16) * s, yaw + 2);
+    add('crown', c, x - 0.03 * s, 0.7 * s, z - 0.02 * s, 0.165 * s, 0.17 * s, 0.16 * s, yaw + 2);
   }
   function willow(x: number, z: number, s: number) {
     const c = pick(look.willow),
@@ -623,7 +674,7 @@ export function eifelLandscape(
     shade(x, z, 0.36 * s);
     add('post', '#8a7458', x, 0, z, 0.055 * s, 0.38 * s, 0.055 * s, yaw, 0.1);
     add('willow', c, x, 0.42 * s, z, 0.34 * s, 0.31 * s, 0.33 * s, yaw);
-    add('willow', winter ? '#eef1ea' : c, x + 0.03 * s, 0.57 * s, z - 0.02 * s, 0.22 * s, 0.23 * s, 0.22 * s, yaw + 0.7);
+    add('willow', winter ? SNOW : c, x + 0.03 * s, 0.57 * s, z - 0.02 * s, 0.22 * s, 0.23 * s, 0.22 * s, yaw + 0.7);
   }
   function fir(x: number, z: number, s: number) {
     const c = pick(look.fir);
@@ -631,7 +682,7 @@ export function eifelLandscape(
     add('post', '#6d5745', x, 0, z, 0.035 * s, 0.2 * s, 0.035 * s);
     for (let i = 0; i < 3; i++) {
       const r = (0.24 - i * 0.055) * s;
-      add('fir', winter && i ? '#eef3ef' : c, x, (0.13 + i * 0.19) * s, z, r, 0.34 * s, r, i * 0.5);
+      add('fir', winter && i ? SNOW : c, x, (0.13 + i * 0.19) * s, z, r, 0.34 * s, r, i * 0.5);
     }
   }
   function grass(count: number, reach = 0.72) {
@@ -642,13 +693,23 @@ export function eifelLandscape(
         z = Math.sin(a) * r;
       const s = 0.12 + rand() * 0.09;
       add('tuft', pick(look.tuft), x, 0.026, z, s, s * 1.05, s, rand() * 6);
-      if (look.flowers.length && rand() < 0.42) {
+      if (look.flowers.length && rand() < (season === 0 ? 0.62 : season === 1 ? 0.5 : 0.3)) {
         const c = pick(look.flowers);
         for (let k = 0; k < 3; k++) {
           const f = 0.02 + rand() * 0.014;
           add('bud', c, x + (rand() - 0.5) * 0.2, 0.075 + rand() * 0.04, z + (rand() - 0.5) * 0.2, f, f, f);
         }
       }
+    }
+  }
+  /** Fallen leaves. */
+  function litter(count: number, reach = 0.78) {
+    if (season !== 2) return;
+    for (let i = 0; i < count; i++) {
+      const a = rand() * 6.283,
+        r = Math.sqrt(rand()) * reach,
+        s = 0.028 + rand() * 0.02;
+      add('bud', pick(look.alder), Math.cos(a) * r, 0.04, Math.sin(a) * r, s, 0.008, s * 0.7, rand() * 6);
     }
   }
   function reeds(x: number, z: number, count: number, spread: number, base = 0) {
@@ -723,7 +784,9 @@ export function eifelLandscape(
         pitch,
       );
   }
-  const snow = (color: string) => (winter ? '#eef2f0' : color);
+  const snow = (color: string) => (winter ? SNOW : color);
+  // Lamps are lit early in the dark season.
+  const pane = winter ? '#ffc65a' : '#5d7480';
   /** Eifel half-timbered house: plaster, dark beams, slate or clay roof, gable towards the front. */
   function house(x: number, z: number, s: number, yaw: number, roof = pick([...SLATE, '#b96a47']), base = 0.03) {
     const b = block(x, z, yaw, s, base),
@@ -740,11 +803,11 @@ export function eifelLandscape(
     b('box', beam, 0, 0.3, 0.29, 0.43, 0.024, 0.014);
     b('box', beam, 0, 0.16, 0.29, 0.43, 0.02, 0.012);
     b('box', beam, 0, 0.32, 0.29, 0.024, 0.2, 0.012);
-    for (const dx of [-0.1, 0.1]) b('box', '#5d7480', dx, 0.19, 0.291, 0.08, 0.085, 0.012);
+    for (const dx of [-0.1, 0.1]) b('box', pane, dx, 0.19, 0.291, 0.08, 0.085, 0.012);
     b('box', '#7c5a40', 0.1, 0.04, 0.291, 0.085, 0.12, 0.014);
     for (const side of [-1, 1])
       for (const dz of [-0.17, 0.02, 0.2]) {
-        b('box', '#5d7480', side * 0.21, 0.14, dz, 0.012, 0.09, 0.085);
+        b('box', pane, side * 0.21, 0.14, dz, 0.012, 0.09, 0.085);
         b('box', beam, side * 0.21, 0.04, dz + 0.09, 0.012, 0.27, 0.02);
       }
   }
@@ -765,10 +828,12 @@ export function eifelLandscape(
     b('spire', '#4d5963', 0, 0.74, 0.4, 0.31, 0.72, 0.31);
     b('post', '#e3b75a', 0, 1.44, 0.4, 0.012, 0.13, 0.012);
   }
-  const chimneys: T.Vector3[] = [];
-  function mill() {
-    const brick = '#b4614a',
-      dark = '#96503f';
+  /** Chimneys and cooling towers, each with its number and size of puffs. */
+  const smokes: { x: number; y: number; z: number; puffs: number; size: number }[] = [];
+  const smoke = (x: number, y: number, z: number, puffs: number, size = 1) =>
+    puffs && smokes.push({ x: ox + x, y: oy + y, z: oz + z, puffs, size });
+  function mill(puffs: number, brick = '#b4614a') {
+    const dark = '#96503f';
     add('patch', '#b9ab90', 0, 0.034, 0, 0.8, 1, 0.74);
     shade(0, 0, 0.62, 0.038);
     const b = block(0.05, 0.1, -0.12, 1, 0.03);
@@ -788,7 +853,63 @@ export function eifelLandscape(
     b('post', '#ae5b45', 0.42, 0.14, -0.32, 0.082, 1.5, 0.082);
     b('post', '#e8dcc0', 0.42, 1.36, -0.32, 0.078, 0.09, 0.078);
     b('post', '#7b4234', 0.42, 1.6, -0.32, 0.08, 0.07, 0.08);
-    chimneys.push(new T.Vector3(ox + 0.05 + 0.42 * Math.cos(-0.12) - 0.32 * Math.sin(-0.12), oy + 1.72, oz + 0.1 - 0.32 * Math.cos(-0.12) + 0.42 * Math.sin(0.12)));
+    smoke(0.05 + 0.42 * Math.cos(-0.12) - 0.32 * Math.sin(-0.12), 1.72, 0.1 - 0.32 * Math.cos(-0.12) + 0.42 * Math.sin(0.12), puffs);
+  }
+  /** Industrial landmarks of the valley that the player cannot switch. */
+  function works(kind: Place['works']) {
+    if (kind === 'mill' || kind === 'closed') return mill(kind === 'mill' ? 4 : 0, pick(['#a9705a', '#bd8a68', '#a65f4c']));
+    add('patch', '#b9ab90', 0, 0.034, 0, 0.8, 1, 0.74);
+    if (kind === 'power') {
+      for (const [x, z, s] of [
+        [-0.36, -0.3, 1],
+        [0.08, -0.42, 1],
+      ]) {
+        shade(x, z, 0.3 * s, 0.038);
+        for (const [y, r, h] of [
+          [0, 0.29, 0.3],
+          [0.3, 0.235, 0.3],
+          [0.6, 0.2, 0.36],
+        ])
+          add('post', '#d9d5c8', x, 0.03 + y * s, z, r * s, h * s, r * s);
+        add('post', '#8d8b83', x, 0.03 + 0.95 * s, z, 0.135 * s, 0.015, 0.135 * s);
+        smoke(x, 1.02 * s, z, 7, 1.7);
+      }
+      const b = block(0.1, 0.25, 0.15, 1, 0.03);
+      b('box', '#8f9a9c', 0, 0, 0, 0.62, 0.52, 0.34);
+      b('box', '#aab3b2', -0.42, 0, 0.02, 0.3, 0.3, 0.3);
+      b('post', '#c9c3b4', 0.4, 0, -0.02, 0.05, 1.35, 0.05);
+      b('post', '#b8523f', 0.4, 1.2, -0.02, 0.046, 0.08, 0.046);
+    } else if (kind === 'hydro') {
+      // The Art Nouveau power station at Heimbach: a hall with a high arched roof.
+      const b = block(0, 0, 0.3, 1.25, 0.03);
+      shade(0, 0, 0.42, 0.038);
+      b('box', '#efe3c6', 0, 0, 0, 0.4, 0.34, 0.72);
+      b('gable', '#efe3c6', 0, 0.34, 0, 0.4, 0.2, 0.72);
+      for (const side of [-1, 1]) {
+        b('box', snow('#5d6f66'), side * 0.11, 0.42, 0, 0.31, 0.035, 0.76, 0, side * -0.78);
+        for (const dz of [-0.24, 0, 0.24]) b('box', '#58707c', side * 0.201, 0.08, dz, 0.012, 0.2, 0.12);
+      }
+      b('box', '#58707c', 0, 0.08, 0.362, 0.22, 0.26, 0.012);
+      b('post', '#a9adab', 0.42, 0.05, 0.1, 0.05, 0.5, 0.05);
+      fir(-0.55, -0.3, 0.9);
+      fir(0.5, -0.42, 1);
+    } else {
+      // Research centre in the forest: flat white blocks around a small dome.
+      const b = block(0, 0, -0.2, 1, 0.03);
+      shade(0, 0, 0.45, 0.038);
+      b('box', '#eceae0', -0.28, 0, -0.05, 0.34, 0.42, 0.5);
+      b('box', '#6d8b97', -0.28, 0.14, 0.201, 0.3, 0.05, 0.012);
+      b('box', '#6d8b97', -0.28, 0.27, 0.201, 0.3, 0.05, 0.012);
+      b('box', '#dcdccf', 0.2, 0, -0.26, 0.5, 0.22, 0.26);
+      b('hill', '#cfd8d6', 0.25, 0, 0.18, 0.22, 0.27, 0.22);
+      for (const [x, z] of [
+        [-0.62, 0.3],
+        [0.62, -0.05],
+        [0.02, 0.6],
+        [-0.45, -0.52],
+      ])
+        alder(x, z, 0.75);
+    }
   }
   function workshop() {
     add('patch', '#bfb296', 0, 0.034, 0, 0.78, 1, 0.68);
@@ -1012,8 +1133,8 @@ export function eifelLandscape(
         cx = (x + shift) * W,
         cz = y * 1.5;
       const wet = isWater(grid, x, y);
-      const outer = t ? undefined : Math.max(-x, -y, x - 15, y - 15);
-      const base = level(t ?? ({ x, y: Math.abs(y), terrain: 'Wiese', hasRiverConnection: false } as TileData));
+      const outer = t ? undefined : Math.max(-x, -y, x - COLS + 1, y - ROWS + 1);
+      const base = level(t ?? ({ x, y, terrain: 'Wiese', hasRiverConnection: false } as TileData));
       const h = wet ? 0 : outer ? base + Math.max(0, outer - 1) * (y < 0 ? 0.16 : 0.05) : base;
       origin(cx, h, cz, 170119 + (y + 20) * 37751 + (x + 20) * 977);
       if (wet) {
@@ -1035,18 +1156,19 @@ export function eifelLandscape(
       const id = t.buildingId ?? '';
       const restoredMill = id === 'factory' && mode === 'Renaturierung';
       const forest = t.terrain === 'Auwald' || restoredMill;
-      const town = !restoredMill && (t.terrain === 'Siedlung' || (!!t.cityName && id !== 'factory'));
+      const town = t.terrain === 'Siedlung';
       const field = t.terrain === 'Acker' || id === 'intensiv_farm';
-      const rightBank = x > riverCenter(y);
-      add('body', winter ? '#e3dfd0' : pick(['#e3d3ab', '#dccba1', '#e8dab6']), 0, 0, 0, 1, 1, 1);
+      const rightBank = bankOf(x, y) > 0;
+      const crop = climate.crops[(x * 7 + y * 3) % climate.crops.length];
+      add('body', winter ? pick(['#cddae7', '#c4d3e2']) : pick(['#e3d3ab', '#dccba1', '#e8dab6']), 0, 0, 0, 1, 1, 1);
       // Fills the joints between tiles, where the river would otherwise shine through behind a wall.
-      add('body', winter ? '#a7a18f' : '#8f7f5c', 0, -h - 0.02 + Math.min(h, 0.1), 0, 1.04, 1, 1.04);
+      add('body', winter ? '#7f90a3' : '#86734c', 0, -h - 0.02 + Math.min(h, 0.1), 0, 1.04, 1, 1.04);
       add(
         'plate',
         forest
           ? look.floor
           : field
-            ? look.field[1]
+            ? crop[1]
             : town
               ? pick(look.wet)
               : pick(t.hasRiverConnection ? look.wet : look.meadow),
@@ -1058,7 +1180,7 @@ export function eifelLandscape(
         1,
       );
       let bare = !id || restoredMill;
-      if (id === 'factory' && !restoredMill) mill();
+      if (id === 'factory' && !restoredMill) mill(mode === 'Vollbetrieb' ? 9 : mode === 'Umrüstung' ? 4 : 0);
       else if (id && !restoredMill && id !== 'intensiv_farm' && id !== 'auenwald') bare = !measure(t, false);
       else if (id === 'auenwald' || id === 'intensiv_farm') bare = true;
       if (bare) {
@@ -1070,32 +1192,47 @@ export function eifelLandscape(
           house(0.42, 0.02, 0.78, 0.2);
           house(0.02, 0.42, 0.7, 1.25);
           house(0.5, 0.48, 0.5, -0.5);
-          alder(-0.6, -0.32, 0.62);
-          alder(0.42, -0.5, 0.72);
+          alder(-0.6, -0.32, 0.62, true);
+          alder(0.42, -0.5, 0.72, true);
+          litter(5);
         } else if (field) {
           const yaw = (Math.floor(rand() * 3) * Math.PI) / 3;
           for (let i = -6; i <= 6; i++) {
             const d = i * 0.118;
-            add('box', i % 2 ? look.field[0] : look.field[1], d * Math.cos(yaw), 0.02, -d * Math.sin(yaw), 0.085, 0.05 + (i % 2 ? 0.015 : 0), 1.52 - Math.abs(d) * 1.05, yaw);
+            add('box', crop[i % 2 ? 0 : 1], d * Math.cos(yaw), 0.02, -d * Math.sin(yaw), 0.085, look.furrow + (i % 2 ? 0.015 : 0), 1.52 - Math.abs(d) * 1.05, yaw);
           }
+          // Straw bales on the fields that have already been harvested
+          if (season === 1 && !id && (x + y * 2) % 3 === 0)
+            for (const [bx, bz] of [
+              [-0.3, 0.2],
+              [0.28, 0.34],
+              [0.12, -0.36],
+            ])
+              add('post', '#ffdf8a', bx - 0.09, 0.2, bz, 0.095, 0.18, 0.095, 0.5, -Math.PI / 2);
           if (id === 'intensiv_farm') house(0.3, -0.3, 0.85, 0.5, '#a9563f', 0.06);
         } else if (forest || id === 'auenwald') {
           // Behind the wall only a thin row of trees survives; a free bank carries dense forest.
           const thin = walled.has(x + ',' + y);
-          const count = id === 'totholz' || id === 'biber_station' ? 5 : thin ? 5 : 9;
+          const upland = !t.hasRiverConnection;
+          const count = id === 'totholz' || id === 'biber_station' ? 5 : thin ? 5 : upland ? (compact ? 5 : 7) : 9;
           for (let i = 0; i < count; i++) {
             const a = i * 2.4 + rand() * 0.4 + x,
               r = Math.sqrt((i + 0.35) / count) * (thin ? 0.6 : 0.72);
             const px = Math.cos(a) * r,
               pz = Math.sin(a) * r,
-              s = (thin ? 0.75 : 0.88) + rand() * 0.42;
+              s = (thin ? 0.75 : upland ? 1.02 : 0.88) + rand() * 0.42;
             const kind = rand();
-            if (kind < (rightBank ? 0.2 : 0.36)) willow(px, pz, s);
-            else if (kind > 0.9 - Math.max(0, y - 10) * 0.05) fir(px, pz, s);
+            if (!upland && kind < (rightBank ? 0.2 : 0.36)) willow(px, pz, s);
+            else if (kind > 0.9 - Math.max(0, y - 18) * 0.035) fir(px, pz, s);
             else alder(px, pz, s);
           }
-          grass(compact ? 2 : 4, 0.8);
-        } else if (t.terrain === 'Gewerbe') workshop();
+          if (!upland) grass(compact ? 2 : 4, 0.8);
+          litter(compact ? 5 : 9);
+        } else if (t.terrain === 'Gewerbe') {
+          const place = placeAt(x, y);
+          if (place?.works) works(place.works);
+          else workshop();
+        }
         else if (site.includes(t)) {
           add('patch', '#8d6f54', 0, 0.034, 0, 0.82, 1, 0.76, x);
           tracks(0.35 + y * 0.12);
@@ -1107,7 +1244,9 @@ export function eifelLandscape(
           grass(compact ? 8 : 16);
           if (rand() < 0.55) {
             const a = rand() * 6.28;
-            (rand() < 0.6 ? alder : rand() < 0.5 ? fir : willow)(Math.cos(a) * 0.5, Math.sin(a) * 0.5, 0.75 + rand() * 0.35);
+            const plant: typeof alder = rand() < 0.6 ? alder : rand() < 0.5 ? fir : willow;
+            plant(Math.cos(a) * 0.5, Math.sin(a) * 0.5, 0.75 + rand() * 0.35, true);
+            litter(4);
           }
           if (rand() < 0.3) add('stone', '#b3ad9b', rand() * 0.7 - 0.35, 0.045, rand() * 0.7 - 0.35, 0.1, 0.075, 0.085, rand() * 6);
         }
@@ -1140,7 +1279,7 @@ export function eifelLandscape(
     const dx = Math.cos(a),
       dz = Math.sin(a),
       top = level(t) + 0.11;
-    const open = Math.abs(y - site[0]?.y) < 1 && side === 2;
+    const open = t === site[0];
     for (let k = 0; k < 2; k++) {
       const along = k ? 0.25 : -0.25;
       const px = dx * 0.92 - dz * along,
@@ -1157,15 +1296,20 @@ export function eifelLandscape(
     }
   }
 
-  /* Fixed landmarks on the river, placed along its course: row and metres left (-) or right (+). */
-  const onRiver = (row: number, side: number, y = 0) => {
-    const x = riverX(row),
-      slope = (riverX(row + 0.2) - x) / 0.3,
-      n = Math.hypot(1, slope);
-    origin(x + side / n, y, row * 1.5 - (side * slope) / n, Math.round(row * 100));
-    return Math.atan(slope);
+  /* Fixed landmarks in the river: on a water tile, shifted to the left (-) or right (+) bank. */
+  const onRiver = (x: number, y: number, side: number) => {
+    const [cx, cz] = center(x, y);
+    let at = 1;
+    const distance = (i: number) => Math.hypot(RIVER[i][0] - cx, RIVER[i][1] - cz);
+    for (let i = 2; i < RIVER.length - 1; i++) if (distance(i) < distance(at)) at = i;
+    const ex = RIVER[at + 1][0] - RIVER[at - 1][0],
+      ez = RIVER[at + 1][1] - RIVER[at - 1][1],
+      n = Math.hypot(ex, ez);
+    origin(cx - (ez / n) * side, 0, cz + (ex / n) * side, 5077 + x * 977 + y * 7919);
+    // Along the current, as seen in the direction of the z axis.
+    return Math.atan(ex / (ez || 1e-6));
   };
-  const free = (row: number) => !grid[Math.round(row)].some((t) => t.terrain === 'Water' && natural(t.buildingId ?? ''));
+  const free = (x: number, y: number) => !grid[y][x].buildingId;
   const animations: ((t: number) => void)[] = [];
   const parts = {
     box: new T.BoxGeometry().translate(0, 0.5, 0),
@@ -1178,7 +1322,9 @@ export function eifelLandscape(
     uField: { value: null },
     uBounds: { value: new T.Vector4(BOUNDS.x0, BOUNDS.z0, BOUNDS.x1, BOUNDS.z1) },
     // Mixed in after tone mapping, exactly like the clear colour behind the scene.
-    uMist: { value: new T.Color().setStyle(MIST, T.LinearSRGBColorSpace) },
+    uMist: { value: new T.Color().setStyle(climate.mist, T.LinearSRGBColorSpace) },
+    uIce: { value: winter ? 1 : 0 },
+    uStream: { value: new T.Color(climate.water) },
   };
   const matte = patch(new T.MeshStandardMaterial({ roughness: 0.9, flatShading: true }), 'matte', shared);
   const propMaterials = new Map<string, T.MeshStandardMaterial>();
@@ -1196,40 +1342,55 @@ export function eifelLandscape(
     }
   };
 
-  // Gravel bar with the heron
-  let bend = onRiver(9.75, -0.62);
-  bars.push({ x: ox, z: oz, rx: 0.62, rz: 1.2, yaw: bend });
-  pebbles(0, 0, compact ? 26 : 46, 1.15, 0.005);
-  pebbles(-0.1, 0.6, 16, 0.7, 0.005);
-  reeds(-0.25, -0.75, 7, 0.45);
-  boulder(0.5, 0.95, 0.09);
-  const bird = heron(make);
-  bird.root.position.set(ox + 0.12, 0.01, oz + 0.12);
-  bird.root.rotation.y = -0.35;
-  bird.root.scale.setScalar(1.2);
-  group.add(bird.root);
-  animations.push(bird.animate);
-  // Fallen trees in the current
-  bend = onRiver(7.7, 0.72);
-  log(0, 0, 1.25, 0.5 + bend);
-  log(-0.12, 0.3, 0.7, -0.35 + bend);
-  boulder(0.42, 0.34, 0.1);
-  onRiver(3.4, -0.5);
-  log(0, 0, 0.95, 2.2);
-  // Lower gravel island: the channel to its left is a quiet side arm with water lilies
-  bend = onRiver(14, -0.35);
-  if (free(14)) {
-    bars.push({ x: ox, z: oz, rx: 0.52, rz: 1.75, yaw: bend });
-    pebbles(0, 0, 34, 1.1, 0.005);
-    reeds(-0.2, -0.6, 8, 0.6);
-    reeds(0.1, 0.9, 6, 0.5);
-    willow(0.05, 0.1, 0.8);
+  // Gravel bar with the heron, just above the mill
+  let bend = onRiver(14, 19, -0.3);
+  if (free(14, 19)) {
+    bars.push({ x: ox, z: oz, rx: 0.5, rz: 0.8, yaw: bend });
+    pebbles(0, 0, compact ? 24 : 40, 0.95, 0.005);
+    reeds(-0.25, -0.4, 7, 0.4);
+    boulder(0.45, 0.5, 0.09);
+    const bird = heron(make);
+    bird.root.position.set(ox + 0.1, 0.01, oz + 0.1);
+    bird.root.rotation.y = -0.35;
+    bird.root.scale.setScalar(1.2);
+    group.add(bird.root);
+    animations.push(bird.animate);
   }
-  onRiver(13.9, -1.45);
-  lilies(0, 0, 16, 1.2);
-  onRiver(11.4, -1.12);
-  lilies(0, 0, 7, 0.55);
-  reeds(-0.25, 0.2, 5, 0.4);
+  // Fallen trees in the current
+  for (const [x, y, side, turn] of [
+    [14, 17, 0.2, 0.5],
+    [15, 22, -0.2, -0.4],
+    [11, 11, 0.2, 2.2],
+    [3, 2, 0.1, 0.7],
+  ]) {
+    bend = onRiver(x, y, side);
+    if (!free(x, y)) continue;
+    log(0, 0, 1.05, turn + bend);
+    log(-0.12, 0.3, 0.6, turn - 0.8 + bend);
+    boulder(0.4, 0.34, 0.09);
+  }
+  // Gravel islands above Obermaubach and below Heimbach
+  for (const [x, y] of [
+    [13, 25],
+    [14, 28],
+  ]) {
+    bend = onRiver(x, y, 0);
+    if (!free(x, y)) continue;
+    bars.push({ x: ox, z: oz, rx: 0.4, rz: 0.85, yaw: bend });
+    pebbles(0, 0, 24, 0.8, 0.005);
+    reeds(-0.1, -0.35, 7, 0.45);
+    willow(0.05, 0.1, 0.72);
+  }
+  // Water lilies in the quiet water of the reservoirs and an oxbow near Jülich
+  for (const [x, y, count] of [
+    [12, 24, 14],
+    [10, 31, 14],
+    [9, 32, 9],
+    [8, 9, 7],
+  ]) {
+    onRiver(x, y, -0.35);
+    if (free(x, y)) lilies(0, 0, count, 0.9);
+  }
 
   // Excavator on the building site
   if (site[0]) {
@@ -1243,14 +1404,14 @@ export function eifelLandscape(
   }
 
   // Low wooded hills behind the northern edge
-  for (let i = 0; i < 16; i++) {
+  for (let i = 0; i < 19; i++) {
     const hx = -8 + i * 2.7,
       hz = -4.6 - (i % 3) * 1.5;
     origin(hx, -0.2, hz, 5150 + i);
     const w = 2.6 + rand() * 1.2;
     // The river needs its gap between the hills.
-    if (Math.abs(hx - riverX(hz / 1.5)) < w + 0.9) continue;
-    add('hill', pick(winter ? look.meadow : ['#9caf77', '#8fa572', '#a8b783']), 0, 0, 0, w, 1.7 + (i % 3) * 0.5, 2);
+    if (Math.abs(riverAt(hx, hz)) < w + 0.9) continue;
+    add('hill', pick(look.meadow), 0, 0, 0, w, 1.7 + (i % 3) * 0.5, 2);
     for (let k = 0; k < (compact ? 7 : 14); k++) {
       const a = rand() * 6.28,
         r = rand() * 0.75;
@@ -1288,20 +1449,21 @@ export function eifelLandscape(
       geometry.dispose();
       continue;
     }
-    const batch = new T.InstancedMesh(geometry, materialOf[shape] ?? matte, items.length);
-    items.forEach(({ matrix, color }, i) => {
-      batch.setMatrixAt(i, matrix);
-      if (shape !== 'shade') batch.setColorAt(i, color);
-    });
-    batch.castShadow = !flat.has(shape);
-    batch.receiveShadow = shape !== 'shade';
-    batch.frustumCulled = false;
-    batch.name = shape;
-    group.add(batch);
+    for (const part of regions(items)) {
+      const batch = new T.InstancedMesh(geometry, materialOf[shape] ?? matte, part.length);
+      part.forEach(({ matrix, color }, i) => {
+        batch.setMatrixAt(i, matrix);
+        if (shape !== 'shade') batch.setColorAt(i, color);
+      });
+      batch.castShadow = !flat.has(shape);
+      batch.receiveShadow = shape !== 'shade';
+      batch.name = shape;
+      group.add(batch);
+    }
   }
 
   const river = new T.Mesh(
-    new T.PlaneGeometry(FIELD.w - 4, FIELD.h - 4)
+    new T.PlaneGeometry(FIELD.w - 2, FIELD.h - 2)
       .rotateX(-Math.PI / 2)
       .translate(FIELD.x + FIELD.w / 2, 0, FIELD.z + FIELD.h / 2),
     patch(new T.MeshStandardMaterial({ roughness: 0.4 }), 'water', shared, WATER, WATER_SURFACE),
@@ -1310,32 +1472,32 @@ export function eifelLandscape(
   river.receiveShadow = true;
   group.add(river);
 
-  // Smoke: busy at full operation, thin during the conversion, none once the mill stands still
-  const puffs = mode === 'Vollbetrieb' ? 9 : mode === 'Umrüstung' ? 4 : 0;
-  if (puffs && chimneys.length) {
-    const smoke = new T.InstancedMesh(
+  // Smoke: Schoellershammer is busy at full operation, thin during the conversion and still afterwards
+  const puffs = smokes.flatMap((from) => Array.from({ length: from.puffs }, (_, i) => ({ from, i })));
+  if (puffs.length) {
+    const clouds = new T.InstancedMesh(
       new T.IcosahedronGeometry(1, 2),
       patch(new T.MeshStandardMaterial({ color: '#efe8da', transparent: true, opacity: 0.7, depthWrite: false, roughness: 1 }), 'smoke', shared),
-      puffs,
+      puffs.length,
     );
-    smoke.frustumCulled = false;
-    smoke.name = 'smoke';
-    group.add(smoke);
+    clouds.frustumCulled = false;
+    clouds.name = 'smoke';
+    group.add(clouds);
     const matrix = new T.Matrix4();
     animations.push((t) => {
-      for (let i = 0; i < puffs; i++) {
-        const age = (t * 0.11 + i / puffs) % 1,
-          s = 0.055 + age * 0.19;
+      puffs.forEach(({ from, i }, at) => {
+        const age = (t * 0.11 + i / from.puffs) % 1,
+          s = (0.055 + age * 0.19) * from.size;
         const size = s * Math.min(1, age * 9) * Math.min(1, (1 - age) * 3.2);
         matrix.makeScale(size, size * 0.86, size);
         matrix.setPosition(
-          chimneys[0].x + age * 0.75 + Math.sin(i * 2.1 + t * 0.5) * 0.05 * age,
-          chimneys[0].y + age * 1.15,
-          chimneys[0].z - age * 0.3,
+          from.x + age * 0.75 + Math.sin(i * 2.1 + t * 0.5) * 0.05 * age,
+          from.y + age * 1.15,
+          from.z - age * 0.3,
         );
-        smoke.setMatrixAt(i, matrix);
-      }
-      smoke.instanceMatrix.needsUpdate = true;
+        clouds.setMatrixAt(at, matrix);
+      });
+      clouds.instanceMatrix.needsUpdate = true;
     });
   }
   for (const at of rotors) {
@@ -1369,8 +1531,15 @@ export function eifelLandscape(
     group.add(sprite);
     animations.push((t) => (sprite.position.x = x + Math.sin(t * 0.07 + x) * 0.8));
   };
-  for (let i = 0; i < 7; i++) veil(-3 + i * 5.4, 1.4 + (i % 2) * 0.5, -3 - (i % 3) * 1.2, 10, 1.9, 0.6);
-  for (const row of [0.6, 2.6, 4.7]) veil(riverX(row), 0.7, row * 1.5, 4.6, 1.5, 0.2);
+  for (let i = 0; i < 9; i++) veil(-3 + i * 5.4, 1.4 + (i % 2) * 0.5, -3 - (i % 3) * 1.2, 10, 1.9, 0.6);
+  for (const [x, y] of [
+    [2, 0],
+    [3, 3],
+    [6, 5],
+  ]) {
+    const [cx, cz] = center(x, y);
+    veil(cx, 0.7, cz, 4.6, 1.5, 0.2);
+  }
 
   /* Selection and hover: a softly glowing ring lying on the tile */
   const ringShape = new T.BufferGeometry(),

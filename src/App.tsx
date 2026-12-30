@@ -31,7 +31,9 @@ import { GameEndScreen } from './components/GameEndScreen';
 import { Playfield } from './components/Playfield';
 import { EventModal } from './components/EventModal';
 import { ResumeDialog } from './components/ResumeDialog';
-import { clearSave, loadGame, saveGame } from './save';
+import { clearSave, hasOldSave, loadGame, saveGame } from './save';
+import { reach, START } from './rurtal';
+import { seasonYear } from './seasons';
 import {
   choiceAvailable,
   continuityScore,
@@ -58,7 +60,6 @@ import {
   GameNotificationDetail,
 } from './components/GameFeedbackOverlay';
 
-const SEASONS = ['FRÜHJAHR', 'SOMMER', 'HERBST', 'WINTER'];
 
 export default function App() {
   const [design, setDesign] = useState(initialDesign);
@@ -75,7 +76,7 @@ export default function App() {
 
   const [cards, setCards] = useState<ActionCard[]>(INITIAL_ACTION_CARDS);
   const [selectedCardId, setSelectedCardId] = useState<string | null>(null);
-  const [selectedCoord, setSelectedCoord] = useState<{ gx: number; gy: number } | null>({ gx: 10, gy: 8 });
+  const [selectedCoord, setSelectedCoord] = useState<{ gx: number; gy: number } | null>({ gx: START.x, gy: START.y });
 
   const [researchNodes, setResearchNodes] = useState<ResearchNode[]>(RESEARCH_TECH_TREE);
   const [speciesList, setSpeciesList] = useState<Species[]>(BIOTOP_SPECIES);
@@ -98,7 +99,9 @@ export default function App() {
 
   // Modals / Overlays
   const [activeEvent, setActiveEvent] = useState<ClimateEvent | null>(null);
-  const [notice, setNotice] = useState('');
+  const [notice, setNotice] = useState(() =>
+    hasOldSave() ? 'Neue Karte: Deine alte Partie passt nicht mehr darauf. Du startest ein neues Spiel.' : '',
+  );
   const [pendingFeedback, setPendingFeedback] = useState<GameNotification | null>(null);
   const [stagedAction, setStagedAction] = useState<
     | {
@@ -113,7 +116,7 @@ export default function App() {
   >(null);
   useEffect(() => {
     if (!notice) return;
-    const timeout = setTimeout(() => setNotice(''), 3200);
+    const timeout = setTimeout(() => setNotice(''), Math.max(3200, notice.length * 80));
     return () => clearTimeout(timeout);
   }, [notice]);
 
@@ -154,7 +157,7 @@ export default function App() {
 
       if (sp.name.includes('Bachforelle')) {
         // Boosted by Gravel Kieslaichbett & water quality of Upper segment
-        const upperWaterCells = cells.filter((t) => t.y > 10 && t.terrain === 'Water');
+        const upperWaterCells = cells.filter((t) => reach(t.y) === 'Oberlauf' && t.terrain === 'Water');
         const avgUpperWrrl =
           upperWaterCells.reduce((acc, c) => acc + c.wrrl_quality, 0) / (upperWaterCells.length || 1);
         const wrrlCheck = avgUpperWrrl < 2.5;
@@ -563,7 +566,7 @@ export default function App() {
     setPendingFeedback({
       type: 'season',
       title: 'Quartal abgeschlossen!',
-      subtitle: `${SEASONS[stats.season]} ${stats.year} erfolgreich beendet`,
+      subtitle: `${seasonYear(stats)} beendet, jetzt kommt ${seasonYear(turn.stats)}`,
       icon: currentSeasonIcon,
       badgeText: `BERICHT RUNDE ${stats.round}`,
       details,
@@ -590,6 +593,7 @@ export default function App() {
     <div className="game" data-design={design}>
       {grid.length > 0 && (
         <Playfield
+          calm={!pendingFeedback && !activeEvent && !offer}
           design={design}
           chooseDesign={chooseDesign}
           grid={grid}
@@ -649,7 +653,7 @@ export default function App() {
           speciesList={speciesList}
           onRestart={() => {
             setGrid(createGrid());
-            setSelectedCoord({ gx: 10, gy: 8 });
+            setSelectedCoord({ gx: START.x, gy: START.y });
             setActiveOverlay('none');
             setNotice('');
             setStats(initialStats());

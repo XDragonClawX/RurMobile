@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Undo2,
   Palette,
@@ -25,7 +25,7 @@ import {
   Sun,
   Snowflake,
   Flower2,
-  LeafyGreen,
+  Leaf,
   MapPin,
   Landmark,
   Droplets,
@@ -39,7 +39,9 @@ import {
 } from 'lucide-react';
 import type { ActionCard, BuildingType, GameStats, Quest, ResearchNode, Species, TileData } from '../types';
 import { BALANCE, BUILDINGS_CATALOG, getEffectiveCost, FACTORY_MODES, TUTORIAL_STEPS } from '../gameData';
-import { terrainName } from '../rules';
+import { terrainName, tileName } from '../rules';
+import { reach } from '../rurtal';
+import { SEASONS, seasonYear } from '../seasons';
 import { RurMap } from './RurMap';
 import { designs, designKeys, type Design } from '../design';
 import '../design.css';
@@ -68,6 +70,8 @@ interface Props {
   onTurn: () => void;
   onUndo: () => void;
   canUndo: boolean;
+  /** No dialog covers the map. */
+  calm: boolean;
 }
 const actions = {
   FUNDING: [Landmark, 'Förderung', 0],
@@ -99,8 +103,57 @@ const panels = {
   build: [Hammer, 'Maßnahmen'],
 } as const;
 type Panel = keyof typeof panels;
-const seasons = ['Frühjahr', 'Sommer', 'Herbst', 'Winter'];
-const region = (y: number) => (y > 10 ? 'Oberlauf' : y >= 5 ? 'Mittellauf' : 'Unterlauf');
+const seasonIcons = [Flower2, Sun, Leaf, Snowflake];
+/** The year as a ring of four quarters around the symbol of the current one. */
+function SeasonDial({ season }: { season: number }) {
+  const Icon = seasonIcons[season];
+  return (
+    <span className="rur-dial" style={{ color: SEASONS[season].color }} aria-hidden>
+      <svg viewBox="0 0 40 40">
+        {SEASONS.map((s, i) => (
+          <circle
+            key={s.name}
+            cx="20"
+            cy="20"
+            r="17.5"
+            pathLength="100"
+            stroke={s.color}
+            className={i === season ? 'now' : ''}
+            strokeDasharray="19 81"
+            transform={`rotate(${i * 90 - 84} 20 20)`}
+          />
+        ))}
+      </svg>
+      <Icon />
+    </span>
+  );
+}
+/** Greets the new season once nothing covers the map any more. */
+function SeasonBanner({ season, year, calm }: { season: number; year: number; calm: boolean }) {
+  const greeted = useRef(season);
+  const [shown, setShown] = useState(false);
+  useEffect(() => {
+    if (!calm || greeted.current === season) return;
+    greeted.current = season;
+    setShown(true);
+    const timeout = setTimeout(() => setShown(false), 3000);
+    return () => {
+      clearTimeout(timeout);
+      setShown(false);
+    };
+  }, [season, calm]);
+  if (!shown) return null;
+  const Icon = seasonIcons[season];
+  return (
+    <div className="rur-season" style={{ '--season': SEASONS[season].color } as React.CSSProperties} aria-hidden>
+      <Icon />
+      <div>
+        <strong>{seasonYear({ season, year })}</strong>
+        <span>{SEASONS[season].motto}</span>
+      </div>
+    </div>
+  );
+}
 const overlayKeys = {
   wrrl: ['< 2,5', '2,5 bis 3,5', 'ab 3,5'],
   ffh: ['ab 65', '40 bis 64', 'unter 40'],
@@ -163,7 +216,6 @@ export function Playfield(p: Props) {
     p.onBuild(null);
     setPanel(panel === next ? null : next);
   };
-  const Season = [Flower2, Sun, LeafyGreen, Snowflake][s.season];
   const cost = (b: BuildingType) => getEffectiveCost(b, card.strength, nodes, p.grid);
   const unlocked = (id: string) => nodes.some((n) => n.id === id && n.unlocked);
   const activeCategory =
@@ -199,11 +251,9 @@ export function Playfield(p: Props) {
           RurNova
         </div>
         <div className="rur-date">
-          <Season />
+          <SeasonDial season={s.season} />
           <div>
-            <strong>
-              {seasons[s.season]} {s.year}
-            </strong>
+            <strong>{seasonYear(s)}</strong>
             <small>Runde {s.round} / 60</small>
           </div>
         </div>
@@ -292,6 +342,7 @@ export function Playfield(p: Props) {
             if (!building) setPanel('field');
           }}
         />
+        <SeasonBanner season={s.season} year={s.year} calm={p.calm && !panel} />
         {!panel && !building && (
           <button className="rur-goal" onClick={() => open('quests')}>
             <strong>
@@ -351,7 +402,7 @@ export function Playfield(p: Props) {
             <header>
               <h2>
                 {panel === 'field' && t
-                  ? t.cityName || terrainName(t.terrain)
+                  ? t.cityName || tileName(t)
                   : panel === 'build'
                     ? card.name
                     : panels[panel][1]}
@@ -364,7 +415,7 @@ export function Playfield(p: Props) {
               {panel === 'field' && t && (
                 <>
                   <p>
-                    {region(t.y)} · Feld {t.x} / {t.y} · {terrainName(t.terrain)}
+                    {reach(t.y)} · Feld {t.x} / {t.y} · {tileName(t)}
                   </p>
                   {t.buildingId && (
                     <h3>
