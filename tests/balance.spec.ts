@@ -49,3 +49,25 @@ test('Einnahmen lohnen sich, wachsen aber nicht unbegrenzt', () => {
   expect(result.goalRound).toBeGreaterThanOrEqual(15);
   expect(result.budget).toBeLessThan(600);
 });
+
+for (const level of ['easy', 'hard', 'expert'] as const)
+  for (const name of ['idleBest', 'toggle'] as const)
+    test('Ohne Bauten kein Sieg auf ' + level + ': ' + name, () => {
+      expect(simulate(name, games, level).winRate).toBe(0);
+    });
+
+test('Leicht verzeiht planloses Renaturieren', () => {
+  expect(simulate('casual', games, 'easy').winRate).toBeGreaterThan(0.95);
+});
+
+test('Schwer verlangt einen Plan', () => {
+  expect(simulate('casual', games, 'hard').winRate).toBeLessThan(0.6);
+  const result = simulate('planner', games, 'hard');
+  expect(result.winRate).toBeGreaterThan(0.9);
+  expect(result.goalRound).toBeGreaterThan(33);
+});
+
+test('Experte verlangt frühe Einnahmen, ist damit aber schaffbar', () => {
+  expect(simulate('planner', games, 'expert').winRate).toBeLessThan(0.35);
+  expect(simulate('investor', games, 'expert').winRate).toBeGreaterThan(0.9);
+});

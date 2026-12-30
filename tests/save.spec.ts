@@ -1,6 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
+import { enter, experienced } from './start';
 
 test.use({
+  storageState: experienced,
   channel: process.platform === 'win32' ? 'msedge' : undefined,
   launchOptions: { args: ['--enable-unsafe-swiftshader'] },
   viewport: { width: 800, height: 640 },
@@ -10,7 +12,10 @@ test.use({
 const KEY = 'rurnova-save';
 const budget = (page: Page) => page.getByTitle('Budget').locator('b');
 const round = (page: Page) => page.locator('.rur-date small');
-const resume = (page: Page) => page.getByRole('dialog', { name: 'Willkommen zurück' });
+const resume = (page: Page) =>
+  page
+    .getByRole('dialog', { name: 'RurNova' })
+    .filter({ has: page.getByRole('button', { name: 'Fortsetzen' }) });
 const stored = (page: Page) => page.evaluate((key) => localStorage.getItem(key), KEY);
 const luck = (page: Page, value: number) =>
   page.evaluate((v) => {
@@ -18,6 +23,7 @@ const luck = (page: Page, value: number) =>
   }, value);
 async function open(page: Page) {
   await page.goto('http://127.0.0.1:3000');
+  await enter(page);
   await expect(budget(page)).toBeVisible();
 }
 async function endRound(page: Page) {
@@ -40,6 +46,7 @@ test('Fortsetzen stellt die ganze Partie wieder her', async ({ page }) => {
   await open(page);
   await luck(page, 0.99);
   await page.getByTitle('Bilanz').click();
+  await page.locator('.rur-sheet').getByRole('button', { name: /^Schoellershammer/ }).click();
   await page.getByRole('button', { name: /^Umrüstung/ }).click();
   await page.getByTitle('Technologien').click();
   await page.getByRole('button', { name: /^Sohlgleiten-Technologie/ }).click();
@@ -87,12 +94,14 @@ test('Neues Spiel ersetzt den alten Stand erst mit dem ersten Zug', async ({ pag
   await endRound(page);
   await page.reload();
   await page.getByRole('button', { name: 'Neues Spiel' }).click();
+  await page.getByRole('button', { name: 'Spiel starten' }).click();
   await expect(round(page)).toHaveText('Runde 1 / 60');
   await expect(budget(page)).toHaveText('25 €');
   // Clicked by mistake: the old game is still there.
   await page.reload();
   await expect(resume(page)).toContainText('Runde 3 / 60');
   await page.getByRole('button', { name: 'Neues Spiel' }).click();
+  await page.getByRole('button', { name: 'Spiel starten' }).click();
   await luck(page, 0.99);
   await endRound(page);
   await page.reload();
@@ -102,7 +111,7 @@ test('Neues Spiel ersetzt den alten Stand erst mit dem ersten Zug', async ({ pag
 test('Ohne Zug wird nichts gespeichert', async ({ page }) => {
   await open(page);
   await page.reload();
-  await expect(budget(page)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Spiel starten' })).toBeVisible();
   await expect(resume(page)).toBeHidden();
   expect(await stored(page)).toBeNull();
 });
@@ -222,4 +231,20 @@ test('Blockierter Speicher wird gemeldet und das Spiel läuft weiter', async ({ 
   await expect(page.getByRole('status')).toContainText('nicht gespeichert');
   await endRound(page);
   await expect(round(page)).toHaveText('Runde 3 / 60');
+});
+
+test('Alte Spielstände ohne Stufe laufen auf Normal weiter, unbekannte Stufen nicht', async ({ page }) => {
+  await open(page);
+  await luck(page, 0.99);
+  await endRound(page);
+  await tamper(page, (save) => delete save.stats.difficulty);
+  await page.reload();
+  await expect(resume(page)).toContainText('Normal · Runde 2 / 60');
+  await page.getByRole('button', { name: 'Fortsetzen' }).click();
+  await endRound(page);
+  await expect(budget(page)).toHaveText('43 €');
+  await tamper(page, (save) => (save.stats.difficulty = 'gibt_es_nicht'));
+  await page.reload();
+  await expect(page.getByRole('button', { name: 'Spiel starten' })).toBeVisible();
+  await expect(resume(page)).toBeHidden();
 });

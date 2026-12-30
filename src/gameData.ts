@@ -3,13 +3,12 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { BuildingType, ActionCard, ResearchNode, Quest, ClimateEvent, Species, TerrainType, TileData } from './types';
+import { BuildingType, ActionCard, Difficulty, ResearchNode, Quest, ClimateEvent, Species, TerrainType, TileData } from './types';
 
 /** Central tuning values. Check changes with `npm run balance`. */
 export const BALANCE = {
   /** All three must hold at the end of 2040. */
   goals: { water: 65, acceptance: 55, continuity: 60 },
-  baseIncome: 3,
   /** Funding card: base + strength. */
   fundingBase: 1,
   /** Continuity points per fish pass, ramp or reconnected oxbow. */
@@ -24,6 +23,53 @@ export const BALANCE = {
   riverPressure: 0.00006,
   /** Chance of an event per quarter: base + climate risk (in %) * perRisk. */
   events: { base: 0.15, perRisk: 0.004 },
+};
+
+/**
+ * The goals are the same on every level. More events are no way to make the game harder:
+ * good answers gain water quality and acceptance, so a careful player wins more often with them.
+ * Win rates per level: npm run balance -- 300 hard
+ */
+export const DIFFICULTIES: Record<
+  Difficulty,
+  {
+    label: string;
+    note: string;
+    startBudget: number;
+    /** € per quarter on top of factory and measures. */
+    baseIncome: number;
+    /** Multiplies BALANCE.riverPressure. */
+    pressure: number;
+  }
+> = {
+  easy: {
+    label: 'Leicht',
+    note: 'Viel Geld, und der Fluss verzeiht Fehler.',
+    startBudget: 35,
+    baseIncome: 5,
+    pressure: 0.5,
+  },
+  normal: {
+    label: 'Normal',
+    note: 'Das Geld reicht, wenn du regelmäßig baust.',
+    startBudget: 25,
+    baseIncome: 3,
+    pressure: 1,
+  },
+  hard: {
+    label: 'Schwer',
+    note: 'Das Geld ist knapp, du brauchst einen Plan.',
+    startBudget: 20,
+    baseIncome: 2,
+    pressure: 1.5,
+  },
+  expert: {
+    label: 'Experte',
+    note: 'Ohne frühe Einnahmen kaum zu schaffen.',
+    startBudget: 20,
+    baseIncome: 0,
+    pressure: 2,
+  },
 };
 
 export const BUILDINGS_CATALOG: BuildingType[] = [
@@ -608,7 +654,7 @@ export const FACTORY_MODES: Record<FactoryModeKey, FactoryModeDefinition> = {
     acceptanceLevel: +5,
     switchCost: 0,
     cooldownRounds: 2,
-    description: '+2 € und +1 🧪 je Quartal, +5 Akzeptanz, keine Gewässerschäden mehr',
+    description: '+2 € und +1 Forschungspunkt je Quartal, +5 Akzeptanz, keine Gewässerschäden mehr',
     flavor: 'Moderne Filteranlagen und ressourceneffiziente Kreisprozesse werden etabliert und schonen die Rur.'
   },
   Stilllegung: {
@@ -648,13 +694,16 @@ export function getEffectiveCost(...args: Parameters<typeof buildingPrice>): num
   return buildingPrice(...args).cost;
 }
 
+/** What a stronger action card takes off every measure, in €. */
+export const cardDiscount = (strength: number) => (strength >= 5 ? 2 : strength >= 3 ? 1 : 0);
+
 export function buildingPrice(
   building: BuildingType,
   buildCardStrength: number,
   unlockedNodes: ResearchNode[],
   grid: TileData[][]
 ) {
-  const strDiscount = buildCardStrength >= 5 ? 2 : buildCardStrength >= 3 ? 1 : 0;
+  const strDiscount = cardDiscount(buildCardStrength);
   const researchDiscount = unlockedNodes
     .filter(n => n.unlocked && n.buildingCostReduction?.buildingId === building.id)
     .reduce((sum, n) => sum + (n.buildingCostReduction?.reduction ?? 0), 0);
@@ -700,12 +749,20 @@ export const TUTORIAL_STEPS = [
     text: 'Renaturiere die Rur bis Ende 2040. Für den Sieg brauchst du am Ende mindestens 65 % Gewässergüte, 60 % Durchgängigkeit und 55 % Akzeptanz. Du hast 60 Quartale Zeit.'
   },
   {
+    title: 'Einführung',
+    text: 'Infoboxen führen dich durch das erste Quartal. Du schaltest sie im Hauptmenü vor jedem neuen Spiel ein oder aus und kannst sie jederzeit schließen.'
+  },
+  {
+    title: 'Schwierigkeit',
+    text: 'Vor jedem neuen Spiel wählst du im Hauptmenü eine Stufe. Sie bestimmt dein Startgeld, die Grundeinnahmen und wie schnell der Fluss ohne Maßnahmen leidet. Die Ziele sind überall gleich. Während einer Partie bleibt die Stufe fest.'
+  },
+  {
     title: 'Aktionen pro Quartal',
     text: 'Förderung und Forschung kannst du jeweils einmal pro Quartal ausspielen. Bauen, Pflanzen und Wasser bleiben beliebig oft nutzbar, solange dein Budget reicht.'
   },
   {
     title: 'Stärke der Aktionskarten',
-    text: 'Gespielte Karten fallen auf Stärke 1. Die links davon rücken auf. Ab Stärke 3 kosten Maßnahmen 1 € weniger, bei Stärke 5 sogar 2 € weniger.'
+    text: 'Gespielte Karten fallen auf Stärke 1. Die links davon rücken auf. Ab Stärke 3 kosten Maßnahmen 1 € weniger, bei Stärke 5 sogar 2 € weniger. Der Vorteil steht unten am Knopf.'
   },
   {
     title: 'Der Fluss unter Druck',
@@ -721,10 +778,10 @@ export const TUTORIAL_STEPS = [
   },
   {
     title: 'Spielstand',
-    text: 'Deine Partie wird nach jedem Zug in diesem Browser gespeichert. Beim nächsten Start kannst du sie fortsetzen. „Rückgängig“ gilt nur bis zum Schließen des Spiels.'
+    text: 'Deine Partie wird nach jedem Zug in diesem Browser gespeichert. Beim nächsten Start kannst du sie im Hauptmenü fortsetzen. Das öffnest du auch jederzeit über das Logo oben links. „Rückgängig“ gilt nur bis zum Schließen des Spiels.'
   },
   {
     title: 'Standorte und Gewässergüte',
-    text: 'Maßnahmen im Fluss verbessern auch die Flussfelder daneben ein wenig. Wasser und Pflanzen bieten spezialisierte Maßnahmen. Bauen umfasst alle Kategorien. Helle Felder sind geeignet. Eine niedrigere Güteklasse bedeutet saubereres Wasser.'
+    text: 'Maßnahmen im Fluss verbessern auch die Flussfelder daneben ein wenig. Wasser und Pflanzen bieten spezialisierte Maßnahmen. Bauen umfasst alle Kategorien. Helle Felder sind geeignet. Tippst du zuerst ein Feld an, zeigt „Passende Maßnahmen“ nur, was dort gebaut werden kann. Eine niedrigere Güteklasse bedeutet saubereres Wasser.'
   }
 ];

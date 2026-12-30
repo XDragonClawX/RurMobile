@@ -336,13 +336,29 @@
     max-width: 5px;
   }
   .game[data-design='chronik'] .rur-actions button div {
-    gap: 4px;
+    gap: 3px;
   }
 }
 @media (max-width: 405px) {
+  .game .rur-head {
+    column-gap: 2px;
+  }
+  .game .rur-options {
+    gap: 0;
+  }
   .game .rur-options button {
-    min-width: 38px;
     padding-inline: 5px;
+  }
+  .game .rur-date {
+    gap: 5px;
+  }
+  .game .rur-dial {
+    width: 30px;
+    height: 30px;
+  }
+  .game .rur-dial svg:last-child {
+    width: 15px;
+    height: 15px;
   }
   .game .design-menu > div {
     right: -64px;
@@ -390,14 +406,7 @@
     inset 0 1px #fff;
 }
 .game[data-design='premium'] .rur-actions button[aria-pressed='true'] {
-  background: var(--action);
-  color: #fff;
   box-shadow: inset 0 0 0 1px #ffffff38;
-  --empty: #ffffff52;
-  --pip: white;
-}
-.game[data-design='premium'] .rur-actions button[aria-pressed='true'] svg {
-  color: white;
 }
 .game[data-design='premium'] .rur-stats button:nth-child(2) svg {
   color: #724da3;

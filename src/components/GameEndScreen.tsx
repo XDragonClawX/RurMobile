@@ -8,7 +8,7 @@
  */
 
 import React from 'react';
-import { BALANCE } from '../gameData';
+import { BALANCE, DIFFICULTIES } from '../gameData';
 import { GameStats, Species } from '../types';
 
 interface Props {
@@ -189,6 +189,7 @@ export function GameEndScreen({ won, stats, speciesList, onRestart }: Props) {
           <p className="eyebrow mb-2">Spielbericht</p>
           <div className="flex flex-wrap gap-x-6 gap-y-1">
             {[
+              { l: 'Schwierigkeit', v: DIFFICULTIES[stats.difficulty].label },
               { l: 'Runden gespielt', v: String(stats.round - 1) },
               { l: 'Endjahr', v: String(stats.year) },
               { l: 'Naturpunkte', v: String(stats.naturePoints) },

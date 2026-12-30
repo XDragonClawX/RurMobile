@@ -1,7 +1,9 @@
 import { test, expect } from '@playwright/test';
+import { enter, experienced } from './start';
 import { BUILDINGS_CATALOG } from '../src/gameData';
 
 test.use({
+  storageState: experienced,
   channel: process.platform === 'win32' ? 'msedge' : undefined,
   launchOptions: { args: ['--enable-unsafe-swiftshader'] },
   reducedMotion: 'reduce',
@@ -18,6 +20,7 @@ for (const [width, height] of [
     page.on('pageerror', (err) => errors.push(err.message));
     await page.setViewportSize({ width, height });
     await page.goto('http://127.0.0.1:3000');
+    await enter(page);
     await expect(page.locator('.game')).toHaveAttribute('data-design', 'premium');
     const build = page.locator('.rur-actions').getByRole('button', { name: 'Bauen' });
     const catalog = page.locator('aside.build');
@@ -72,6 +75,7 @@ for (const [width, height] of [
 test('Mission führt ins richtige Flusssegment, Bauen bleibt optional', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('http://127.0.0.1:3000');
+  await enter(page);
   await page.getByTitle('Missionen').click();
   await page.locator('article').filter({ hasText: 'Mikroschadstoffe drosseln' }).getByRole('button').click();
   await expect(page.locator('.placing')).toContainText('Kläranlagen-Upgrade');

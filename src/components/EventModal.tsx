@@ -13,9 +13,11 @@ interface EventModalProps {
   researchPoints: number;
   available: (choice: ClimateEventChoice) => boolean;
   onChoice: (choice: ClimateEventChoice) => void;
+  /** Explains the dialog during the introduction. */
+  hint?: string;
 }
 
-export const EventModal: React.FC<EventModalProps> = ({ event, budget, researchPoints, available, onChoice }) => {
+export const EventModal: React.FC<EventModalProps> = ({ event, budget, researchPoints, available, onChoice, hint }) => {
   const ref = React.useRef<HTMLDialogElement>(null);
   React.useEffect(() => {
     const dialog = ref.current!;
@@ -33,6 +35,7 @@ export const EventModal: React.FC<EventModalProps> = ({ event, budget, researchP
     >
       <h2 id="event-title">{event.title}</h2>
       <p>{event.description}</p>
+      {hint && <p className="tour-hint">{hint}</p>}
       <p>
         {budget} € · {researchPoints} Forschungspunkte
       </p>

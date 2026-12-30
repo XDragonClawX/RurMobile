@@ -1,5 +1,7 @@
 import { atlasSeasons, premiumWater, riverField, textureModels } from './premium';
+import { church, cottage, hall, mill, tank } from './buildings';
 import { drawMeasure, measureShapes } from './measures';
+import { GROUND, reliefDisplace, reliefFragment, reliefMap, reliefVertex, type Ground } from './relief';
 import * as T from 'three';
 import { designs, type Design } from './design';
 import { center, placeAt, W } from './rurtal';
@@ -106,14 +108,18 @@ function hexSurface(edge: number, divisions: number) {
   return mesh;
 }
 
-function groundMaterial(grain: T.Texture, design: Design, field?: ReturnType<typeof riverField>) {
+type Premium = { field: ReturnType<typeof riverField>; map: ReturnType<typeof reliefMap>; snow: number };
+
+function groundMaterial(grain: T.Texture, design: Design, premium?: Premium) {
   const theme = designs[design];
   const ground = new T.MeshStandardMaterial({
     roughness: design === 'bluete' ? 0.58 : 0.93,
     flatShading: true,
   });
   const depth = new T.MeshDepthMaterial({ depthPacking: T.RGBADepthPacking });
-  const lift = `
+  const lift = premium
+    ? reliefVertex
+    : `
     uniform sampler2D uGrain;
     attribute float relief;
     float terrainHeight(vec2 p, vec2 local) {
@@ -123,40 +129,64 @@ function groundMaterial(grain: T.Texture, design: Design, field?: ReturnType<typ
       return (.46-h)*relief*envelope;
     }
   `;
-  const displace = `#include <begin_vertex>
+  const displace = premium
+    ? reliefDisplace
+    : `#include <begin_vertex>
     vec2 samplePoint=(instanceMatrix*vec4(position,1.)).xz;
     transformed.y += terrainHeight(samplePoint, position.xz);`;
+  const detail = premium && reliefFragment(premium.map);
+  const reliefUniforms = premium && {
+    uRelief: { value: premium.map.texture },
+    uSnow: { value: premium.snow },
+  };
+  depth.customProgramCacheKey = () => (premium ? 'premium-depth' : 'ground-depth');
   depth.onBeforeCompile = (shader) => {
     shader.uniforms.uGrain = { value: grain };
+    Object.assign(shader.uniforms, reliefUniforms);
     shader.vertexShader = lift + shader.vertexShader.replace('#include <begin_vertex>', displace);
   };
   // The same displacement drives the sun's depth pass, shading normals and relief contours.
   ground.onBeforeCompile = (shader) => {
     shader.uniforms.uGrain = { value: grain };
     shader.uniforms.uStyle = { value: design === 'chronik' ? 0 : design === 'atlas' ? 1 : 2 };
-    if (field) {
+    if (premium) {
+      Object.assign(shader.uniforms, reliefUniforms);
       shader.defines = { ...shader.defines, PREMIUM_ATLAS: 1 };
-      shader.uniforms.uField = { value: field.texture };
-      shader.uniforms.uFieldUV = { value: field.uv };
+      shader.uniforms.uField = { value: premium.field.texture };
+      shader.uniforms.uFieldUV = { value: premium.field.uv };
     }
     shader.uniforms.uEdge = { value: theme.edge };
     const varyings = 'varying vec3 vGround; varying vec3 vHex;\n';
     shader.vertexShader =
       varyings +
+      (detail ? 'attribute vec3 crop; varying vec4 vPlot; varying vec2 vRelief; varying vec3 vCrop;\n' : '') +
       lift +
       shader.vertexShader.replace(
         '#include <begin_vertex>',
         displace +
           `
        vGround = (instanceMatrix * vec4(transformed, 1.)).xyz;
-       vHex = position;`,
+       vHex = position;
+       ${detail ? 'vPlot = plot; vRelief = reliefUV; vCrop = crop;' : ''}`,
       );
     shader.fragmentShader =
       varyings +
       'uniform sampler2D uGrain, uField; uniform vec4 uFieldUV; uniform int uStyle; uniform float uEdge;\n' +
-      shader.fragmentShader.replace(
-        '#include <color_fragment>',
-        `#include <color_fragment>
+      (detail ? detail.head : '') +
+      shader.fragmentShader
+        .replace(
+          '#include <roughnessmap_fragment>',
+          `#include <roughnessmap_fragment>
+${detail ? detail.roughness : ''}`,
+        )
+        .replace(
+          '#include <normal_fragment_maps>',
+          `#include <normal_fragment_maps>
+${detail ? detail.normal : ''}`,
+        )
+        .replace(
+          '#include <color_fragment>',
+          `#include <color_fragment>
        vec2 p = vGround.xz;
        vec2 q = abs(vHex.xz);
        float edge = max(q.x * 1.1547, q.y + q.x * .57735);
@@ -180,6 +210,7 @@ function groundMaterial(grain: T.Texture, design: Design, field?: ReturnType<typ
          vec3 cover = mix(vec3(.77,.86,.81), vec3(1.17,1.08,.90), smoothstep(.34,.69,meadow));
          diffuseColor.rgb *= mix(vec3(1.),tint,.69)*shade*cover*(.93+.14*tuft);
          diffuseColor.rgb *= mix(vec3(1.),vec3(.76,.89,.92),bank);
+         ${detail ? detail.color : ''}
          diffuseColor.rgb += vec3(.034,.031,.019)*lip;
        #else
        if(uStyle==0){
@@ -198,7 +229,7 @@ function groundMaterial(grain: T.Texture, design: Design, field?: ReturnType<typ
          diffuseColor.rgb += vec3(.18,.22,.11)*lip;
        }
        #endif`,
-      );
+        );
   };
   return { ground, depth };
 }
@@ -231,8 +262,15 @@ export function landscape(
   const palette = atlasSeasons[season];
   const ownSpring = season === 0 && design !== 'chronik';
   const group = new T.Group();
-  const { ground, depth: groundDepth } = groundMaterial(grain, design, fieldMap);
+  const reliefs = premium ? reliefMap(compact) : undefined;
+  const { ground, depth: groundDepth } = groundMaterial(
+    grain,
+    design,
+    fieldMap && reliefs && { field: fieldMap, map: reliefs, snow: season === 3 ? 1 : 0 },
+  );
   const amplitudes: number[] = [];
+  /** Height, ground layer, direction and distance of the rows, then the ratio of the two crop colours. */
+  const plots = { bank: [] as number[][], field: [] as number[][] };
   const shores: number[] = [];
   const matte = new T.MeshStandardMaterial({
     roughness: design === 'bluete' ? 0.56 : 0.92,
@@ -340,10 +378,13 @@ export function landscape(
       }`,
   });
 
+  const ploughed = compact ? 14 : 22;
   // One batch per shape, not per tree, roof or tile.
   const shapes = {
     ...measureShapes(design === 'bluete'),
     bank: hexSurface(theme.edge, compact ? 9 : 15),
+    // Its lattice lines run parallel to the rows, so a ridge needs only a few of them.
+    field: hexSurface(theme.edge, ploughed),
     spire: new T.ConeGeometry(1, 1, 4, 1, false, Math.PI / 4),
     shadow: new T.CircleGeometry(1, 12).rotateX(-Math.PI / 2),
     river: new T.CircleGeometry(1.002, 6, Math.PI / 2).rotateX(-Math.PI / 2),
@@ -407,7 +448,8 @@ export function landscape(
     function tree(x: number, z: number, s: number, fir = false) {
       if (premium) s *= 0.88 + variation() * 0.24;
       shade(x, z, 0.25 * s);
-      add('stem', '#815134', x, 0.18 * s, z, 0.045 * s, 0.36 * s, 0.045 * s);
+      const y = lift(x, z);
+      add('stem', '#815134', x, y + 0.18 * s, z, 0.045 * s, 0.36 * s, 0.045 * s);
       if (fir) {
         for (let i = 0; i < 3; i++) {
           const r = (0.225 - i * 0.045) * s;
@@ -415,7 +457,7 @@ export function landscape(
             'fir',
             winter && i > 0 ? '#ecf6f5' : theme.pine[i],
             x,
-            (0.27 + 0.16 * i) * s,
+            y + (0.27 + 0.16 * i) * s,
             z,
             r,
             0.34 * s,
@@ -432,7 +474,7 @@ export function landscape(
             'round',
             c,
             x + Math.cos(a) * s * 0.092,
-            (0.32 + i * 0.056) * s,
+            y + (0.32 + i * 0.056) * s,
             z + Math.sin(a) * s * 0.092,
             r,
             r * 1.17,
@@ -444,7 +486,7 @@ export function landscape(
           design === 'bluete' ? 'round' : 'rock',
           winter ? '#edf6ff' : c,
           x,
-          0.54 * s,
+          y + 0.54 * s,
           z,
           0.165 * s,
           0.185 * s,
@@ -456,58 +498,18 @@ export function landscape(
     function house(x: number, z: number, s: number, yaw: number, tower = false) {
       const wall = pick(premium ? ['#efdfc3', '#e3cda9', '#f3eddb'] : ['#fff1c6', '#ffe2ac', '#f7f3dc']);
       const roof = winter ? '#e4f0f3' : pick(theme.roofs);
-      const block = (
-        paint: string,
-        dx: number,
-        y: number,
-        dz: number,
-        w: number,
-        b: number,
-        d: number,
-        tilt = 0,
-      ) =>
-        add(
-          'box',
-          paint,
-          x + s * (dx * Math.cos(yaw) + dz * Math.sin(yaw)),
-          s * y,
-          z + s * (dz * Math.cos(yaw) - dx * Math.sin(yaw)),
-          w * s,
-          b * s,
-          d * s,
-          yaw,
-          tilt,
-          0,
-          paint === roof ? 2 : 0,
-        );
       shade(x, z, 0.31 * s);
-      block(wall, 0, 0.14, 0, 0.34, 0.28, 0.43);
-      block(wall, 0, 0.28, 0, 0.23, 0.23, 0.429, Math.PI / 4);
-      for (const side of [-1, 1]) {
-        block(roof, 0.1 * side, 0.36, 0, 0.295, 0.042, 0.51, (-side * Math.PI) / 4);
-        block('#355063', 0.103 * side, 0.155, 0.218, 0.048, 0.076, 0.01);
-        for (const zz of [-0.11, 0.1]) block('#395369', 0.171 * side, 0.16, zz, 0.01, 0.085, 0.075);
-      }
-      block('#77513f', 0, 0.085, 0.22, 0.075, 0.17, 0.012);
+      const look = { x, z, s, yaw, wall, roof, fine: !compact };
       if (tower) {
-        block('#fff5d8', 0, 0.31, 0, 0.24, 0.62, 0.24);
-        block('#30424d', 0, 0.525, 0.122, 0.065, 0.09, 0.01);
-        add('spire', '#334b63', x, 0.82 * s, z, 0.218 * s, 0.46 * s, 0.218 * s, yaw);
-      } else block('#ad6849', 0.09, 0.413, -0.111, 0.055, 0.16, 0.065);
+        const spire = church(add, look);
+        add('spire', '#334b63', spire.x, 0.94 * s, spire.z, 0.172 * s, 0.46 * s, 0.172 * s, yaw);
+        add('stem', theme.rim, spire.x, 1.19 * s, spire.z, 0.008 * s, 0.1 * s, 0.008 * s);
+        add('box', theme.rim, spire.x, 1.2 * s, spire.z, 0.05 * s, 0.01 * s, 0.01 * s, yaw);
+      } else cottage(add, { ...look, framed: detail() < 0.45, dormer: s > 0.8 && detail() < 0.5 });
     }
-    function mill() {
+    function factory() {
       shade(0, 0, 0.49);
-      add('box', '#b8b4a1', 0, 0.02, 0, 1.08, 0.04, 0.86);
-      for (let i = -1; i <= 1; i++) {
-        const x = i * 0.29;
-        add('box', '#c0764b', x, 0.16, 0.02, 0.28, 0.31, 0.66);
-        add('box', '#596b73', x, 0.34, 0.02, 0.301, 0.055, 0.7, 0, 0.13);
-        add('box', '#b4dfeb', x, 0.2, 0.354, 0.21, 0.08, 0.01);
-      }
-      for (const x of [-0.32, 0.08]) {
-        add('stem', '#a64f37', x, 0.5, -0.29, 0.081, 1, 0.081);
-        for (const y of [0.77, 0.92]) add('stem', '#fff5dc', x, y, -0.29, 0.066, 0.075, 0.066);
-      }
+      mill(add, !compact);
     }
     const id = t.buildingId;
     const wet = t.terrain === 'Water';
@@ -518,6 +520,13 @@ export function landscape(
     const industry = t.terrain === 'Gewerbe';
     const crops = premium ? palette.crops : climate.crops;
     const crop = crops[(t.x * 7 + t.y * 3) % crops.length];
+    // Ground around buildings stays level: a negative height only shapes its light.
+    const soil: Ground = forest ? 'forest' : town ? 'town' : industry ? 'yard' : 'meadow';
+    const raised =
+      forest && !town && (!id || restored) ? 0.17 : id ? -0.07 : town ? 0.014 : industry ? 0.009 : 0.21;
+    function lift(x: number, z: number) {
+      return reliefs && raised > 0.1 ? reliefs.lift(soil, raised, cx + x, cz + z, x, z) : 0;
+    }
     if (wet) {
       for (let i = 0; i < 6; i++) {
         const a = (i * Math.PI) / 3,
@@ -549,7 +558,28 @@ export function landscape(
       add('hex', theme.soil[1], 0, -0.1175, 0, 0.999, 0.045, 0.999);
       add('hex', theme.soil[2], 0, -0.074, 0, 0.999, 0.042, 0.999);
       amplitudes.push(field || town || industry || id ? 0 : theme.relief);
-      add('bank', winter ? pick(greens[3]) : color, 0, 0, 0, 1, 1, 1);
+      if (premium && field && !id) {
+        const yaw = (Math.floor(rand() * 3) * Math.PI) / 3;
+        const line = (Math.cos(Math.PI / 6) * theme.edge) / ploughed;
+        const rows = 4 + Math.floor(variation() * 4);
+        const pitch = line * Math.max(2, Math.round(0.79 / (rows + 0.5) / line));
+        // Snow keeps lying on the paler rows.
+        const ratio = new T.Color(crop[winter ? 1 : 0]);
+        const other = new T.Color(crop[winter ? 0 : 1]);
+        plots.field.push([
+          winter ? 0.05 : 0.068,
+          GROUND.field,
+          yaw,
+          pitch,
+          ratio.r / other.r,
+          ratio.g / other.g,
+          ratio.b / other.b,
+        ]);
+        add('field', winter ? crop[0] : color, 0, 0, 0, 1, 1, 1);
+      } else {
+        plots.bank.push([raised, GROUND[soil], 0, 1, 1, 1, 1]);
+        add('bank', winter ? pick(greens[3]) : color, 0, 0, 0, 1, 1, 1);
+      }
     }
     if (id && id !== 'factory') drawMeasure(id, add, wet, winter);
     else if (forest && (!town || restored) && (!id || restored)) {
@@ -559,7 +589,7 @@ export function landscape(
           r = Math.sqrt(i) * 0.218;
         tree(r * Math.cos(a), r * Math.sin(a), 0.73 + rand() * 0.72, rand() < 0.46);
       }
-    } else if (id === 'factory' || (!id && placeAt(t.x, t.y)?.works)) mill();
+    } else if (id === 'factory' || (!id && placeAt(t.x, t.y)?.works)) factory();
     else if (town && !id) {
       const mirror = premium && variation() < 0.5 ? -1 : 1;
       const turn = premium ? (variation() - 0.5) * 0.63 : 0;
@@ -581,44 +611,25 @@ export function landscape(
         const x = (-0.32 + i * 0.32) * side;
         shade(x, -0.02, 0.26, 0.03);
         const height = 0.23 + detail() * 0.19;
-        add('box', wall, x, height / 2 + 0.03, -0.04, 0.314, height, 0.61);
-        add('box', roof, x, height + 0.044, -0.04, 0.335, 0.04, 0.65, 0, -0.12);
-        add('box', '#57737f', x, 0.123, 0.27, 0.198, 0.185, 0.012);
-        for (let i = -1; i <= 1; i++)
-          add('box', '#b4d7db', x, height + 0.073, i * 0.16 - 0.045, 0.19, 0.024, 0.054, 0, -0.12);
+        hall(add, x, height, wall, roof, !compact);
       }
       if (bays === 2)
         for (const z of [-0.21, 0.04]) {
           const height = 0.29 + detail() * 0.28;
-          add('stem', '#9eadae', side * 0.33, height / 2, z, 0.12, height, 0.12);
-          add('round', '#d7dde0', side * 0.33, height, z, 0.089, 0.056, 0.089);
+          tank(add, side * 0.33, z, height, !compact);
         }
       tree(-0.54, 0.34, 0.64, true);
       tree(0.44, 0.37, 0.52);
-    } else if (field && !id) {
+    } else if (field && !id && !premium) {
       const yaw = (Math.floor(rand() * 3) * Math.PI) / 3;
-      const rows = premium ? 4 + Math.floor(variation() * 4) : 6;
-      const spacing = premium ? 0.79 / (rows + 0.5) : 0.117;
-      const density = premium ? 0.69 + variation() * 0.22 : 0.092 / spacing;
+      const rows = 6;
+      const spacing = 0.117;
       for (let i = -rows; i <= rows; i++) {
         const d = i * spacing,
           l = 1.84 - Math.abs(d) * 1.16;
-        add(
-          'box',
-          crop[Math.abs(i % 2)],
-          d * Math.cos(yaw),
-          0.022,
-          -d * Math.sin(yaw),
-          spacing * density,
-          premium ? 0.042 + detail() * 0.016 : 0.047,
-          l,
-          yaw,
-          0,
-          0,
-          3,
-        );
+        add('box', crop[Math.abs(i % 2)], d * Math.cos(yaw), 0.022, -d * Math.sin(yaw), 0.092, 0.047, l, yaw);
       }
-    } else if (!wet) {
+    } else if (!wet && !field) {
       const a = rand() * 6.28;
       if (rand() < 0.74) tree(Math.sin(a) * 0.47, Math.cos(a) * 0.47, 0.66 + rand() * 0.44, rand() < 0.24);
       if (rand() < 0.44) tree(Math.sin(a + 0.73) * 0.51, Math.cos(a + 0.73) * 0.51, 0.59, true);
@@ -628,11 +639,12 @@ export function landscape(
         const angle = 2.4 * i + a + 1.4;
         const radius = 0.13 + detail() * 0.52;
         const x = Math.sin(angle) * radius,
-          z = Math.cos(angle) * radius;
+          z = Math.cos(angle) * radius,
+          y = lift(x, z);
         if (i === 0 && detail() < 0.41) {
           shade(x, z, 0.115);
-          add('rock', '#939584', x, 0.039, z, 0.121, 0.095, 0.082, angle);
-          add('rock', '#b7b699', x - 0.11, 0.014, z + 0.05, 0.06, 0.05, 0.067);
+          add('rock', '#939584', x, y + 0.039, z, 0.121, 0.095, 0.082, angle);
+          add('rock', '#b7b699', x - 0.11, y + 0.014, z + 0.05, 0.06, 0.05, 0.067);
           continue;
         }
         for (let blade = -1; blade <= 1; blade++) {
@@ -641,7 +653,7 @@ export function landscape(
             'fir',
             winter ? '#a0a997' : blade ? '#739a39' : '#57883d',
             x + blade * 0.029,
-            height * 0.4,
+            y + height * 0.4,
             z,
             0.021,
             height,
@@ -651,8 +663,8 @@ export function landscape(
           );
         }
         if (season < 2 && detail() > 0.48) {
-          add('rock', blossom, x, 0.088, z, 0.035, 0.027, 0.038, angle);
-          add('rock', '#fff4bd', x - 0.046, 0.071, z + 0.02, 0.024, 0.021, 0.024);
+          add('rock', blossom, x, y + 0.088, z, 0.035, 0.027, 0.038, angle);
+          add('rock', '#fff4bd', x - 0.046, y + 0.071, z + 0.02, 0.024, 0.021, 0.024);
         }
       }
     }
@@ -702,7 +714,13 @@ export function landscape(
       continue;
     }
     const material =
-      shape === 'river' ? water : shape === 'shadow' ? contact : shape === 'bank' ? ground : matte;
+      shape === 'river'
+        ? water
+        : shape === 'shadow'
+          ? contact
+          : shape === 'bank' || shape === 'field'
+            ? ground
+            : matte;
     for (const part of regions(items.map((item, at) => ({ ...item, at })))) {
       // Tiles carry values per instance, so each region needs its own copy of their geometry.
       const own = premium || shape === 'river' || shape === 'bank' ? geometry.clone() : geometry;
@@ -717,9 +735,16 @@ export function landscape(
         own.setAttribute('shoreA', new T.InterleavedBufferAttribute(distances, 3, 0));
         own.setAttribute('shoreB', new T.InterleavedBufferAttribute(distances, 3, 3));
       }
-      if (shape === 'bank') {
-        const values = part.map(({ at }) => amplitudes[at]);
-        own.setAttribute('relief', new T.InstancedBufferAttribute(new Float32Array(values), 1));
+      if (shape === 'bank' || shape === 'field') {
+        if (premium) {
+          const values = part.flatMap(({ at }) => plots[shape][at]);
+          const plot = new T.InstancedInterleavedBuffer(new Float32Array(values), 7);
+          own.setAttribute('plot', new T.InterleavedBufferAttribute(plot, 4, 0));
+          own.setAttribute('crop', new T.InterleavedBufferAttribute(plot, 3, 4));
+        } else {
+          const values = part.map(({ at }) => amplitudes[at]);
+          own.setAttribute('relief', new T.InstancedBufferAttribute(new Float32Array(values), 1));
+        }
         batch.customDepthMaterial = groundDepth;
       }
       part.forEach(({ matrix, color }, i) => {

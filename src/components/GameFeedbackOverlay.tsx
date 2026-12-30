@@ -29,6 +29,8 @@ interface GameFeedbackOverlayProps {
   onClose: () => void;
   onConfirm?: () => void;
   onCancel?: () => void;
+  /** Explains the dialog during the introduction. */
+  hint?: string;
 }
 
 export const GameFeedbackOverlay: React.FC<GameFeedbackOverlayProps> = ({
@@ -36,6 +38,7 @@ export const GameFeedbackOverlay: React.FC<GameFeedbackOverlayProps> = ({
   onClose,
   onConfirm,
   onCancel,
+  hint,
 }) => {
   const ref = React.useRef<HTMLDialogElement>(null);
   React.useEffect(() => {
@@ -60,6 +63,7 @@ export const GameFeedbackOverlay: React.FC<GameFeedbackOverlayProps> = ({
     >
       <h2 id="feedback-title">{n.title}</h2>
       <p>{n.subtitle}</p>
+      {hint && <p className="tour-hint">{hint}</p>}
       {n.details.map(renderLine)}
       {n.breakdown && (
         <details>

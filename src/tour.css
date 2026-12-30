@@ -1,0 +1,119 @@
+/* Above the map, header, footer and short messages, below all dialogs. */
+.tour-ring {
+  position: fixed;
+  z-index: 5;
+  border: 3px solid #ffc561;
+  border-radius: 10px;
+  box-shadow: 0 0 0 200vmax #0b1f1d66;
+  pointer-events: none;
+}
+/* The map has to stay bright while a building site is chosen. */
+.tour-ring[data-step='place'] {
+  border: 0;
+  box-shadow: none;
+}
+.tour-box {
+  position: fixed;
+  top: 0;
+  left: 0;
+  z-index: 9;
+  width: min(300px, calc(100vw - 20px));
+  padding: 6px 16px 16px;
+  border: 1px solid var(--edge);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 10px 34px #0a1f1e73;
+}
+.tour-box > i {
+  position: absolute;
+  width: 14px;
+  height: 14px;
+  background: inherit;
+  border: solid var(--edge);
+  border-width: 1px 0 0 1px;
+}
+.tour-box[data-side='bottom'] > i {
+  top: -8px;
+  left: calc(var(--at) - 7px);
+  transform: rotate(45deg);
+}
+.tour-box[data-side='right'] > i {
+  left: -8px;
+  top: calc(var(--at) - 7px);
+  transform: rotate(-45deg);
+}
+.tour-box[data-side='top'] > i {
+  bottom: -8px;
+  left: calc(var(--at) - 7px);
+  transform: rotate(225deg);
+}
+.tour-box[data-side='left'] > i {
+  right: -8px;
+  top: calc(var(--at) - 7px);
+  transform: rotate(135deg);
+}
+.tour-box[data-side='none'] > i {
+  display: none;
+}
+.tour-box header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  margin-right: -10px;
+}
+.tour-box strong {
+  display: block;
+  font-size: 17px;
+  line-height: 1.25;
+}
+.tour-box p {
+  margin: 5px 0 0;
+  font-size: 14px;
+  line-height: 1.45;
+}
+.game .tour-box > button {
+  width: 100%;
+  margin-top: 12px;
+  padding-block: 8px;
+}
+.game .tour-box .tour-skip {
+  border: 1px solid var(--edge);
+  font-weight: 600;
+}
+.rur-dialog .tour-hint {
+  margin: 0 0 14px;
+  padding: 10px 12px;
+  border-left: 4px solid #ffc561;
+  border-radius: 0 7px 7px 0;
+  background: var(--raised);
+  color: var(--text);
+}
+/* Marks the suggested building site for the tour, nothing to see or to click. */
+.rur-spot {
+  position: absolute;
+  top: 0;
+  left: 0;
+  pointer-events: none;
+}
+@media (max-height: 560px) {
+  .tour-box {
+    width: 262px;
+    padding: 0 12px 10px;
+  }
+  .tour-box strong {
+    font-size: 15px;
+  }
+  .tour-box p {
+    margin-top: 2px;
+    font-size: 13px;
+    line-height: 1.35;
+  }
+  .game .tour-box > button {
+    margin-top: 8px;
+  }
+  .rur-dialog .tour-hint {
+    margin-bottom: 8px;
+    padding: 6px 10px;
+  }
+}

@@ -58,7 +58,11 @@ export interface ResearchNode {
   buildingCostReduction?: { buildingId: string; reduction: number };
 }
 
+export type Difficulty = 'easy' | 'normal' | 'hard' | 'expert';
+
 export interface GameStats {
+  /** Chosen before the first quarter and fixed from then on. */
+  difficulty: Difficulty;
   round: number;
   year: number;
   season: number; // 0 = FRÜHJAHR, 1 = SOMMER, 2 = HERBST, 3 = WINTER

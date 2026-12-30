@@ -43,6 +43,7 @@ function createView(
   canvas: HTMLCanvasElement,
   hud: HTMLCanvasElement,
   mini: HTMLCanvasElement,
+  spot: HTMLElement,
   props: Props,
 ) {
   const context = canvas.getContext('webgl2', { antialias: true, alpha: false });
@@ -380,6 +381,15 @@ function createView(
       .flat()
       .map(project)
       .filter((e) => e.px > -scale && e.px < width + scale && e.py > -scale && e.py < height + scale);
+    if (props.focusSite) {
+      const { px, py } = project(props.focusSite);
+      const across = scale * W,
+        down = scale * 2 * sin;
+      spot.hidden = false;
+      spot.style.width = across + 'px';
+      spot.style.height = down + 'px';
+      spot.style.transform = `translate(${px - across / 2}px, ${py - down / 2}px)`;
+    }
     drawHUD();
     render();
   }
@@ -631,14 +641,15 @@ export function RurMap(props: Props) {
   const tiltTools = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null),
     hud = useRef<HTMLCanvasElement>(null),
-    mini = useRef<HTMLCanvasElement>(null);
+    mini = useRef<HTMLCanvasElement>(null),
+    spot = useRef<HTMLElement>(null);
   const view = useRef<ReturnType<typeof createView>>(null);
   useEffect(() => {
     if (fallback) return;
     const surface = canvas.current!;
     const lost = () => setFallback(true);
     surface.addEventListener('webglcontextlost', lost);
-    view.current = createView(surface, hud.current!, mini.current!, props);
+    view.current = createView(surface, hud.current!, mini.current!, spot.current!, props);
     if (view.current) view.current.tilt(angle);
     else setFallback(true);
     return () => {
@@ -681,6 +692,7 @@ export function RurMap(props: Props) {
         tabIndex={0}
         aria-label="Rurtal, interaktive Hexkarte"
       />
+      <i ref={spot} className="rur-spot" hidden />
       <canvas ref={mini} width={mapWidth} height={mapHeight} className="rur-mini" aria-label="Minikarte" />
       <div className="rur-tools zoom">
         <button title="Ganzes Tal zeigen" onClick={() => view.current?.overview()}>
@@ -689,7 +701,10 @@ export function RurMap(props: Props) {
         <div
           ref={tiltTools}
           onKeyDown={(e) => {
-            if (e.key === 'Escape') setTiltOpen(false);
+            if (e.key !== 'Escape' || !tiltOpen) return;
+            // Only the slider closes, not the menu behind it.
+            e.stopPropagation();
+            setTiltOpen(false);
           }}
         >
           <button title="Karte neigen" aria-expanded={tiltOpen} onClick={() => setTiltOpen(!tiltOpen)}>

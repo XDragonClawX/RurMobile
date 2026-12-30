@@ -2,6 +2,7 @@ import type { ActionCard, ClimateEvent, GameStats, Quest, ResearchNode, TileData
 import {
   BUILDINGS_CATALOG,
   CLIMATE_EVENTS_DATA,
+  DIFFICULTIES,
   FACTORY_MODES,
   INITIAL_ACTION_CARDS,
   RESEARCH_TECH_TREE,
@@ -60,12 +61,15 @@ const validTile = (t: TileData, x: number, y: number) =>
   terrains.includes(t.terrain) &&
   floodRisks.includes(t.flood_risk) &&
   [t.wrrl_quality, t.ffh_value, t.moisture].every(Number.isFinite) &&
-  (t.buildingId === null || t.buildingId === 'factory' || BUILDINGS_CATALOG.some((b) => b.id === t.buildingId));
+  (t.buildingId === null ||
+    t.buildingId === 'factory' ||
+    BUILDINGS_CATALOG.some((b) => b.id === t.buildingId));
 
 function validStats(stats: GameStats) {
   const numbers = Object.entries(initialStats()).filter(([, value]) => typeof value === 'number');
   return (
     numbers.every(([key]) => Number.isFinite(stats[key as keyof GameStats])) &&
+    Object.hasOwn(DIFFICULTIES, stats.difficulty) &&
     Object.hasOwn(FACTORY_MODES, stats.paperFactoryMode) &&
     stats.gamePhase === 'playing'
   );
@@ -86,10 +90,12 @@ export function loadGame(): SavedGame | null {
     const data = JSON.parse(localStorage.getItem(KEY) ?? 'null');
     if (data?.version !== VERSION) return null;
     const grid: TileData[][] = data.grid;
+    // Games from before there were levels were all played on what is now the normal one.
+    const stats: GameStats = { difficulty: 'normal', ...data.stats };
     const gridValid =
       grid.length === ROWS &&
       grid.every((row, y) => row.length === COLS && row.every((t, x) => validTile(t, x, y)));
-    if (!gridValid || !validStats(data.stats)) return null;
+    if (!gridValid || !validStats(stats)) return null;
 
     const cards = INITIAL_ACTION_CARDS.map((card) => {
       const saved = data.cards.find((c: ActionCard) => c.id === card.id);
@@ -99,7 +105,7 @@ export function loadGame(): SavedGame | null {
 
     return {
       grid,
-      stats: data.stats,
+      stats,
       cards,
       researchNodes: RESEARCH_TECH_TREE.map((n) =>
         data.research.includes(n.id) ? { ...n, unlocked: true, progress: 100 } : n,

@@ -2,12 +2,13 @@ import type {
   ActionCard,
   BuildingType,
   ClimateEventChoice,
+  Difficulty,
   GameStats,
   Quest,
   ResearchNode,
   TileData,
 } from './types';
-import { BALANCE, FACTORY_MODES, getEffectiveCost } from './gameData';
+import { BALANCE, DIFFICULTIES, FACTORY_MODES, getEffectiveCost } from './gameData';
 import { center, COLS, FACTORY, PLACES, reach, riverAt, ROWS, terrainAt } from './rurtal';
 
 export const LAST_YEAR = 2040;
@@ -63,11 +64,54 @@ export function emissions(grid: TileData[][], nodes: ResearchNode[]) {
   return Math.max(
     30,
     142 -
-      grid
-        .flat()
-        .reduce((sum, t) => sum + (carbon[t.buildingId ?? ''] ?? 0), 0) -
+      grid.flat().reduce((sum, t) => sum + (carbon[t.buildingId ?? ''] ?? 0), 0) -
       (nodes.some((n) => n.unlocked && n.id === 'zerkall_faserzentrum') ? 15 : 0),
   );
+}
+
+const passages = ['fischpass', 'sohlgleite', 'altarm'];
+/** What a player can look for in the catalogue: the three goals and money. */
+export type Benefit = 'water' | 'continuity' | 'acceptance' | 'income';
+/** Whether a measure brings you closer to it, anywhere or on the given field. */
+export function helps(b: BuildingType, benefit: Benefit, tile?: TileData) {
+  if (benefit === 'continuity') return passages.includes(b.id);
+  if (benefit === 'acceptance') return b.id in acceptance;
+  if (benefit === 'income') return b.id in income;
+  // Only river tiles count for the water quality.
+  const inRiver = tile ? tile.terrain === 'Water' : !b.allowedTerrain || b.allowedTerrain.includes('Water');
+  return b.id === 'klaerwerk_upgrade' || (inRiver && (b.category === 'ecology' || b.category === 'water'));
+}
+const extras: Record<string, string> = {
+  auenwald: 'Biotopwert +15',
+  totholz: 'Biotopwert +15',
+  ufer_entfesselung: 'Eisvogel +10',
+  kiesbett: 'Bachforelle +10',
+  deichrueck: 'Weniger Flutrisiko',
+  polder: 'Klimarisiko −15',
+  regenbecken: 'Biotopsicherheit +5',
+  biber_station: 'Biber +20',
+  lachs_zucht: 'Rückkehr des Lachses',
+  eisvogel_nist: 'Eisvogel +15',
+  insektenhotel: 'Feuerfalter +15',
+  extensive_weide: 'Feuerfalter +12',
+  rurtalbahn_halt: 'Nachbarbauten −1 €',
+  intensiv_farm: 'Gewässergüte sinkt',
+  wasserkraft: 'Gewässergüte sinkt',
+};
+/** The two most important effects of a measure in a few words, goals first. */
+export function highlights(b: BuildingType, grid: TileData[][], tile?: TileData) {
+  const earns = extraIncome(grid, b.id);
+  return [
+    helps(b, 'continuity') && 'Durchgängigkeit +' + BALANCE.continuityPerMeasure,
+    helps(b, 'income') && (earns ? '+' + earns + ' €/Quartal' : 'Einnahmen +0 €'),
+    helps(b, 'acceptance') && 'Akzeptanz +' + acceptance[b.id],
+    helps(b, 'water', tile) && 'Gewässergüte steigt',
+    extras[b.id],
+    energy[b.id] && 'Erneuerbare +' + energy[b.id],
+    carbon[b.id] && 'CO₂ −' + carbon[b.id] + ' t',
+  ]
+    .filter((text): text is string => !!text)
+    .slice(0, 2);
 }
 
 const count = (grid: TileData[][], ...ids: string[]) =>
@@ -115,11 +159,12 @@ export function createGrid(random: () => number = Math.random): TileData[][] {
   return grid;
 }
 
-export const initialStats = (): GameStats => ({
+export const initialStats = (difficulty: Difficulty = 'normal'): GameStats => ({
+  difficulty,
   round: 1,
   year: 2026,
   season: 0,
-  budget: 25,
+  budget: DIFFICULTIES[difficulty].startBudget,
   researchPoints: 3,
   naturePoints: 0,
   bonusNature: 0,
@@ -137,7 +182,7 @@ export const initialStats = (): GameStats => ({
 });
 
 export const continuityScore = (grid: TileData[][]) =>
-  percent(12 + count(grid, 'fischpass', 'sohlgleite', 'altarm') * BALANCE.continuityPerMeasure);
+  percent(12 + count(grid, ...passages) * BALANCE.continuityPerMeasure);
 
 export const goalsMet = (grid: TileData[][], acceptance: number) =>
   waterScore(grid) >= BALANCE.goals.water &&
@@ -145,6 +190,7 @@ export const goalsMet = (grid: TileData[][], acceptance: number) =>
   acceptance >= BALANCE.goals.acceptance;
 
 export const fundingReward = (card: ActionCard) => BALANCE.fundingBase + card.strength;
+export const researchReward = (card: ActionCard) => Math.ceil(card.strength / 1.5);
 export const eventStrikes = (risk: number, roll: number) =>
   roll < BALANCE.events.base + risk * BALANCE.events.perRisk;
 
@@ -170,13 +216,14 @@ const dischargeAt = (y: number) => y <= FACTORY.y && y > FACTORY.y - 3;
 
 export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNode[]) {
   const mode = FACTORY_MODES[stats.paperFactoryMode];
+  const { baseIncome, pressure } = DIFFICULTIES[stats.difficulty];
   const season = (stats.season + 1) % 4;
   const year = stats.year + Number(season === 0);
   const measures = measureIncome(grid);
   const protest = year > 2026 && stats.citizenAcceptance < 40 ? 2 : 0;
-  const net = BALANCE.baseIncome + mode.roundIncome + measures - protest;
+  const net = baseIncome + mode.roundIncome + measures - protest;
   // Climate stress wears down river tiles without a measure. The factory discharges into the river at Düren.
-  const stress = stats.climateRisk * BALANCE.riverPressure;
+  const stress = stats.climateRisk * BALANCE.riverPressure * pressure;
   const next = grid.map((row, y) =>
     row.map((t) => {
       if (t.terrain !== 'Water') return t;
@@ -200,7 +247,7 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
     factoryCooldown: Math.max(0, stats.factoryCooldown - 1),
     gamePhase: !over ? stats.gamePhase : goalsMet(next, stats.citizenAcceptance) ? 'end_win' : 'end_collapse',
   };
-  return { grid: next, stats: nextStats, over, report: { mode, measures, protest, net } };
+  return { grid: next, stats: nextStats, over, report: { mode, baseIncome, measures, protest, net } };
 }
 
 export function inQuestArea(q: Quest, t: TileData) {

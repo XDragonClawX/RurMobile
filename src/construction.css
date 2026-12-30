@@ -12,14 +12,45 @@
 .game .build h2 {
   font-size: 17px;
 }
-.game .build nav {
-  display: flex;
+.game .build-filters {
   flex: none;
-  overflow-x: auto;
-  gap: 3px;
   padding: 6px 9px;
   border-bottom: 1px solid var(--line);
+}
+.game .build nav {
+  display: flex;
+  overflow-x: auto;
+  gap: 3px;
   scrollbar-width: thin;
+}
+.game .build .goals {
+  margin-top: 4px;
+  padding-top: 4px;
+  border-top: 1px solid var(--line);
+}
+.build .site {
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 7px;
+  margin: -6px -9px 6px;
+  padding: 0 6px 0 14px;
+  font-size: 13px;
+  font-weight: 600;
+  background: var(--active);
+}
+.build .site span {
+  flex: 1;
+  min-width: 0;
+}
+.build .site svg {
+  width: 17px;
+  height: 17px;
+}
+.game .build .site button {
+  padding: 0 10px;
+  color: var(--mint);
+  font-weight: 700;
 }
 .game .build nav button {
   flex: 1 0 auto;
@@ -77,17 +108,35 @@
   hyphens: auto;
   overflow-wrap: anywhere;
   text-wrap: balance;
-  margin-bottom: auto;
+}
+.blueprint .gains {
+  display: grid;
+  gap: 1px;
+  color: var(--muted);
+  font-size: 11px;
+  line-height: 1.25;
+  font-weight: 500;
+}
+.blueprint .price {
+  display: flex;
+  align-items: baseline;
+  justify-content: center;
+  gap: 5px;
+}
+.blueprint s {
+  color: var(--muted);
+  font-size: 12px;
 }
 .game .blueprint b {
   font-size: 14px;
 }
 .game .blueprint .pin {
   position: absolute;
-  top: 1px;
-  right: 1px;
-  min-width: 34px;
-  min-height: 34px;
+  top: 0;
+  right: 0;
+  align-items: flex-start;
+  justify-content: flex-end;
+  padding: 8px;
   color: var(--muted);
   background: transparent;
 }
@@ -97,7 +146,7 @@
 }
 .game .blueprint .pin[aria-pressed='true'] {
   color: var(--mint);
-  background: var(--active);
+  background: transparent;
 }
 .game .blueprint .rur-row:disabled {
   opacity: 1;
@@ -122,6 +171,40 @@
 }
 .game[data-design='atlas'] .blueprint .rur-row small {
   color: #963e1f;
+}
+.blueprint .gains {
+  margin-bottom: auto;
+}
+.game .rur-actions button div {
+  align-items: center;
+}
+.game[data-design] .rur-actions button small {
+  margin-left: 2px;
+  color: inherit;
+  font-size: 11px;
+  line-height: 1;
+  font-weight: 700;
+  white-space: nowrap;
+}
+/* The open menu in the colour of its action; Rurchronik and Blütenfest have their own. */
+.game:is([data-design='atlas'], [data-design='premium'], [data-design='morgen'])
+  .rur-actions
+  button[aria-pressed='true'] {
+  --empty: #ffffff52;
+  --pip: white;
+  background: var(--action);
+  border-color: var(--action);
+  color: white;
+}
+.game:is([data-design='atlas'], [data-design='premium'], [data-design='morgen'])
+  .rur-actions
+  button[aria-pressed='true']
+  svg {
+  stroke: white;
+}
+/* Fills up to the goal where the header has no room for the target. */
+.game .rur-stats .progress {
+  display: none;
 }
 .game .rur-stats em {
   font-style: normal;
@@ -161,15 +244,46 @@
   .game .rur-stats small {
     display: none;
   }
+  .game .rur-stats button {
+    position: relative;
+  }
+  .game .rur-stats .progress {
+    display: block;
+    position: absolute;
+    inset: auto 6px 4px;
+    height: 4px;
+    border-radius: 2px;
+    overflow: hidden;
+    background: var(--empty);
+  }
+  .rur-stats .progress i {
+    display: block;
+    height: 100%;
+    background: #c9791a;
+  }
+  .rur-stats .progress[data-reached] i {
+    background: var(--mint);
+  }
+}
+@media (min-width: 1120px) {
+  .game:is([data-design='atlas'], [data-design='premium']) .rur-actions i {
+    width: 6px;
+  }
 }
 @media (max-width: 890px) {
   .game .rur-sheet.build {
     width: calc(100% - 12px);
+    max-height: 88%;
+  }
+  .game[data-design] .rur-actions button small {
+    font-size: 10px;
   }
   .game .rur-stats button {
+    flex: 1 1 auto;
     padding: 0;
     gap: 3px;
-    min-width: 0;
+    min-width: 44px;
+    min-height: 44px;
   }
   .game .placing {
     max-width: calc(100% - 112px);
@@ -216,11 +330,19 @@
   }
 }
 @media (max-width: 365px), (max-height: 560px) and (max-width: 710px) {
+  /* playfield.css loads later and resets the padding. */
+  .game .rur-head .rur-stats button {
+    padding-bottom: 7px;
+    gap: 1px;
+  }
+  .game .rur-stats .progress {
+    bottom: 2px;
+    height: 3px;
+  }
   .game .rur-stats button {
     flex-direction: column;
     gap: 0;
     line-height: 1.1;
-    min-width: 0;
     padding: 0;
   }
   .game .rur-stats svg {
@@ -233,17 +355,54 @@
 }
 @media (max-height: 560px) {
   .game .rur-sheet.build {
-    width: min(410px, 80%);
+    width: min(560px, 66%);
+  }
+  .game .build section {
+    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+  }
+  .game .rur-actions button {
+    font-size: 12px;
+  }
+  .game .rur-foot nav button {
+    font-size: 11px;
   }
   .game .build header small {
     display: inline;
   }
-  .game .build nav {
+  /* Goals and categories share one line, which scrolls. */
+  .game .build-filters {
+    display: flex;
+    gap: 3px;
+    overflow-x: auto;
     padding-block: 2px;
+    scrollbar-width: none;
+  }
+  .game .build nav,
+  .build .site {
+    flex: none;
+    overflow: visible;
+    white-space: nowrap;
+  }
+  .build .site {
+    order: -2;
+    margin: 0;
+    padding: 0 0 0 8px;
+    border-radius: 7px;
+  }
+  .game .build .goals {
+    order: -1;
+    margin: 0;
+    padding: 0 3px 0 0;
+    border: 0;
+    border-right: 1px solid var(--line);
   }
   .game .build nav button {
     flex-direction: row;
-    min-height: 34px;
+  }
+  /* Narrow enough that the next filter shows at the edge. */
+  .game .build .goals button {
+    gap: 4px;
+    padding-inline: 1px;
   }
   .game .blueprint img {
     height: 46px;
@@ -251,6 +410,47 @@
   .game .rur-dialog[data-feedback='build'] {
     max-height: 94dvh;
   }
+}
+.rur-sheet > section > .rur-line {
+  margin-top: 0;
+  padding: 9px 0;
+}
+.rur-sheet > section > p + .rur-row,
+.rur-sheet > section > .rur-line + :is(p, .rur-row, .rur-primary) {
+  margin-top: 8px;
+}
+.game .rur-sheet > section > .rur-primary {
+  width: 100%;
+  margin-top: 10px;
+}
+.rur-sheet .hint {
+  color: var(--muted);
+  font-size: 13px;
+}
+.game .rur-sheet .mode:disabled,
+.game .rur-sheet .technology:disabled {
+  opacity: 1;
+}
+.game .rur-sheet .mode:disabled:not([aria-pressed='true']) strong,
+.stage[data-stage='2'] strong {
+  color: var(--muted);
+}
+.game[data-design] .rur-row .state {
+  color: var(--mint);
+  font-weight: 650;
+}
+.game .rur-sheet .rur-row[aria-pressed='true'] {
+  padding-inline: 10px;
+}
+.stage + .stage {
+  margin-top: 16px;
+}
+.game .stage[data-stage='0'] .technology {
+  margin-bottom: 8px;
+  padding-inline: 10px;
+  border: 1px solid var(--mint);
+  border-radius: 7px;
+  background: var(--raised);
 }
 .game .mission-link,
 .game .rur-dialog summary {
@@ -279,8 +479,10 @@
   height: 14px;
 }
 @media (max-width: 390px) {
-  .game .build nav {
+  .game .build-filters {
     padding-inline: 6px;
+  }
+  .game .build nav {
     gap: 1px;
   }
   .game .build nav button {
@@ -295,8 +497,15 @@
     height: 53px;
     margin-top: 8px;
   }
-  .game .blueprint .pin {
-    min-width: 30px;
-    min-height: 30px;
+}
+@media (max-width: 380px) {
+  .game[data-design] .rur-actions button small {
+    margin-left: 0;
+  }
+  .game .rur-actions i {
+    max-width: 4px;
+  }
+  .game .rur-actions button div {
+    gap: 2px;
   }
 }

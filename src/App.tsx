@@ -9,6 +9,7 @@ import {
   BuildingType,
   ActionCard,
   TileData,
+  Difficulty,
   GameStats,
   ResearchNode,
   Quest,
@@ -31,7 +32,7 @@ import {
 import { GameEndScreen } from './components/GameEndScreen';
 import { Playfield } from './components/Playfield';
 import { EventModal } from './components/EventModal';
-import { ResumeDialog } from './components/ResumeDialog';
+import { MainMenu } from './components/MainMenu';
 import { clearSave, hasOldSave, loadGame, saveGame } from './save';
 import { reach, START } from './rurtal';
 import { seasonYear } from './seasons';
@@ -44,6 +45,7 @@ import {
   eventStrikes,
   extraIncome,
   fundingReward,
+  researchReward,
   income,
   initialStats,
   neighbors,
@@ -61,6 +63,7 @@ import {
   GameNotification,
   GameNotificationDetail,
 } from './components/GameFeedbackOverlay';
+import { rememberTour, tourHints, tourSeen } from './components/Tour';
 
 
 export default function App() {
@@ -102,9 +105,7 @@ export default function App() {
 
   // Modals / Overlays
   const [activeEvent, setActiveEvent] = useState<ClimateEvent | null>(null);
-  const [notice, setNotice] = useState(() =>
-    hasOldSave() ? 'Neue Karte: Deine alte Partie passt nicht mehr darauf. Du startest ein neues Spiel.' : '',
-  );
+  const [notice, setNotice] = useState('');
   const [pendingFeedback, setPendingFeedback] = useState<GameNotification | null>(null);
   const [stagedAction, setStagedAction] = useState<
     | {
@@ -126,21 +127,61 @@ export default function App() {
 
   useEffect(() => setGrid(createGrid()), []);
 
-  // ── Saved game ──
+  // ── Main menu and saved game ──
+  const [menu, setMenu] = useState<'start' | 'open' | null>('start');
+  const [oldSave] = useState(hasOldSave);
+  /** A new number for every introduction, 0 while there is none. */
+  const [tour, setTour] = useState(0);
+  const endTour = () => {
+    rememberTour();
+    setTour(0);
+  };
+  /** A stored game other than the one on the map. */
   const [offer, setOffer] = useState(loadGame);
   /** False until this game may replace the stored one. */
   const ownsSave = useRef(false);
   const saveFailed = useRef(false);
+  const started = ownsSave.current || stats.round > 1 || undoHistory.length > 0;
+  const openMenu = () => {
+    setSelectedBuilding(null);
+    // Before the first move, the previous game is still there.
+    setOffer(started ? null : loadGame());
+    setMenu('open');
+  };
+  const closeMenu = () => {
+    setOffer(null);
+    setMenu(null);
+  };
+  const newGame = (difficulty: Difficulty, guided = false) => {
+    setTour(guided ? Date.now() : 0);
+    ownsSave.current = false;
+    setGrid(createGrid());
+    setSelectedCoord({ gx: START.x, gy: START.y });
+    setActiveOverlay('none');
+    setNotice('');
+    setStats(initialStats(difficulty));
+    setCards(INITIAL_ACTION_CARDS);
+    setSelectedCardId(null);
+    setSelectedBuilding(null);
+    setSeries(false);
+    setResearchNodes(RESEARCH_TECH_TREE);
+    setSpeciesList(BIOTOP_SPECIES);
+    setQuests(STAKEHOLDER_QUESTS_DATA);
+    setUndoHistory([]);
+    closeMenu();
+  };
   const handleContinue = () => {
+    closeMenu();
     if (!offer) return;
     ownsSave.current = true;
+    // Whoever left during the first quarter gets the introduction again.
+    setTour(offer.stats.round === 1 && !tourSeen() ? Date.now() : 0);
     setGrid(offer.grid);
     setStats(offer.stats);
     setCards(offer.cards);
     setResearchNodes(offer.researchNodes);
     setQuests(offer.quests);
     setActiveEvent(offer.event);
-    setOffer(null);
   };
 
   // Recalculates stats whenever grid changes
@@ -358,7 +399,7 @@ export default function App() {
           'Über Fördertöpfe der Europäischen Union und des Landes NRW fließen finanzielle Mittel in dein Projektbudget.',
       });
     } else if (card.type === 'RESEARCH') {
-      const reward = Math.ceil(strength / 1.5);
+      const reward = researchReward(card);
       setStagedAction({
         type: 'play_card',
         payload: { cardId, reward, type: 'RESEARCH' },
@@ -576,7 +617,7 @@ export default function App() {
     recordUndo();
 
     const turn = endTurn(grid, stats, researchNodes);
-    const { mode, measures, protest, net } = turn.report;
+    const { mode, baseIncome, measures, protest, net } = turn.report;
     const { climateRisk, co2Footprint } = turn.stats;
     setSelectedBuilding(null);
     setSelectedCardId(null);
@@ -590,7 +631,7 @@ export default function App() {
 
     const signed = (value: number) => (value < 0 ? '−' : '+') + Math.abs(value) + ' €';
     const breakdown: GameNotificationDetail[] = [
-      { label: 'Einnahmen Basis', value: signed(BALANCE.baseIncome), changeType: 'positive' },
+      { label: 'Einnahmen Basis', value: signed(baseIncome), changeType: baseIncome ? 'positive' : 'neutral' },
     ];
     const entry = (label: string, value: number) => {
       if (value) breakdown.push({ label, value: signed(value), changeType: value > 0 ? 'positive' : 'negative' });
@@ -641,7 +682,8 @@ export default function App() {
     <div className="game" data-design={design}>
       {grid.length > 0 && (
         <Playfield
-          calm={!pendingFeedback && !activeEvent && !offer}
+          calm={!pendingFeedback && !activeEvent && !menu}
+          onMenu={openMenu}
           design={design}
           chooseDesign={chooseDesign}
           grid={grid}
@@ -665,6 +707,11 @@ export default function App() {
             setSeries(false);
             setSelectedBuilding(b);
           }}
+          onPlace={(gx, gy, b) => {
+            setSeries(false);
+            setSelectedCoord({ gx, gy });
+            if (handleBuildDirectly(gx, gy, b)) setSelectedBuilding(b);
+          }}
           onNavigate={(gx, gy) => setSelectedCoord({ gx, gy })}
           onSelect={(gx, gy) => {
             setSelectedCoord({ gx, gy });
@@ -673,6 +720,8 @@ export default function App() {
           onTurn={handleEndTurn}
           onUndo={handleUndo}
           canUndo={!!undoHistory.length}
+          tour={tour}
+          endTour={endTour}
         />
       )}
       {notice && !pendingFeedback && (
@@ -687,11 +736,31 @@ export default function App() {
           researchPoints={stats.researchPoints}
           available={(choice) => choiceAvailable(grid, stats, choice)}
           onChoice={handleResolveEvent}
+          hint={tour ? tourHints.event : undefined}
         />
       )}
 
-      {offer && (
-        <ResumeDialog stats={offer.stats} onContinue={handleContinue} onNew={() => setOffer(null)} />
+      {menu && (
+        <MainMenu
+          design={design}
+          chooseDesign={chooseDesign}
+          game={offer?.stats ?? (started ? stats : null)}
+          unsaved={!offer && saveFailed.current}
+          note={
+            menu === 'start' && oldSave
+              ? 'Neue Karte: Deine alte Partie passt nicht mehr darauf. Du startest ein neues Spiel.'
+              : undefined
+          }
+          onPlay={handleContinue}
+          difficulty={stats.difficulty}
+          onNew={(next, guided) => {
+            if (started || offer || next !== stats.difficulty) return newGame(next, guided);
+            // The untouched map behind the menu already is a new game.
+            closeMenu();
+            setTour(guided ? Date.now() : 0);
+          }}
+          onClose={menu === 'open' ? closeMenu : undefined}
+        />
       )}
 
       <GameFeedbackOverlay
@@ -699,6 +768,7 @@ export default function App() {
         onClose={() => setPendingFeedback(null)}
         onConfirm={handleConfirmStagedAction}
         onCancel={handleCancelStagedAction}
+        hint={tour ? tourHints[pendingFeedback?.type as keyof typeof tourHints] : undefined}
       />
 
       {(stats.gamePhase === 'end_win' || stats.gamePhase === 'end_collapse') && (
@@ -706,18 +776,7 @@ export default function App() {
           won={stats.gamePhase === 'end_win'}
           stats={stats}
           speciesList={speciesList}
-          onRestart={() => {
-            setGrid(createGrid());
-            setSelectedCoord({ gx: START.x, gy: START.y });
-            setActiveOverlay('none');
-            setNotice('');
-            setStats(initialStats());
-            setCards(INITIAL_ACTION_CARDS);
-            setResearchNodes(RESEARCH_TECH_TREE);
-            setSpeciesList(BIOTOP_SPECIES);
-            setQuests(STAKEHOLDER_QUESTS_DATA);
-            setUndoHistory([]);
-          }}
+          onRestart={() => newGame(stats.difficulty)}
         />
       )}
     </div>

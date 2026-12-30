@@ -1,6 +1,8 @@
 import { test, expect, type Page } from '@playwright/test';
+import { enter, experienced } from './start';
 
 test.use({
+  storageState: experienced,
   channel: process.platform === 'win32' ? 'msedge' : undefined,
   launchOptions: { args: ['--enable-unsafe-swiftshader'] },
   viewport: { width: 800, height: 640 },
@@ -9,6 +11,7 @@ test.use({
 
 async function start(page: Page, url = 'http://127.0.0.1:3000') {
   await page.goto(url);
+  await enter(page);
   await expect(page.locator('.rur-date')).toBeVisible();
   // No climate events
   await page.evaluate(() => {
@@ -106,6 +109,7 @@ test('Vignette lässt die Bildmitte unverändert und dunkelt die Ecken leicht ab
   });
   const capture = async (pass: boolean) => {
     await page.goto('http://127.0.0.1:3000/?design=premium' + (pass ? '' : '&view=no-post'));
+    await enter(page);
     await expect(page.locator('#rur-3d')).toBeVisible();
     await page.getByTitle('Karte zentrieren').click();
     const shot = await page.screenshot({ path: info.outputPath(pass ? 'final.png' : 'no-post.png') });

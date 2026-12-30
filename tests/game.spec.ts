@@ -1,9 +1,11 @@
 import { test, expect } from '@playwright/test';
+import { enter, experienced } from './start';
 import { walls } from '../src/eifel';
 import { createGrid } from '../src/rules';
 import { reach, START } from '../src/rurtal';
 
 test.use({
+  storageState: experienced,
   channel: process.platform === 'win32' ? 'msedge' : undefined,
   launchOptions: { args: ['--enable-unsafe-swiftshader'] },
 });
@@ -21,6 +23,7 @@ for (const width of [1440, 390, 320]) {
       Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
     });
     await page.goto('http://127.0.0.1:3000');
+    await enter(page);
     await page.getByTitle('Karte neigen').click();
     const tilt = page.getByRole('slider');
     await tilt.press('Home');
@@ -72,6 +75,7 @@ for (const [width, height, design] of [
       Math.random = () => (seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0) / 4294967296;
     });
     await page.goto('http://127.0.0.1:3000/?design=' + design, { waitUntil: 'domcontentloaded' });
+    await enter(page);
     const canvas = page.locator('#rur-3d');
     await expect(canvas).toBeVisible({ timeout: 20000 });
     const pixels = () =>
@@ -167,6 +171,7 @@ test('Die Neigung folgt dem Design, bis man sie selbst einstellt', async ({ page
   await page.setViewportSize({ width: 800, height: 640 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('http://127.0.0.1:3000');
+  await enter(page);
   const design = async (name: string) => {
     await page.getByTitle('Design wechseln').click();
     await page.getByRole('button', { name, exact: true }).click();
@@ -187,6 +192,7 @@ test('Förderung und Forschung je einmal pro Quartal, Baukarten bleiben frei', a
   await page.setViewportSize({ width: 390, height: 844 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('http://127.0.0.1:3000');
+  await enter(page);
   const actions = page.locator('.rur-actions');
   const funding = actions.getByRole('button', { name: 'Förderung' });
   const research = actions.getByRole('button', { name: 'Forschung' });
@@ -237,10 +243,12 @@ test('60 Quartale, Fabrik, Forschung und Neustart', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 640 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('http://127.0.0.1:3000');
+  await enter(page);
   await page.evaluate(() => {
     Math.random = () => 0.99;
   });
   await page.getByTitle('Bilanz').click();
+  await page.locator('.rur-sheet').getByRole('button', { name: /^Schoellershammer/ }).click();
   const retrofit = page.getByRole('button', { name: /Umrüstung/ });
   await retrofit.click();
   await expect(page.getByTitle('Forschung', { exact: true })).toContainText('9');
@@ -257,8 +265,9 @@ test('60 Quartale, Fabrik, Forschung und Neustart', async ({ page }) => {
     await page.getByRole('button', { name: 'Weiter' }).click();
     if (turn === 2) {
       await page.getByTitle('Bilanz').click();
-      await expect(page.getByRole('button', { name: /Stilllegung/ })).toBeEnabled();
       await expect(page.locator('aside p').filter({ hasText: 'Naturpunkte' })).toHaveText(points);
+      await page.locator('.rur-sheet').getByRole('button', { name: /^Schoellershammer/ }).click();
+      await expect(page.getByRole('button', { name: /Stilllegung/ })).toBeEnabled();
     }
   }
   await expect(page.getByRole('heading', { name: 'Ökologischer Kollaps' })).toBeVisible();
@@ -272,6 +281,7 @@ test('Ohne Maßnahmen kein Sieg, auch mit guten Antworten', async ({ page }) => 
   await page.setViewportSize({ width: 560, height: 680 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('http://127.0.0.1:3000');
+  await enter(page);
   // 0.26 triggers an event every quarter and always picks the drought.
   await page.evaluate(() => {
     Math.random = () => 0.26;
@@ -290,6 +300,7 @@ test('Sieg durch Bauen am Fluss und Polder', async ({ page }) => {
   await page.setViewportSize({ width: 800, height: 640 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('http://127.0.0.1:3000');
+  await enter(page);
   await page.evaluate(() => {
     Math.random = () => 0.99;
   });
@@ -330,6 +341,7 @@ test('Sieg durch Bauen am Fluss und Polder', async ({ page }) => {
     await expect(page.locator('aside.field')).toContainText('Feld ' + x + ' / ' + y);
   };
   await page.getByTitle('Bilanz').click();
+  await page.locator('.rur-sheet').getByRole('button', { name: /^Schoellershammer/ }).click();
   await page.getByRole('button', { name: /^Umrüstung/ }).click();
   let built = 0;
   for (let turn = 1; turn <= 60; turn++) {
@@ -357,6 +369,7 @@ test('Ersatzkarte ohne WebGL', async ({ page }) => {
     } as typeof original;
   });
   await page.goto('http://127.0.0.1:3000');
+  await enter(page);
   const map = page.locator('#game-map-canvas');
   await expect(map).toBeVisible();
   await map.click();
@@ -368,6 +381,7 @@ test('Flussatlas bleibt wählbar und behält die gespeicherte Auswahl', async ({
   await page.setViewportSize({ width: 320, height: 640 });
   const url = 'http://127.0.0.1:3000/';
   await page.goto(url);
+  await enter(page);
   const game = page.locator('.game');
   await expect(game).toHaveAttribute('data-design', 'premium');
   for (const [label, design] of [['Flussatlas', 'atlas'], ['Flussatlas Premium', 'premium']]) {
@@ -377,8 +391,10 @@ test('Flussatlas bleibt wählbar und behält die gespeicherte Auswahl', async ({
     await item.click();
     await expect(game).toHaveAttribute('data-design', design);
     await page.goto(url);
+    await enter(page);
     await expect(game).toHaveAttribute('data-design', design);
   }
   await page.goto(url + '?design=atlas');
+  await enter(page);
   await expect(game).toHaveAttribute('data-design', 'atlas');
 });

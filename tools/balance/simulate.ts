@@ -4,6 +4,7 @@
  *
  *   npm run balance            300 games per strategy
  *   npm run balance -- 1000    more games
+ *   npm run balance -- 300 hard    another level (easy, normal, hard, expert)
  *
  * Not modelled: undoing a quarter to reroll its event, and species scores (no effect on winning).
  */
@@ -11,6 +12,7 @@ import { pathToFileURL } from 'node:url';
 import {
   BUILDINGS_CATALOG,
   CLIMATE_EVENTS_DATA,
+  DIFFICULTIES,
   INITIAL_ACTION_CARDS,
   RESEARCH_TECH_TREE,
   STAKEHOLDER_QUESTS_DATA,
@@ -35,7 +37,14 @@ import {
   waterScore,
   withReward,
 } from '../../src/rules';
-import type { ActionCardType, BuildingType, ClimateEventChoice, TileData } from '../../src/types';
+import type {
+  ActionCardType,
+  BuildingType,
+  ClimateEventChoice,
+  Difficulty,
+  GameStats,
+  TileData,
+} from '../../src/types';
 
 function seeded(seed: number) {
   return () => {
@@ -48,13 +57,17 @@ function seeded(seed: number) {
 
 class Game {
   grid: TileData[][];
-  stats = initialStats();
+  stats: GameStats;
   cards = INITIAL_ACTION_CARDS;
   nodes = RESEARCH_TECH_TREE;
   quests = STAKEHOLDER_QUESTS_DATA;
   built = 0;
   events = 0;
-  constructor(public random: () => number) {
+  constructor(
+    public random: () => number,
+    difficulty: Difficulty,
+  ) {
+    this.stats = initialStats(difficulty);
     this.grid = createGrid(random);
   }
   get water() {
@@ -136,8 +149,12 @@ class Game {
 }
 
 const building = (id: string) => BUILDINGS_CATALOG.find((b) => b.id === id)!;
-const riverWork = ['sohlgleite', 'fischpass', 'altarm', 'totholz', 'kiesbett', 'ufer_entfesselung'].map(building);
-const outreach = ['kanuverleih', 'eisvogel_nist', 'oeko_tourismus', 'besucherzentrum', 'natura_zentrum'].map(building);
+const riverWork = ['sohlgleite', 'fischpass', 'altarm', 'totholz', 'kiesbett', 'ufer_entfesselung'].map(
+  building,
+);
+const outreach = ['kanuverleih', 'eisvogel_nist', 'oeko_tourismus', 'besucherzentrum', 'natura_zentrum'].map(
+  building,
+);
 // Hydropower would block river tiles that the restoration needs.
 const earners = BUILDINGS_CATALOG.filter((b) => income[b.id] && b.id !== 'wasserkraft');
 
@@ -274,7 +291,7 @@ export const strategies = {
     label: 'Erst Einnahmen, dann Natur',
     turn: (g) => {
       careful(g);
-      for (; g.stats.round <= 20; ) {
+      for (; g.stats.round <= 20;) {
         const best = earners
           .filter((b) => extraIncome(g.grid, b.id))
           .map((b) => {
@@ -293,10 +310,10 @@ export const strategies = {
   },
 } satisfies Record<string, Strategy>;
 
-export function simulate(name: keyof typeof strategies, games = 300) {
+export function simulate(name: keyof typeof strategies, games = 300, difficulty: Difficulty = 'normal') {
   const { label, turn, choose }: Strategy = strategies[name];
   const runs = Array.from({ length: games }, (_, i) => {
-    const g = new Game(seeded(i * 7919 + 1));
+    const g = new Game(seeded(i * 7919 + 1), difficulty);
     let first = 0;
     do {
       turn(g);
@@ -335,8 +352,10 @@ export function simulate(name: keyof typeof strategies, games = 300) {
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
   const games = Number(process.argv[2]) || 300;
+  const level = (process.argv[3] ?? 'normal') as Difficulty;
+  if (!Object.hasOwn(DIFFICULTIES, level)) throw new Error('Stufen: ' + Object.keys(DIFFICULTIES).join(', '));
   const rows = (Object.keys(strategies) as (keyof typeof strategies)[]).map((name) => {
-    const r = simulate(name, games);
+    const r = simulate(name, games, level);
     return {
       Spielweise: r.label,
       'Siege %': Math.round(r.winRate * 1000) / 10,
@@ -349,5 +368,6 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
       'Ziel ab Runde': r.goalRound ?? '-',
     };
   });
+  console.log('Stufe: ' + DIFFICULTIES[level].label);
   console.table(rows);
 }

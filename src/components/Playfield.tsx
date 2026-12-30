@@ -2,8 +2,6 @@ import React, { useEffect, useRef, useState } from 'react';
 import {
   Undo2,
   Palette,
-  BookOpen,
-  Compass,
   CircleHelp,
   ChartNoAxesCombined,
   ScrollText,
@@ -18,7 +16,6 @@ import {
   ArrowRight,
   Hammer,
   X,
-  LockKeyhole,
   Check,
   Users,
   Factory,
@@ -33,21 +30,31 @@ import {
   Target,
   Route,
   Repeat2,
-  Sunrise,
 } from 'lucide-react';
 import type { ActionCard, BuildingType, GameStats, Quest, ResearchNode, Species, TileData } from '../types';
-import { BALANCE, BUILDINGS_CATALOG, getEffectiveCost, FACTORY_MODES, TUTORIAL_STEPS } from '../gameData';
+import { BALANCE, BUILDINGS_CATALOG, cardDiscount, getEffectiveCost, TUTORIAL_STEPS } from '../gameData';
 import { inQuestArea, income, placementProblem, terrainName, tileName } from '../rules';
 import { reach } from '../rurtal';
 import { SEASONS, seasonYear } from '../seasons';
 import { RurMap } from './RurMap';
-import { designs, designKeys, type Design } from '../design';
-import { BuildCatalog, type Category } from './BuildCatalog';
+import { designs, type Design } from '../design';
+import { Brand, DesignOptions } from './Brand';
+import { BuildCatalog, type Filter } from './BuildCatalog';
+import { Tour } from './Tour';
+import {
+  Bar,
+  FactoryPanel,
+  Goals,
+  MetricPanel,
+  ResearchPanel,
+  StatsPanel,
+  type Metric,
+  type Mode,
+} from './Panels';
 import '../design.css';
 import '../construction.css';
 
 type Overlay = 'none' | 'wrrl' | 'ffh' | 'flood';
-type Mode = GameStats['paperFactoryMode'];
 interface Props {
   design: Design;
   chooseDesign: (d: Design) => void;
@@ -66,16 +73,22 @@ interface Props {
   onMode: (m: Mode) => void;
   onAction: (s: string) => void;
   onBuild: (b: BuildingType | null) => void;
+  /** Asks for confirmation right away, for a field chosen beforehand. */
+  onPlace: (x: number, y: number, b: BuildingType) => void;
   onNavigate: (x: number, y: number) => void;
   onSelect: (x: number, y: number) => void;
   onTurn: () => void;
   onUndo: () => void;
   canUndo: boolean;
+  onMenu: () => void;
   /** No dialog covers the map. */
   calm: boolean;
   confirming: boolean;
   series: boolean;
   toggleSeries: () => void;
+  /** Identifies the running introduction to the first quarter, 0 without one. */
+  tour: number;
+  endTour: () => void;
 }
 const actions = {
   FUNDING: [Landmark, 'Förderung', 0],
@@ -94,6 +107,8 @@ const panels = {
   stats: [ChartNoAxesCombined, 'Bilanz'],
   quests: [ScrollText, 'Missionen'],
   research: [FlaskConical, 'Technologien'],
+  factory: [Factory, 'Schoellershammer'],
+  metric: [ChartNoAxesCombined, 'Kennzahl'],
   help: [CircleHelp, 'Spielregeln'],
   field: [MapPin, 'Felddetails'],
   build: [Hammer, 'Maßnahmen'],
@@ -160,47 +175,8 @@ const overlayKeys = {
   flood: ['Niedrig', 'Mittel', 'Hoch'],
 };
 
-function Bar({
-  label,
-  value,
-  max = 100,
-  color = '#abe584',
-}: {
-  label: string;
-  value: number;
-  max?: number;
-  color?: string;
-}) {
-  return (
-    <div className="rur-bar" data-reached={max !== 100 && value >= max ? true : undefined}>
-      <div>
-        {label}
-        <b>
-          {max !== 100 && value >= max && <Check className="target-check" aria-label="Ziel erreicht" />}
-          {value} % {max !== 100 && ' / ' + max + ' %'}
-        </b>
-      </div>
-      <div>
-        <i style={{ width: Math.min((value / max) * 100, 100) + '%', background: color }} />
-      </div>
-    </div>
-  );
-}
-function Goals({ stats: s }: { stats: GameStats }) {
-  const { water, continuity, acceptance } = BALANCE.goals;
-  return (
-    <>
-      <Bar label="Gewässergüte" value={s.globalWrrl} max={water} color="#72d7fa" />
-      <Bar label="Durchgängigkeit" value={s.continuity} max={continuity} color="#8fc7c1" />
-      <Bar label="Akzeptanz" value={s.citizenAcceptance} max={acceptance} />
-    </>
-  );
-}
 export function Playfield(p: Props) {
   const theme = designs[p.design];
-  const Logo = { morgen: Sunrise, chronik: BookOpen, atlas: Compass, premium: Compass, bluete: Flower2 }[
-    p.design
-  ];
   const [picker, setPicker] = useState(false);
   const designMenu = React.useRef<HTMLDivElement>(null);
   React.useEffect(() => {
@@ -213,33 +189,62 @@ export function Playfield(p: Props) {
   }, [picker]);
   const { stats: s, overlay, building, activeCard: card, nodes } = p;
   const [panel, setPanel] = useState<Panel | null>(null);
-  const [category, setCategory] = useState<Category>('all');
+  /** The header value that the panel explains. */
+  const [metric, setMetric] = useState<Metric>('budget');
+  const [filter, setFilter] = useState<Filter>('all');
+  /** The field whose measures the catalogue shows, if it was opened from one. */
+  const [site, setSite] = useState<{ gx: number; gy: number } | null>(null);
+  const siteTile = site && p.grid[site.gy][site.gx];
   const [focusSite, setFocusSite] = useState<TileData | null>(null);
   const t = p.selected && p.grid[p.selected.gy][p.selected.gx];
   const installed = t?.buildingId && BUILDINGS_CATALOG.find((b) => b.id === t.buildingId);
+  // Works wherever the focus is. Dialogs and the tilt slider handle the key themselves.
+  React.useEffect(() => {
+    const leave = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
+      if (picker) setPicker(false);
+      else if (panel) setPanel(null);
+      else if (building) p.onBuild(null);
+    };
+    document.addEventListener('keydown', leave);
+    return () => document.removeEventListener('keydown', leave);
+  });
   const open = (next: Panel) => {
     p.onBuild(null);
     setPanel(panel === next ? null : next);
   };
-  const cost = (b: BuildingType) => getEffectiveCost(b, card.strength, nodes, p.grid);
-  const unlocked = (id: string) => nodes.some((n) => n.id === id && n.unlocked);
-  const targets: Record<string, number> = {
-    Gewässergüte: BALANCE.goals.water,
-    Durchgängigkeit: BALANCE.goals.continuity,
-    Akzeptanz: BALANCE.goals.acceptance,
+  const explain = (next: Metric) => {
+    p.onBuild(null);
+    setMetric(next);
+    setPanel(panel === 'metric' && metric === next ? null : 'metric');
   };
+  const cost = (b: BuildingType) => getEffectiveCost(b, card.strength, nodes, p.grid);
   const metrics = [
-    [Coins, 'Budget', s.budget + ' €', '#ffcd70', 'stats'],
+    [Coins, 'Budget', s.budget + ' €', '#ffcd70', 'budget'],
     [FlaskConical, 'Forschung', s.researchPoints, '#c7c1ff', 'research'],
-    [Sprout, 'Biodiversität', s.globalFfh + '%', '#b5e880', 'stats'],
-    [Droplets, 'Gewässergüte', s.globalWrrl + '%', '#77d8ff', 'stats'],
-    [Route, 'Durchgängigkeit', s.continuity + '%', '#8fc7c1', 'stats'],
-    [Users, 'Akzeptanz', s.citizenAcceptance + '%', '#ffb18d', 'stats'],
+    [Sprout, 'Biodiversität', s.globalFfh + '%', '#b5e880', 'nature'],
+    [Droplets, 'Gewässergüte', s.globalWrrl + '%', '#77d8ff', 'water', s.globalWrrl / BALANCE.goals.water],
+    [
+      Route,
+      'Durchgängigkeit',
+      s.continuity + '%',
+      '#8fc7c1',
+      'continuity',
+      s.continuity / BALANCE.goals.continuity,
+    ],
+    [
+      Users,
+      'Akzeptanz',
+      s.citizenAcceptance + '%',
+      '#ffb18d',
+      'acceptance',
+      s.citizenAcceptance / BALANCE.goals.acceptance,
+    ],
   ] as const;
   const nav = (id: Panel) => {
     const [Icon, label] = panels[id];
     return (
-      <button key={id} title={label} aria-pressed={panel === id} onClick={() => open(id)}>
+      <button key={id} data-tour={id} title={label} aria-pressed={panel === id} onClick={() => open(id)}>
         <Icon />
         {label}
       </button>
@@ -248,13 +253,19 @@ export function Playfield(p: Props) {
   return (
     <>
       <header className="rur-head">
-        <div className="rur-brand">
-          <span>
-            <Logo strokeWidth={2.4} />
-            <Waves />
-          </span>
-          RurNova
-        </div>
+        <button
+          className="rur-brand"
+          title="Hauptmenü"
+          aria-label="RurNova, Hauptmenü öffnen"
+          aria-haspopup="dialog"
+          onClick={() => {
+            setPanel(null);
+            setPicker(false);
+            p.onMenu();
+          }}
+        >
+          <Brand design={p.design} />
+        </button>
         <div className="rur-date">
           <SeasonDial season={s.season} />
           <div>
@@ -263,36 +274,46 @@ export function Playfield(p: Props) {
           </div>
         </div>
         <div className="rur-stats">
-          {metrics.map(([Icon, label, value, color, key]) => (
-            <button
-              key={label}
-              title={label}
-              aria-label={label + ': ' + value + (targets[label] ? ', Ziel ' + targets[label] + '%' : '')}
-              onClick={() => open(key)}
-            >
-              <Icon
-                color={
-                  p.design === 'premium' || p.design === 'atlas' || p.design === 'morgen'
-                    ? 'currentColor'
-                    : color
+          {metrics.map(([Icon, label, value, color, key, progress]) => {
+            const target = progress !== undefined && BALANCE.goals[key];
+            const reached = progress !== undefined && progress >= 1;
+            return (
+              <button
+                key={label}
+                data-tour={key}
+                title={label}
+                aria-label={
+                  label +
+                  ': ' +
+                  value +
+                  (target ? ', Ziel ' + target + '%' + (reached ? ' erreicht' : '') : '')
                 }
-              />
-              <span>
-                <small>{label}</small>
-                <b>{value}</b>
-                {targets[label] && <em> / {targets[label]}%</em>}
-              </span>
-            </button>
-          ))}
+                aria-pressed={key === 'research' ? panel === key : panel === 'metric' && metric === key}
+                onClick={() => (key === 'research' ? open(key) : explain(key))}
+              >
+                <Icon
+                  color={
+                    p.design === 'premium' || p.design === 'atlas' || p.design === 'morgen'
+                      ? 'currentColor'
+                      : color
+                  }
+                />
+                <span>
+                  <small>{label}</small>
+                  <b>{value}</b>
+                  {target && <em> / {target}%</em>}
+                </span>
+                {progress !== undefined && (
+                  <span className="progress" data-reached={reached || undefined}>
+                    <i style={{ width: Math.min(progress, 1) * 100 + '%' }} />
+                  </span>
+                )}
+              </button>
+            );
+          })}
         </div>
         <div className="rur-options">
-          <div
-            className="design-menu"
-            ref={designMenu}
-            onKeyDown={(e) => {
-              if (e.key === 'Escape') setPicker(false);
-            }}
-          >
+          <div className="design-menu" ref={designMenu}>
             <button
               title="Design wechseln"
               aria-label="Design wechseln"
@@ -304,29 +325,13 @@ export function Playfield(p: Props) {
             </button>
             {picker && (
               <div role="group" aria-label="Designs">
-                {designKeys.map((key) => (
-                  <button
-                    key={key}
-                    aria-pressed={p.design === key}
-                    onClick={() => {
-                      p.chooseDesign(key);
-                      setPicker(false);
-                    }}
-                  >
-                    <span className="design-swatch">
-                      {[
-                        designs[key].panel,
-                        designs[key].grass[0],
-                        designs[key].broadleaf[0],
-                        designs[key].deep,
-                      ].map((c) => (
-                        <i key={c} style={{ background: c }} />
-                      ))}
-                    </span>
-                    {designs[key].title}
-                    {key === p.design && <Check />}
-                  </button>
-                ))}
+                <DesignOptions
+                  design={p.design}
+                  onChoose={(key) => {
+                    p.chooseDesign(key);
+                    setPicker(false);
+                  }}
+                />
               </div>
             )}
           </div>
@@ -359,7 +364,8 @@ export function Playfield(p: Props) {
           activeOverlay={overlay}
           onSelectTile={(x, y) => {
             p.onSelect(x, y);
-            if (!building) setPanel('field');
+            setSite(null);
+            if (!building) setPanel(p.grid[y][x].buildingId === 'factory' ? 'factory' : 'field');
           }}
         />
         <SeasonBanner season={s.season} year={s.year} calm={p.calm && !panel} />
@@ -424,14 +430,17 @@ export function Playfield(p: Props) {
           <BuildCatalog
             key={card.id}
             card={card}
-            category={category}
-            filter={setCategory}
+            filter={filter}
+            setFilter={setFilter}
+            site={siteTile}
+            leaveSite={() => setSite(null)}
             grid={p.grid}
             budget={s.budget}
             nodes={nodes}
             close={() => setPanel(null)}
             choose={(b) => {
-              p.onBuild(b);
+              if (site) p.onPlace(site.gx, site.gy, b);
+              else p.onBuild(b);
               setPanel(null);
               p.setOverlay('none');
             }}
@@ -440,7 +449,13 @@ export function Playfield(p: Props) {
           panel && (
             <aside key={panel} className={'rur-sheet ' + panel}>
               <header>
-                <h2>{panel === 'field' && t ? t.cityName || tileName(t) : panels[panel][1]}</h2>
+                <h2>
+                  {panel === 'field' && t
+                    ? t.cityName || tileName(t)
+                    : panel === 'metric'
+                      ? metrics.find((m) => m[4] === metric)![1]
+                      : panels[panel][1]}
+                </h2>
                 <button title="Schließen" onClick={() => setPanel(null)}>
                   <X />
                 </button>
@@ -472,10 +487,11 @@ export function Playfield(p: Props) {
                     <button
                       className="rur-primary"
                       onClick={() => {
-                        if (t.buildingId === 'factory') setPanel('stats');
+                        if (t.buildingId === 'factory') setPanel('factory');
                         else {
                           p.onAction('act_build');
-                          setCategory('all');
+                          setFilter('all');
+                          setSite({ gx: t.x, gy: t.y });
                           setPanel('build');
                         }
                       }}
@@ -485,58 +501,27 @@ export function Playfield(p: Props) {
                         ? 'Werk verwalten'
                         : t.buildingId
                           ? 'Feld belegt'
-                          : 'Maßnahmen ansehen'}
+                          : 'Passende Maßnahmen'}
                       <ChevronRight />
                     </button>
                   </>
                 )}
-                {panel === 'stats' && (
-                  <>
-                    <Bar label="Gewässergüte (WRRL)" value={s.globalWrrl} color="#72d7fa" />
-                    <Bar label="Biodiversität (FFH)" value={s.globalFfh} />
-                    <Bar label="Durchgängigkeit" value={s.continuity} />
-                    <Bar label="Klimarisiko" value={s.climateRisk} color="#ff9d87" />
-                    <Bar label="Bürgerakzeptanz" value={s.citizenAcceptance} />
-                    <Bar label="Erneuerbare Energien" value={s.renewableEnergy} />
-                    <Bar label="Biotopsicherheit" value={s.biosecurity} />
-                    <p>
-                      {s.co2Footprint} t CO₂ · {s.naturePoints} Naturpunkte
-                    </p>
-                    <h3>
-                      <Factory /> Schoellershammer
-                    </h3>
-                    {s.factoryCooldown > 0 && <p>Wechsel in {s.factoryCooldown} Quartal(en)</p>}
-                    {(Object.keys(FACTORY_MODES) as Mode[]).map((mode) => {
-                      const m = FACTORY_MODES[mode],
-                        locked = mode === 'Renaturierung' && !unlocked('schoeller_renat');
-                      return (
-                        <button
-                          key={mode}
-                          className="rur-row"
-                          aria-pressed={s.paperFactoryMode === mode}
-                          disabled={
-                            locked ||
-                            s.factoryCooldown > 0 ||
-                            s.budget < m.switchCost ||
-                            mode === s.paperFactoryMode
-                          }
-                          onClick={() => p.onMode(mode)}
-                        >
-                          <span>
-                            <strong>{mode}</strong>
-                            <small>{locked ? 'Benötigt Fabrik-Transformationskonzept' : m.description}</small>
-                          </span>
-                          {locked ? (
-                            <LockKeyhole />
-                          ) : s.paperFactoryMode === mode ? (
-                            <Check />
-                          ) : (
-                            <ChevronRight />
-                          )}
-                        </button>
-                      );
-                    })}
-                  </>
+                {panel === 'stats' && <StatsPanel stats={s} openFactory={() => setPanel('factory')} />}
+                {panel === 'factory' && <FactoryPanel stats={s} nodes={nodes} onMode={p.onMode} />}
+                {panel === 'metric' && (
+                  <MetricPanel
+                    metric={metric}
+                    stats={s}
+                    grid={p.grid}
+                    nodes={nodes}
+                    openFactory={() => setPanel('factory')}
+                    openCatalog={(next) => {
+                      p.onAction('act_build');
+                      setFilter(next);
+                      setSite(null);
+                      setPanel('build');
+                    }}
+                  />
                 )}
                 {panel === 'quests' && (
                   <>
@@ -571,11 +556,12 @@ export function Playfield(p: Props) {
                             <button
                               className="mission-link"
                               onClick={() => {
-                                if (!b || !site) return setPanel('stats');
+                                if (!b || !site) return setPanel('factory');
                                 setFocusSite({ ...site });
                                 p.onNavigate(site.x, site.y);
                                 p.onAction('act_build');
-                                setCategory(b.category);
+                                setFilter(b.category);
+                                setSite(null);
                                 if (
                                   getEffectiveCost(
                                     b,
@@ -611,46 +597,12 @@ export function Playfield(p: Props) {
                   </>
                 )}
                 {panel === 'research' && (
-                  <>
-                    <p>{s.researchPoints} Forschungspunkte</p>
-                    {nodes.map((n) => {
-                      const missing = nodes.filter(
-                        (prev) => n.requirements.includes(prev.id) && !prev.unlocked,
-                      );
-                      return (
-                        <button
-                          className="rur-row technology"
-                          key={n.id}
-                          disabled={n.unlocked || !!missing.length || s.researchPoints < n.cost}
-                          onClick={() => p.onUnlock(n.id)}
-                          aria-pressed={n.unlocked}
-                        >
-                          <span>
-                            <strong>{n.name}</strong>
-                            <small>{n.effect}</small>
-                            {n.requirements.length > 0 && (
-                              <span className="requirements">
-                                {nodes
-                                  .filter((node) => n.requirements.includes(node.id))
-                                  .map((node) => (
-                                    <small key={node.id}>
-                                      {node.unlocked ? <Check /> : <LockKeyhole />} {node.name}
-                                    </small>
-                                  ))}
-                              </span>
-                            )}
-                          </span>
-                          {n.unlocked ? (
-                            <Check />
-                          ) : (
-                            <b>
-                              {n.cost} <FlaskConical size={16} />
-                            </b>
-                          )}
-                        </button>
-                      );
-                    })}
-                  </>
+                  <ResearchPanel
+                    stats={s}
+                    nodes={nodes}
+                    card={p.cards.find((c) => c.type === 'RESEARCH')!}
+                    onUnlock={p.onUnlock}
+                  />
                 )}
                 {panel === 'help' &&
                   TUTORIAL_STEPS.map((step) => (
@@ -676,19 +628,26 @@ export function Playfield(p: Props) {
             const color = theme.actions[tint];
             const symbol = p.design === 'bluete' ? 'currentColor' : color;
             const used = c.usedInRound === s.round;
+            const builds = ['BUILD', 'PLANT', 'HYDROLOGY'].includes(c.type);
+            const discount = builds ? cardDiscount(c.strength) : 0;
             return (
               <button
                 key={c.id}
+                data-tour={c.type}
                 style={{ '--action': color } as React.CSSProperties}
                 disabled={used}
-                title={c.name + (used ? ' · Ab nächstem Quartal verfügbar' : ' · Stärke ' + c.strength)}
+                title={
+                  c.name +
+                  (used ? ' · Ab nächstem Quartal verfügbar' : ' · Stärke ' + c.strength) +
+                  (discount ? ' · Maßnahmen ' + discount + ' € günstiger' : '')
+                }
                 aria-pressed={(panel === 'build' || !!building) && card.id === c.id}
                 onClick={() => {
-                  const show = ['BUILD', 'PLANT', 'HYDROLOGY'].includes(c.type);
-                  setCategory('all');
+                  setFilter('all');
+                  setSite(null);
                   p.onBuild(null);
                   p.onAction(c.id);
-                  setPanel(show && !(panel === 'build' && card.id === c.id) ? 'build' : null);
+                  setPanel(builds && !(panel === 'build' && card.id === c.id) ? 'build' : null);
                 }}
               >
                 {used ? <Check color={symbol} /> : <Icon color={symbol} />}
@@ -702,6 +661,7 @@ export function Playfield(p: Props) {
                       }}
                     />
                   ))}
+                  {discount > 0 && <small>−{discount}&#8239;€</small>}
                 </div>
               </button>
             );
@@ -718,6 +678,26 @@ export function Playfield(p: Props) {
           <ArrowRight />
         </button>
       </footer>
+      {p.tour > 0 && (
+        <Tour
+          key={p.tour}
+          grid={p.grid}
+          stats={s}
+          cards={p.cards}
+          nodes={nodes}
+          building={building}
+          activeCard={card}
+          selected={p.selected}
+          site={siteTile}
+          picking={panel === 'build'}
+          hidden={!p.calm || picker || (!!panel && panel !== 'build')}
+          showSite={(tile) => {
+            setFocusSite({ ...tile });
+            p.onNavigate(tile.x, tile.y);
+          }}
+          onEnd={p.endTour}
+        />
+      )}
     </>
   );
 }

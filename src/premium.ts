@@ -243,11 +243,17 @@ export function textureModels(material: T.MeshStandardMaterial, grain: T.Texture
       float patina = texture2D(uGrain, grainUV * 1.77).r - .5;
       float pores = texture2D(uGrain, grainUV * 4.23).r - .5;
       float relief = patina * .36 + pores * .26;
-      if (vKind > 2.5) {
-        // Crop stalks, fading away before they alias at overview scale.
-        vec2 st = vPattern * vec2(3.,11.);
-        float stalk = sin(6.283*st.x + patina*3.);
-        relief += .13 * stalk * (1.-smoothstep(.2,.52,fwidth(st.x))) + .81*patina;
+      if (vKind > 3.5) {
+        // Standing seams of sheet metal.
+        float sheet = vPattern.x * 9.;
+        relief = relief*.5 - .2 * smoothstep(.34,.5,abs(fract(sheet)-.5)) * (1.-smoothstep(.2,.6,fwidth(sheet)));
+      } else if (vKind > 2.5) {
+        // Brick courses. On axis-aligned walls x+z runs along the wall.
+        vec2 course = vec2((vSurface.x + vSurface.z) * 15., vSurface.y * 34.);
+        vec2 footprint = fwidth(course);
+        course.x += mod(floor(course.y),2.)*.5;
+        vec2 joint = smoothstep(vec2(.36),vec2(.5),abs(fract(course)-.5)) * (1.-smoothstep(vec2(.2),vec2(.6),footprint));
+        relief += .1 - .24 * max(joint.x, joint.y);
       } else if (vKind > 1.5) {
         vec2 tile = vPattern * vec2(5.,8.);
         vec2 footprint = fwidth(tile);
@@ -256,6 +262,8 @@ export function textureModels(material: T.MeshStandardMaterial, grain: T.Texture
         vec2 visible = 1.-smoothstep(vec2(.18),vec2(.55),footprint);
         vec2 seam = smoothstep(vec2(.34),vec2(.5),joint) * visible;
         relief += .08*visible.x - .28*seam.x - .13*seam.y;
+        // Each course overlaps the one below, so its lower half catches more light.
+        relief += .16 * (abs(fract(tile.x)-.5) - .25) * visible.x;
       } else if (vKind > .5) {
         relief += patina*.76 + pores*.46;
         diffuseColor.rgb *= mix(vec3(.84,.9,.95),vec3(1.09,1.05,.94),smoothstep(.22,.74,vPattern.x));

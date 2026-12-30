@@ -1,9 +1,11 @@
 import { test, expect } from '@playwright/test';
+import { enter, experienced } from './start';
 import { BUILDINGS_CATALOG } from '../src/gameData';
 import { createGrid, neighbors, placementProblem } from '../src/rules';
 import { center, COLS, FACTORY, PLACES, riverAt, ROWS } from '../src/rurtal';
 
 test.use({
+  storageState: experienced,
   channel: process.platform === 'win32' ? 'msedge' : undefined,
   launchOptions: { args: ['--enable-unsafe-swiftshader'] },
   reducedMotion: 'reduce',
@@ -71,6 +73,7 @@ for (const [width, height] of [
   test('Überblick und Minikarte ' + width, async ({ page }) => {
     await page.setViewportSize({ width, height });
     await page.goto('http://127.0.0.1:3000');
+    await enter(page);
     const map = page.locator('canvas[tabindex]');
     const field = page.locator('aside.field');
     const overview = page.getByTitle('Ganzes Tal zeigen');
