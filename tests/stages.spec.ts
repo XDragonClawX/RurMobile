@@ -296,6 +296,17 @@ test('Der Anruf zum Lachs kommt einmal, auch in älteren Spielständen', async (
   await page.reload();
   await page.getByRole('button', { name: 'Fortsetzen' }).click();
   await expect(call).toContainText(SALMON_CALL);
+  // The picture leaves room for her words and the button, even on a phone held sideways.
+  for (const [width, height] of [
+    [1366, 800],
+    [390, 844],
+    [320, 568],
+    [667, 375],
+  ]) {
+    await page.setViewportSize({ width, height });
+    expect((await call.locator('.salmon-cascade svg').boundingBox())!.width).toBeGreaterThan(150);
+    await expect(call.getByRole('button', { name: 'Weiter' })).toBeInViewport({ ratio: 1 });
+  }
   await page.keyboard.press('Escape');
   await expect(call).toHaveCount(0);
   // The next quarter and the next visit pass without another call.

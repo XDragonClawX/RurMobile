@@ -252,7 +252,7 @@
     overscroll-behavior: contain;
     padding: 16px;
   }
-  .game .rur-dialog[data-feedback='season'] footer {
+  .game .rur-dialog:is([data-feedback='season'], [data-feedback='call']) footer {
     bottom: -16px;
     margin: 8px -16px -16px;
     padding: 8px 16px 16px;
@@ -706,7 +706,7 @@
   margin-top: 12px;
 }
 /* A long report scrolls, its button stays in reach. */
-.rur-dialog[data-feedback='season'] footer {
+.rur-dialog:is([data-feedback='season'], [data-feedback='call']) footer {
   position: sticky;
   bottom: -22px;
   margin: 12px -22px -22px;

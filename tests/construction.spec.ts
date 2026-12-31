@@ -295,3 +295,31 @@ for (const [width, height] of [
       ).toBeLessThanOrEqual(1);
     },
   );
+
+for (const [width, height] of [
+  [390, 844],
+  [667, 375],
+  [740, 360],
+  [1366, 800],
+])
+  test('Das Lachsbild füllt die Karte, der Preis hält Abstand zum Namen ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto('http://127.0.0.1:3000/?design=premium');
+    await enter(page);
+    await page.getByTitle('Missionen').click();
+    const salmon = page.locator('.species-card').filter({ hasText: 'Lachs' });
+    const card = (await salmon.boundingBox())!;
+    const picture = (await salmon.locator('.salmon-cascade svg').boundingBox())!;
+    expect(picture.width).toBeGreaterThan(card.width * 0.9);
+    expect(picture.width / picture.height).toBeCloseTo(360 / 164, 1);
+    await page.getByTitle('Schließen').click();
+    await page.locator('.rur-actions').getByRole('button', { name: 'Bauen' }).click();
+    await page.locator('aside.build .rur-row').filter({ hasText: 'Fischpass' }).click();
+    const text = await page.locator('.placing button span').evaluate((el) => {
+      const range = document.createRange();
+      range.selectNodeContents(el);
+      return range.getBoundingClientRect().right;
+    });
+    const price = (await page.locator('.placing b').boundingBox())!;
+    expect(price.x - text).toBeGreaterThanOrEqual(6);
+  });

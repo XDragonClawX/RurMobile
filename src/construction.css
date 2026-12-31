@@ -332,6 +332,8 @@
     max-width: calc(100% - 112px);
   }
   .game .placing button:first-child {
+    flex-wrap: nowrap;
+    gap: 8px;
     min-width: 0;
     overflow-wrap: anywhere;
   }
@@ -793,7 +795,8 @@
   overflow: hidden;
   background: #d8ece8;
 }
-.salmon-cascade svg {
+/* Stronger than the size of all icons in playfield.css. */
+.game .salmon-cascade svg {
   display: block;
   width: 100%;
   height: auto;
@@ -802,6 +805,18 @@
 .salmon-cascade.featured {
   margin: 10px 0 12px;
   border-color: var(--mint);
+}
+/* The call also needs room for her words and the button. The picture is cropped rather than squeezed. */
+.game .salmon-cascade.featured svg {
+  max-height: 22dvh;
+}
+@media (max-height: 640px) {
+  .game .salmon-cascade.featured svg {
+    max-height: 16dvh;
+  }
+  .salmon-cascade.featured figcaption {
+    display: none;
+  }
 }
 .salmon-cascade figcaption {
   padding: 5px 10px;
