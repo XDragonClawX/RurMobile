@@ -1,10 +1,11 @@
-import { atlasSeasons, premiumWater, riverField, textureModels } from './premium';
+import { areaOf, atlasSeasons, premiumWater, riverField, textureModels, type Patch } from './premium';
 import { church, cottage, hall, mill, tank } from './buildings';
 import { drawMeasure, measureShapes } from './measures';
 import { GROUND, reliefDisplace, reliefFragment, reliefMap, reliefVertex, type Ground } from './relief';
 import * as T from 'three';
 import { designs, type Design } from './design';
 import { center, placeAt, W } from './rurtal';
+import { neighbors } from './rules';
 import { SEASONS } from './seasons';
 import type { GameStats, TileData } from './types';
 
@@ -26,12 +27,13 @@ function randomStream(seed: number) {
 }
 
 export type Item = { matrix: T.Matrix4; color: T.Color };
+const region = (x: number, z: number, width = 12, depth = 10) =>
+  Math.floor(x / width) + ',' + Math.floor(z / depth);
 /** Splits instances by map region, so that only the part of the long valley in view gets drawn. */
-export function regions<I extends { matrix: T.Matrix4 }>(items: I[], width = 12, depth = 10) {
+export function regions<I extends { matrix: T.Matrix4 }>(items: I[]) {
   const found = new Map<string, I[]>();
   for (const item of items) {
-    const [x, z] = [item.matrix.elements[12], item.matrix.elements[14]];
-    const key = Math.floor(x / width) + ',' + Math.floor(z / depth);
+    const key = region(item.matrix.elements[12], item.matrix.elements[14]);
     if (!found.has(key)) found.set(key, []);
     found.get(key)!.push(item);
   }
@@ -247,6 +249,13 @@ const leaves = [
   ['#a9c6d2', '#8badb8', '#6d8f98', '#cfe0ea', '#7f8f8c'],
 ];
 
+/** The parts come from a few dozen paints, and reading a hex code 24,000 times takes a while. */
+const paints = new Map<string, T.Color>();
+function mix(paint: string) {
+  if (!paints.has(paint)) paints.set(paint, new T.Color(paint));
+  return new T.Color().copy(paints.get(paint)!);
+}
+
 export function landscape(
   grid: TileData[][],
   season: number,
@@ -258,7 +267,7 @@ export function landscape(
   const theme = designs[design];
   const climate = SEASONS[season];
   const premium = design === 'premium';
-  const fieldMap = premium ? riverField(grid) : undefined;
+  const fieldMap = premium ? riverField() : undefined;
   const palette = atlasSeasons[season];
   const ownSpring = season === 0 && design !== 'chronik';
   const group = new T.Group();
@@ -268,10 +277,6 @@ export function landscape(
     design,
     fieldMap && reliefs && { field: fieldMap, map: reliefs, snow: season === 3 ? 1 : 0 },
   );
-  const amplitudes: number[] = [];
-  /** Height, ground layer, direction and distance of the rows, then the ratio of the two crop colours. */
-  const plots = { bank: [] as number[][], field: [] as number[][] };
-  const shores: number[] = [];
   const matte = new T.MeshStandardMaterial({
     roughness: design === 'bluete' ? 0.56 : 0.92,
     flatShading: design !== 'bluete',
@@ -281,7 +286,9 @@ export function landscape(
     // Grade only the lit terrain and structures, never map labels or HUD colours.
     for (const material of [matte, ground]) {
       const compile = material.onBeforeCompile;
-      material.customProgramCacheKey = () => (material === ground ? 'premium-ground' : 'premium-model');
+      material.customProgramCacheKey = () =>
+        // The ground shader contains figures measured on the relief map, which has two sizes.
+        material === ground ? 'premium-ground' + compact : 'premium-model';
       material.onBeforeCompile = function (shader, renderer) {
         compile.call(this, shader, renderer);
         shader.fragmentShader = shader.fragmentShader.replace(
@@ -390,14 +397,21 @@ export function landscape(
     river: new T.CircleGeometry(1.002, 6, Math.PI / 2).rotateX(-Math.PI / 2),
   };
   type Shape = keyof typeof shapes;
-  const batches = new Map<Shape, (Item & { surface: number })[]>();
+  /** An instance, the mesh it belongs to and the values that only the shaders of water and ground read. */
+  type Piece = Item & { shape: Shape; batch: string; surface: number; extra?: number[] };
+  type Plot = Patch & { pieces: Piece[]; look: string };
   const obj = new T.Object3D();
   const winter = season === 3;
   const dryGrass = new T.Color('#bda469');
   const wetGrass = new T.Color('#588260');
-  for (const t of grid.flat()) {
+  /** Everything on a tile. It depends on nothing but the tile, its neighbours and the mode of the factory. */
+  function describe(t: TileData, look: string): Plot {
     const [cx, cz] = center(t.x, t.y),
       h = level(t);
+    const pieces: Piece[] = [];
+    const shades: Patch['shades'] = [];
+    const occlude = (x: number, z: number, r: number, canopy = false) =>
+      shades.push({ x: cx + x, z: cz + z, r, canopy });
     const rand = randomStream(170119 + t.y * 37751 + t.x * 977);
     const detail = randomStream(711831 + t.y * 116987 + t.x * 61327);
     const variation = randomStream(719 + t.x * 38747 + t.y * 91771);
@@ -420,8 +434,7 @@ export function landscape(
       obj.rotation.set(pitch, yaw, tilt, 'YXZ');
       obj.scale.set(w, height, d);
       obj.updateMatrix();
-      if (!batches.has(shape)) batches.set(shape, []);
-      const color = new T.Color(paint);
+      const color = mix(paint);
       if (fieldMap && shape !== 'shadow' && shape !== 'river') {
         if (shape === 'bank' && !winter && !field && !town && !industry) {
           const damp = T.MathUtils.clamp(
@@ -432,17 +445,20 @@ export function landscape(
           color.lerp(damp < 0 ? dryGrass : wetGrass, Math.abs(damp) * 0.32);
         }
         if (shape === 'round' || shape === 'fir') {
-          if (y > 0.2) fieldMap.occlude(cx + x, cz + z, Math.max(w, d) * 2.1, true);
+          if (y > 0.2) occlude(x, z, Math.max(w, d) * 2.1, true);
           color.multiplyScalar(0.84 + 0.26 * Math.min(y, 1) + variation() * 0.09);
           surface = 1;
         }
-        if (shape === 'box' && y < 0.3 && height > 0.1)
-          fieldMap.occlude(cx + x, cz + z, Math.max(w, d) * 0.95);
+        if (shape === 'box' && y < 0.3 && height > 0.1) occlude(x, z, Math.max(w, d) * 0.95);
       }
-      batches.get(shape)!.push({ matrix: obj.matrix.clone(), color, surface });
+      const dense = premium && ['bank', 'field', 'round', 'fir'].includes(shape);
+      const batch = shape + (dense ? region(cx + x, cz + z, 6, 6) : region(cx + x, cz + z));
+      const piece: Piece = { shape, batch, matrix: obj.matrix.clone(), color, surface };
+      pieces.push(piece);
+      return piece;
     }
     function shade(x: number, z: number, r: number, base = 0) {
-      if (fieldMap) fieldMap.occlude(cx + x, cz + z, r * 1.85);
+      if (fieldMap) occlude(x, z, r * 1.85);
       else add('shadow', '#153e2c', x + r * 0.68, base + 0.005, z - r * 0.31, r * 1.65, 1, r * 1.05, 0.42);
     }
     function tree(x: number, z: number, s: number, fir = false) {
@@ -528,6 +544,7 @@ export function landscape(
       return reliefs && raised > 0.1 ? reliefs.lift(soil, raised, cx + x, cz + z, x, z) : 0;
     }
     if (wet) {
+      const shores: number[] = [];
       for (let i = 0; i < 6; i++) {
         const a = (i * Math.PI) / 3,
           row = t.y + Math.round(Math.sin(a));
@@ -535,7 +552,7 @@ export function landscape(
         const other = grid[row]?.[col];
         shores.push(!other || other.terrain === 'Water' ? 2 : 0);
       }
-      add('river', '#fff', 0, 0, 0, 1, 1, 1);
+      add('river', '#fff', 0, 0, 0, 1, 1, 1).extra = shores;
       add('hex', '#1d7994', 0, -0.256, 0, 1, 0.5, 1);
     } else {
       const color = forest
@@ -557,7 +574,7 @@ export function landscape(
       add('hex', theme.soil[0], 0, -(depth + 0.14) / 2, 0, 1, depth - 0.14, 1);
       add('hex', theme.soil[1], 0, -0.1175, 0, 0.999, 0.045, 0.999);
       add('hex', theme.soil[2], 0, -0.074, 0, 0.999, 0.042, 0.999);
-      amplitudes.push(field || town || industry || id ? 0 : theme.relief);
+      // Height, ground layer, direction and distance of the rows, then the ratio of the two crop colours.
       if (premium && field && !id) {
         const yaw = (Math.floor(rand() * 3) * Math.PI) / 3;
         const line = (Math.cos(Math.PI / 6) * theme.edge) / ploughed;
@@ -566,7 +583,7 @@ export function landscape(
         // Snow keeps lying on the paler rows.
         const ratio = new T.Color(crop[winter ? 1 : 0]);
         const other = new T.Color(crop[winter ? 0 : 1]);
-        plots.field.push([
+        add('field', winter ? crop[0] : color, 0, 0, 0, 1, 1, 1).extra = [
           winter ? 0.05 : 0.068,
           GROUND.field,
           yaw,
@@ -574,11 +591,11 @@ export function landscape(
           ratio.r / other.r,
           ratio.g / other.g,
           ratio.b / other.b,
-        ]);
-        add('field', winter ? crop[0] : color, 0, 0, 0, 1, 1, 1);
+        ];
       } else {
-        plots.bank.push([raised, GROUND[soil], 0, 1, 1, 1, 1]);
-        add('bank', winter ? pick(greens[3]) : color, 0, 0, 0, 1, 1, 1);
+        add('bank', winter ? pick(greens[3]) : color, 0, 0, 0, 1, 1, 1).extra = premium
+          ? [raised, GROUND[soil], 0, 1, 1, 1, 1]
+          : [field || town || industry || id ? 0 : theme.relief];
       }
     }
     if (id && id !== 'factory') drawMeasure(id, add, wet, winter);
@@ -706,13 +723,10 @@ export function landscape(
             add('fir', '#779a35', x, -h + 0.135, z, 0.043, 0.27, 0.043, k, 0.19);
         }
       }
+    return { tile: t, look, pieces, shades };
   }
-  for (const [shape, geometry] of Object.entries(shapes)) {
-    const items = batches.get(shape as Shape);
-    if (!items) {
-      geometry.dispose();
-      continue;
-    }
+  function assemble(shape: Shape, part: Piece[]) {
+    const geometry: T.BufferGeometry = shapes[shape];
     const material =
       shape === 'river'
         ? water
@@ -721,58 +735,121 @@ export function landscape(
           : shape === 'bank' || shape === 'field'
             ? ground
             : matte;
-    const dense = premium && (material === ground || shape === 'round' || shape === 'fir');
-    geometry.computeBoundingSphere();
-    if (premium) geometry.computeBoundingBox();
-    const indexed = items.map((item, at) => ({ ...item, at }));
-    for (const part of dense ? regions(indexed, 6, 6) : regions(indexed)) {
-      // Regions have independent instance attributes, but share the immutable vertex buffers.
-      const own = new T.BufferGeometry().setIndex(geometry.index);
-      for (const [name, attr] of Object.entries(geometry.attributes)) own.setAttribute(name, attr);
-      own.boundingSphere = geometry.boundingSphere;
-      own.boundingBox = geometry.boundingBox;
-      if (premium && material === matte) {
-        const kinds = Uint8Array.from(part, (item) => item.surface);
-        own.setAttribute('surfaceKind', new T.InstancedBufferAttribute(kinds, 1));
-      }
-      const batch = new T.InstancedMesh(own, material, part.length);
-      if (shape === 'river') {
-        const values = part.flatMap(({ at }) => shores.slice(at * 6, at * 6 + 6));
-        const distances = new T.InstancedInterleavedBuffer(new Float32Array(values), 6);
-        own.setAttribute('shoreA', new T.InterleavedBufferAttribute(distances, 3, 0));
-        own.setAttribute('shoreB', new T.InterleavedBufferAttribute(distances, 3, 3));
-      }
-      if (shape === 'bank' || shape === 'field') {
-        if (premium) {
-          const values = part.flatMap(({ at }) => plots[shape][at]);
-          const plot = new T.InstancedInterleavedBuffer(new Float32Array(values), 7);
-          own.setAttribute('plot', new T.InterleavedBufferAttribute(plot, 4, 0));
-          own.setAttribute('crop', new T.InterleavedBufferAttribute(plot, 3, 4));
-        } else {
-          const values = part.map(({ at }) => amplitudes[at]);
-          own.setAttribute('relief', new T.InstancedBufferAttribute(new Float32Array(values), 1));
-        }
-        batch.customDepthMaterial = groundDepth;
-      }
-      part.forEach(({ matrix, color }, i) => {
-        batch.setMatrixAt(i, matrix);
-        if (shape !== 'river') batch.setColorAt(i, color);
-      });
-      batch.castShadow = batch.receiveShadow = shape !== 'river' && shape !== 'shadow';
+    if (!geometry.boundingSphere) geometry.computeBoundingSphere();
+    if (premium && !geometry.boundingBox) geometry.computeBoundingBox();
+    // Regions have independent instance attributes, but share the immutable vertex buffers.
+    const own = new T.BufferGeometry().setIndex(geometry.index);
+    for (const [name, attr] of Object.entries(geometry.attributes)) own.setAttribute(name, attr);
+    own.boundingSphere = geometry.boundingSphere;
+    own.boundingBox = geometry.boundingBox;
+    if (premium && material === matte) {
+      const kinds = Uint8Array.from(part, (item) => item.surface);
+      own.setAttribute('surfaceKind', new T.InstancedBufferAttribute(kinds, 1));
+    }
+    const batch = new T.InstancedMesh(own, material, part.length);
+    const values = () => new Float32Array(part.flatMap(({ extra }) => extra!));
+    if (shape === 'river') {
+      const distances = new T.InstancedInterleavedBuffer(values(), 6);
+      own.setAttribute('shoreA', new T.InterleavedBufferAttribute(distances, 3, 0));
+      own.setAttribute('shoreB', new T.InterleavedBufferAttribute(distances, 3, 3));
+    }
+    if (material === ground) {
       if (premium) {
-        batch.computeBoundingBox();
-        // Shader relief can lift a meadow by up to 0.21 world units.
-        if (material === ground) batch.boundingBox!.expandByScalar(0.22);
+        const plot = new T.InstancedInterleavedBuffer(values(), 7);
+        own.setAttribute('plot', new T.InterleavedBufferAttribute(plot, 4, 0));
+        own.setAttribute('crop', new T.InterleavedBufferAttribute(plot, 3, 4));
+      } else own.setAttribute('relief', new T.InstancedBufferAttribute(values(), 1));
+      batch.customDepthMaterial = groundDepth;
+    }
+    part.forEach(({ matrix, color }, i) => {
+      batch.setMatrixAt(i, matrix);
+      if (shape !== 'river') batch.setColorAt(i, color);
+    });
+    batch.castShadow = batch.receiveShadow = shape !== 'river' && shape !== 'shadow';
+    if (premium) {
+      batch.computeBoundingBox();
+      // Shader relief can lift a meadow by up to 0.21 world units.
+      if (material === ground) batch.boundingBox!.expandByScalar(0.22);
+    }
+    batch.name = shape;
+    return batch;
+  }
+
+  const meshes = new Map<string, T.InstancedMesh>();
+  const order = Object.keys(shapes);
+  /** Assembles the meshes from the pieces of all tiles, or only the stale ones. */
+  function fill(stale?: Set<string>) {
+    const parts = new Map<string, Piece[]>();
+    for (const { pieces } of plots)
+      for (const piece of pieces) {
+        if (stale && !stale.has(piece.batch)) continue;
+        const part = parts.get(piece.batch);
+        if (part) part.push(piece);
+        else parts.set(piece.batch, [piece]);
       }
-      batch.name = shape;
-      group.add(batch);
+    for (const key of stale ?? []) {
+      const mesh = meshes.get(key);
+      if (!mesh) continue;
+      // Other regions still draw the vertices of this shape. Free only what belongs to the mesh.
+      mesh.geometry.setIndex(null);
+      for (const name in shapes[mesh.name as Shape].attributes) mesh.geometry.deleteAttribute(name);
+      mesh.geometry.dispose();
+      mesh.dispose();
+      group.remove(mesh);
+      meshes.delete(key);
+    }
+    for (const [key, part] of [...parts].sort(
+      ([, [a]], [, [b]]) => order.indexOf(a.shape) - order.indexOf(b.shape),
+    )) {
+      const mesh = assemble(part[0].shape, part);
+      meshes.set(key, mesh);
+      group.add(mesh);
     }
   }
+  /** All values of a tile that show on the map. */
+  const lookOf = (t: TileData) =>
+    [
+      t.terrain,
+      t.buildingId,
+      t.hasRiverConnection,
+      t.buildingId === 'factory' && mode,
+      premium && (t.terrain === 'Water' ? t.wrrl_quality : t.moisture),
+    ].join();
+  const plots = grid.flat().map((t) => describe(t, lookOf(t)));
+  fill();
+  fieldMap?.paint(plots);
   const frustum = new T.Frustum();
   const projection = new T.Matrix4();
   return {
     group,
     water,
+    /** Shows another state of the same valley. Only tiles that look different and their neighbours are rebuilt. */
+    update(next: TileData[][], nextMode: GameStats['paperFactoryMode']) {
+      grid = next;
+      mode = nextMode;
+      const tiles = grid.flat();
+      const looks = tiles.map(lookOf);
+      const changed = new Set<number>();
+      tiles.forEach((t, i) => {
+        if (looks[i] === plots[i].look) return;
+        changed.add(i);
+        // Banks and reeds follow the river next to them.
+        for (const n of neighbors(grid, t.x, t.y)) changed.add(n.y * grid[0].length + n.x);
+      });
+      const patches: Patch[] = [];
+      const stale = new Set<string>();
+      for (const i of changed) {
+        const plot = describe(tiles[i], looks[i]);
+        for (const version of [plots[i], plot]) {
+          patches.push(version);
+          for (const piece of version.pieces) stale.add(piece.batch);
+        }
+        plots[i] = plot;
+      }
+      if (!changed.size) return;
+      fill(stale);
+      fieldMap?.paint(plots, areaOf(patches));
+    },
     cull(camera: T.Camera, shadows: boolean) {
       // Off-screen trees can cast visible shadows. Keep them for shadow refreshes.
       if (!shadows) {

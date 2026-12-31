@@ -84,6 +84,8 @@ function createView(
   const events = new AbortController();
   const opts = { signal: events.signal };
   let air = -1;
+  /** Design, season and level of detail of the model. Within them it can be updated tile by tile. */
+  let built = '';
   let model: ReturnType<typeof landscape> | ReturnType<typeof eifelLandscape>,
     key = '',
     frame = 0,
@@ -576,24 +578,24 @@ function createView(
             : [t.terrain, t.buildingId, t.cityName],
         ),
     ]);
-    if (signature !== key) {
-      if (model) {
-        scene.remove(model.group);
-        model.dispose();
-      }
+    const compact = canvas.clientWidth < 650;
+    const style = [next.design, next.season, compact].join();
+    let retired: typeof model | undefined;
+    if (signature !== key && style === built && 'update' in model) {
+      model.update(next.grid, next.mode);
+    } else if (signature !== key) {
+      if (model) scene.remove((retired = model).group);
       const theme = designs[next.design];
       const climate = SEASONS[next.season];
       sun.color.set(theme.sun).lerp(new T.Color(climate.sun), 0.6);
       sky.color.set(theme.sky);
-      if (next.season !== air) weather.season((air = next.season), canvas.clientWidth < 650);
-      const morning = next.design === 'morgen',
-        compact = canvas.clientWidth < 650;
+      if (next.season !== air) weather.season((air = next.season), compact);
+      const morning = next.design === 'morgen';
       if (premium) sunlight.set(-14, 14, 7);
       else if (morning) sunlight.set(-16, 19, -9);
       else if (next.design === 'chronik') sunlight.set(-17, 12, 9);
       else sunlight.set(-13, 15, 6);
       sunlight.y *= climate.height;
-      lit.r = 0;
       scene.fog = premium ? new T.Fog(climate.mist, 39, 76) : null;
       sun.intensity = (morning ? 4.2 : premium ? 3.22 : 3.05) * climate.power;
       sky.intensity = morning ? 2.2 : premium ? 1.68 : 1.4;
@@ -605,9 +607,14 @@ function createView(
       model = morning
         ? eifelLandscape(next.grid, next.season, next.mode, grain, compact)
         : landscape(next.grid, next.season, next.mode, grain, next.design, compact);
+      built = style;
+      scene.add(model.group);
+    }
+    if (signature !== key) {
       key = signature;
       paintMini();
-      scene.add(model.group);
+      // The light centres on the view again and draws all shadows anew.
+      lit.r = 0;
       renderer.shadowMap.needsUpdate = true;
     }
     if (next.flight !== flown) {
@@ -616,6 +623,8 @@ function createView(
       else if (parked) flyTo(parked);
     }
     if (width && height) move(opening, inspect);
+    // The new valley has been drawn with the compiled shaders of the old one, which would go with it.
+    retired?.dispose();
   }
   function magnify(factor: number, dx = 0, dy = 0, touch = false) {
     trip = undefined;

@@ -46,9 +46,31 @@ export const atlasSeasons = [
   },
 ];
 
+/** What a tile adds to the field. Every shade is x, z and radius, a canopy also mirrors in the river. */
+export type Patch = { tile: TileData; shades: { x: number; z: number; r: number; canopy: boolean }[] };
+/** Left, top, right and bottom in world units. */
+export type Area = [number, number, number, number];
+/** How far the terrain of a tile reaches into its surroundings. */
+const REACH = 2.1;
+export function areaOf(patches: Patch[]): Area {
+  const area: Area = [Infinity, Infinity, -Infinity, -Infinity];
+  const include = (x: number, z: number, r: number) => {
+    area[0] = Math.min(area[0], x - r);
+    area[1] = Math.min(area[1], z - r);
+    area[2] = Math.max(area[2], x + r);
+    area[3] = Math.max(area[3], z + r);
+  };
+  for (const { tile, shades } of patches) {
+    const [x, z] = center(tile.x, tile.y);
+    include(x, z, REACH);
+    for (const { x, z, r } of shades) include(x, z, r);
+  }
+  return area;
+}
+
 // A low-resolution field in world space. Land and water contribute smoothly
 // across hex boundaries. B and A hold canopy cover and baked contact occlusion.
-export function riverField(grid: TileData[][]) {
+export function riverField() {
   const scale = 10;
   const width = Math.ceil((COLS + 1) * W * scale);
   const height = Math.ceil((ROWS + 1) * 1.5 * scale);
@@ -60,39 +82,58 @@ export function riverField(grid: TileData[][]) {
   const clarity = new Float32Array(width * height);
   const sum = new Float32Array(width * height);
 
-  function stamp(x: number, z: number, r: number, write: (i: number, d: number) => void) {
-    const cx = (x + 2) * scale - 0.5,
-      cz = (z + 2) * scale - 0.5,
-      radius = r * scale;
-    for (let j = Math.max(0, Math.ceil(cz - radius)); j <= Math.min(height - 1, cz + radius); j++)
-      for (let k = Math.max(0, Math.ceil(cx - radius)); k <= Math.min(width - 1, cx + radius); k++) {
-        const d = ((k - cx) ** 2 + (j - cz) ** 2) / (radius * radius);
-        if (d < 1) write(j * width + k, d);
+  /** Paints the whole field, or only the texels of an area. The patches of all tiles are needed for both. */
+  function paint(patches: Patch[], area: Area = [-Infinity, -Infinity, Infinity, Infinity]) {
+    const texel = (at: number) => (at + 2) * scale - 0.5;
+    const left = Math.max(0, Math.ceil(texel(area[0]))),
+      top = Math.max(0, Math.ceil(texel(area[1]))),
+      right = Math.min(width - 1, Math.floor(texel(area[2]))),
+      bottom = Math.min(height - 1, Math.floor(texel(area[3])));
+    // These loops visit about a million texels. Products are much faster here than the power operator.
+    const stamp = (x: number, z: number, r: number, write: (i: number, near: number) => void) => {
+      const cx = texel(x),
+        cz = texel(z),
+        radius = r * scale;
+      const last = Math.min(right, cx + radius);
+      for (let j = Math.max(top, Math.ceil(cz - radius)); j <= Math.min(bottom, cz + radius); j++)
+        for (let k = Math.max(left, Math.ceil(cx - radius)); k <= last; k++) {
+          const d = ((k - cx) * (k - cx) + (j - cz) * (j - cz)) / (radius * radius);
+          if (d < 1) write(j * width + k, 1 - d);
+        }
+    };
+    for (let j = top; j <= bottom; j++) {
+      const from = j * width + left,
+        to = j * width + right + 1;
+      for (const values of [coverage, clarity, sum]) values.fill(0, from, to);
+      data.fill(0, 4 * from, 4 * to);
+    }
+    for (const { tile } of patches) {
+      const [x, z] = center(tile.x, tile.y);
+      const wet = tile.terrain === 'Water';
+      const clear = T.MathUtils.clamp((5 - tile.wrrl_quality) / 4, 0, 1);
+      stamp(x, z, REACH, (i, near) => {
+        const w = near * near * near;
+        sum[i] += w;
+        if (wet) {
+          coverage[i] += w;
+          clarity[i] += w * clear;
+        }
+      });
+    }
+    for (let j = top; j <= bottom; j++)
+      for (let i = j * width + left; i <= j * width + right; i++) {
+        data[4 * i] = Math.round((255 * coverage[i]) / (sum[i] || 1));
+        data[4 * i + 1] = Math.round((255 * clarity[i]) / (coverage[i] || 1));
       }
+    for (const { shades } of patches)
+      for (const { x, z, r, canopy } of shades)
+        stamp(x, z, r, (i, near) => {
+          const k = 4 * i + (canopy ? 2 : 3);
+          data[k] = Math.max(data[k], Math.round(255 * (near * near)));
+        });
+    texture.needsUpdate = true;
   }
-  for (const t of grid.flat()) {
-    const [x, z] = center(t.x, t.y);
-    stamp(x, z, 2.1, (i, d) => {
-      const w = (1 - d) ** 3;
-      sum[i] += w;
-      if (t.terrain === 'Water') {
-        coverage[i] += w;
-        clarity[i] += w * T.MathUtils.clamp((5 - t.wrrl_quality) / 4, 0, 1);
-      }
-    });
-  }
-  for (let i = 0; i < sum.length; i++) {
-    data[4 * i] = Math.round((255 * coverage[i]) / (sum[i] || 1));
-    data[4 * i + 1] = Math.round((255 * clarity[i]) / (coverage[i] || 1));
-  }
-  texture.needsUpdate = true;
-  function occlude(x: number, z: number, r: number, canopy = false) {
-    stamp(x, z, r, (i, d) => {
-      const k = 4 * i + (canopy ? 2 : 3);
-      data[k] = Math.max(data[k], Math.round(255 * (1 - d) ** 2));
-    });
-  }
-  return { texture, uv, occlude };
+  return { texture, uv, paint };
 }
 
 // Normal-only ripples keep the waterline aligned with banks and structures.
