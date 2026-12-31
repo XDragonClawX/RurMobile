@@ -371,7 +371,7 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
         return { ...t, moisture: percent(t.moisture - (buffered ? 1 : 4)) };
       }
       const droughtBuffer = (season === 1 || droughtActive) && (t.impound ?? 0) >= 50 ? 0.45 : 1;
-      const droughtExtra = droughtActive ? 0.08 * droughtBuffer : 0;
+      const droughtExtra = droughtActive ? BALANCE.droughtWear * droughtBuffer : 0;
       const change =
         (t.buildingId ? 0 : stress * droughtBuffer + droughtExtra) +
         (dischargeAt(y) ? mode.wrrlEffectPerTurn : 0);

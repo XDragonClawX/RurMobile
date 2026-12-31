@@ -46,6 +46,8 @@ export const BALANCE = {
   waterSpread: 0.4,
   /** Quality class lost per quarter and % climate risk on river tiles without a measure. */
   riverPressure: 0.00005,
+  /** Extra wear per quarter of a drought. Climate risk alone costs 0.002 to 0.005. */
+  droughtWear: 0.005,
   /** Chance of an event per quarter: base + climate risk (in %) * perRisk. */
   events: { base: 0.15, perRisk: 0.004 },
 };
