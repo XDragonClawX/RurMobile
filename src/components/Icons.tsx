@@ -39,3 +39,10 @@ export const FishRamp = createLucideIcon('fish-ramp', [
   ['path', { d: 'M17 7.5c-2.5-4-7.5-4-10.5-.5L2 3.5v8L6.5 8c3 3.5 8 3.5 10.5-.5z', key: 'fish' }],
   ['path', { d: 'M2 21h6.5v-3H15v-3h7', key: 'ramp' }],
 ]);
+
+/** A map that leans back. */
+export const Tilt = createLucideIcon('tilt', [
+  ['path', { d: 'M7 13h10l4 8H3z', key: 'map' }],
+  ['path', { d: 'M5 9a7.5 7.5 0 0 1 14 0', key: 'turn' }],
+  ['path', { d: 'M20 4.5V9h-4.5', key: 'head' }],
+]);

@@ -233,7 +233,7 @@ export function GameEndScreen({ won, stats, speciesList, quests, stars, onRestar
               { l: 'Fabrik-Status', v: stats.paperFactoryMode },
             ].map(item => (
               <div key={item.l} className="flex flex-col">
-                <span style={{ font: '500 9px/1 var(--text-font)', letterSpacing: '.1em', textTransform: 'uppercase', color: '#8A8F95' }}>
+                <span style={{ font: '500 12px/1.2 var(--text-font)', color: '#5F666C' }}>
                   {item.l}
                 </span>
                 <span style={{ font: '500 13px/1.4 var(--text-font)', color: '#22282A', marginTop: 2 }}>

@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import React, { useEffect, useRef, useState } from 'react';
-import { Axis3D, LocateFixed, Map as MapIcon, Minus, Plus } from 'lucide-react';
+import { LocateFixed, Map as MapIcon, Minus, Plus } from 'lucide-react';
+import { Tilt } from './Icons';
 import * as T from 'three';
 import { landscape, level, makeGrain } from '../landscape';
 import { atlasSeasons, createVignettePass } from '../premium';
@@ -816,6 +817,7 @@ export function RurMap(props: Props) {
       <div className="rur-tools zoom">
         <button title="Ganzes Tal zeigen" onClick={() => view.current?.overview()}>
           <MapIcon />
+          Tal
         </button>
         <div
           ref={tiltTools}
@@ -827,7 +829,8 @@ export function RurMap(props: Props) {
           }}
         >
           <button title="Karte neigen" aria-expanded={tiltOpen} onClick={() => setTiltOpen(!tiltOpen)}>
-            <Axis3D />
+            <Tilt />
+            Neigen
           </button>
           {tiltOpen && (
             <label className="rur-tilt">
@@ -855,6 +858,7 @@ export function RurMap(props: Props) {
           }}
         >
           <LocateFixed />
+          Mitte
         </button>
         <button title="Verkleinern" onClick={() => view.current?.magnify(1 / 1.22)}>
           <Minus />

@@ -2,11 +2,12 @@ import { useLayoutEffect, useRef, useState } from 'react';
 import { ArrowLeft, BookOpen, ChevronRight, CircleHelp, Palette, Play, RotateCcw, X } from 'lucide-react';
 import type { Difficulty, GameStats } from '../types';
 import type { Design } from '../design';
-import { DIFFICULTIES, TUTORIAL_STEPS } from '../gameData';
+import { DIFFICULTIES } from '../gameData';
 import { FINAL_GOALS } from '../rules';
 import { seasonYear } from '../seasons';
 import { Brand, DesignOptions } from './Brand';
 import { Goals } from './Panels';
+import { Rules } from './Rules';
 import { tourSeen } from './Tour';
 import '../menu.css';
 
@@ -99,7 +100,7 @@ export function MainMenu({
     <dialog
       ref={dialog}
       className="main-menu"
-      aria-labelledby="menu-title"
+      aria-label="RurNova"
       onCancel={(e) => {
         e.preventDefault();
         if (view !== 'home') setView('home');
@@ -109,10 +110,19 @@ export function MainMenu({
       onClose={() => dialog.current && !dialog.current.open && leave()}
     >
       <div className="menu-panel">
-        <header>
-          <h1 id="menu-title" className="rur-brand">
-            <Brand />
-          </h1>
+        <header className={view === 'home' ? undefined : 'menu-top'}>
+          {view === 'home' ? (
+            <h1 className="rur-brand">
+              <Brand />
+            </h1>
+          ) : (
+            <>
+              <button ref={back} className="menu-back" onClick={() => setView('home')}>
+                <ArrowLeft /> Zurück
+              </button>
+              <h1>{{ new: 'Neues Spiel', rules: 'Spielregeln', designs: 'Design' }[view]}</h1>
+            </>
+          )}
           {onClose && (
             <button title="Menü schließen" onClick={onClose}>
               <X />
@@ -174,10 +184,6 @@ export function MainMenu({
           </>
         ) : (
           <>
-            <button ref={back} className="menu-back" onClick={() => setView('home')}>
-              <ArrowLeft /> Zurück
-            </button>
-            <h2>{{ new: 'Neues Spiel', rules: 'Spielregeln', designs: 'Design' }[view]}</h2>
             {view === 'new' ? (
               <>
                 <LevelPicker level={level} onChoose={setLevel} />
@@ -189,12 +195,7 @@ export function MainMenu({
                 {startRow}
               </>
             ) : view === 'rules' ? (
-              TUTORIAL_STEPS.map((step) => (
-                <article key={step.title}>
-                  <strong>{step.title}</strong>
-                  <p>{step.text}</p>
-                </article>
-              ))
+              <Rules />
             ) : (
               <div className="menu-designs" role="group" aria-label="Designs">
                 <DesignOptions design={design} onChoose={chooseDesign} />

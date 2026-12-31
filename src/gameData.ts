@@ -1215,7 +1215,7 @@ export function rotateActionCard(
 const finalGoals = BALANCE.stages[BALANCE.stages.length - 1].goals;
 export const TUTORIAL_STEPS = [
   {
-    title: 'Willkommen bei RurNova!',
+    title: 'Ziel des Spiels',
     text: `Renaturiere die Rur bis Ende 2040. Für den Sieg brauchst du am Ende mindestens ${finalGoals.water} % Gewässergüte, ${finalGoals.continuity} % Durchgängigkeit und ${finalGoals.acceptance} % Akzeptanz. Du hast 60 Quartale Zeit.`
   },
   {
@@ -1252,7 +1252,7 @@ export const TUTORIAL_STEPS = [
   },
   {
     title: 'Das Hex-Spielfeld',
-    text: 'Die Karte folgt dem echten Lauf der Rur: vom Rursee in der Eifel (unten) über Heimbach, Kreuzau und Düren nach Jülich und Linnich (oben links). Schoellershammer liegt am rechten Ufer südlich von Düren. Das Kartensymbol unten rechts zeigt das ganze Tal, ein Klick auf die Minikarte springt an jeden Ort. Kartendaten: © OpenStreetMap-Mitwirkende.'
+    text: 'Die Karte folgt dem echten Lauf der Rur: vom Rursee in der Eifel (unten) über Heimbach, Kreuzau und Düren nach Jülich und Linnich (oben links). Schoellershammer liegt am rechten Ufer südlich von Düren. „Tal“ unten rechts zeigt die ganze Karte, ein Klick auf die Minikarte springt an jeden Ort. Kartendaten: © OpenStreetMap-Mitwirkende.'
   },
   {
     title: 'Spielstand',

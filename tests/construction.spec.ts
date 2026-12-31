@@ -38,9 +38,22 @@ for (const [width, height] of [
       expect(await page.locator(item).evaluate((el) => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(
         1,
       );
-    await catalog.getByTitle('Einklappen').click();
-    await expect(catalog.locator('section')).toBeHidden();
-    await catalog.getByTitle('Aufklappen').click();
+    if (width < 400) {
+      // A sheet that starts half open and never hides the measures.
+      const high = () => catalog.evaluate((el) => el.clientHeight / el.parentElement!.clientHeight);
+      const half = await high();
+      if (height > 800) expect(half).toBeLessThan(0.56);
+      await catalog.getByTitle('Aufklappen').click();
+      expect(await high()).toBeCloseTo(0.88, 1);
+      expect(await high()).toBeGreaterThan(half);
+      await catalog.getByTitle('Einklappen').click();
+      expect(await high()).toBeCloseTo(half, 2);
+      await expect(catalog.locator('section')).toBeVisible();
+    } else {
+      await catalog.getByTitle('Einklappen').click();
+      await expect(catalog.locator('section')).toBeHidden();
+      await catalog.getByTitle('Aufklappen').click();
+    }
     await catalog.getByRole('button', { name: 'Wasser', exact: true }).click();
     await expect(catalog.locator('.rur-row')).toHaveCount(
       BUILDINGS_CATALOG.filter((b) => b.category === 'water').length,
@@ -72,6 +85,50 @@ for (const [width, height] of [
     expect(errors).toEqual([]);
   });
 }
+test('Das Baumenü lässt sich am Handy aufziehen und wegziehen', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto('http://127.0.0.1:3000');
+  await enter(page);
+  const build = page.locator('.rur-actions').getByRole('button', { name: 'Bauen' });
+  const catalog = page.locator('aside.build');
+  const height = async () => (await catalog.boundingBox())!.height;
+  const pull = async (dy: number) => {
+    const grip = (await catalog.locator('header').boundingBox())!;
+    await page.mouse.move(grip.x + 200, grip.y + 20);
+    await page.mouse.down();
+    await page.mouse.move(grip.x + 200, grip.y + 20 + dy, { steps: 4 });
+  };
+  await build.click();
+  const half = await height();
+  await pull(-90);
+  // The sheet follows before the finger lifts.
+  expect(await height()).toBeCloseTo(half + 90, 0);
+  await page.mouse.up();
+  const tall = await height();
+  expect(tall).toBeGreaterThan(half + 150);
+  await pull(12);
+  await page.mouse.up();
+  expect(await height()).toBeCloseTo(tall, 0);
+  await pull(120);
+  await page.mouse.up();
+  expect(await height()).toBeCloseTo(half, 0);
+  await pull(120);
+  await page.mouse.up();
+  await expect(catalog).toHaveCount(0);
+  await build.click();
+  await catalog.getByTitle('Aufklappen').click();
+  await pull(430);
+  await page.mouse.up();
+  await expect(catalog).toHaveCount(0);
+  // Coming back from the map, the chosen filter is in view, though it lies far to the right.
+  await build.click();
+  await catalog.getByRole('button', { name: 'Tourismus', exact: true }).click();
+  await catalog.locator('.rur-row:enabled').first().click();
+  await page.locator('.placing button').first().click();
+  await expect(catalog.getByRole('button', { name: 'Tourismus', exact: true })).toBeInViewport({
+    ratio: 0.99,
+  });
+});
 test('Mission führt ins richtige Flusssegment, Bauen bleibt optional', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('http://127.0.0.1:3000');

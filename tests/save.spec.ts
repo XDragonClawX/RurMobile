@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { enter, experienced } from './start';
+import { enter, experienced, wear } from './start';
 
 test.use({
   storageState: experienced,
@@ -220,8 +220,7 @@ test('Ganz gesperrter Speicher verhindert den Start nicht', async ({ page }) => 
   await page.getByTitle('Hauptmenü').click();
   await enter(page);
   await expect(budget(page)).toBeVisible();
-  await page.getByTitle('Design wechseln').click();
-  await page.getByRole('button', { name: 'Rurchronik', exact: true }).click();
+  await wear(page, 'Rurchronik');
   await expect(page.locator('.game')).toHaveAttribute('data-design', 'chronik');
 });
 

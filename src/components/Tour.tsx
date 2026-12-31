@@ -33,8 +33,7 @@ type Step = (typeof steps)[number];
 const visible = (selector: string) =>
   [...document.querySelectorAll<HTMLElement>(selector)].find((el) => el.getClientRects().length);
 const anchors: Record<Step, () => HTMLElement | null | undefined> = {
-  // Small screens only show the bars in the header.
-  goals: () => visible('.rur-goal .rur-bar')?.closest<HTMLElement>('.rur-goal') ?? visible('.rur-stats'),
+  goals: () => visible('.rur-stats'),
   budget: () => visible('[data-tour="budget"]'),
   build: () => visible('[data-tour="BUILD"]'),
   pick: () => visible(`[data-tour="${tip.id}"]`) ?? visible('.rur-sheet.build'),

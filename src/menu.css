@@ -54,7 +54,7 @@
 .game .menu-panel .rur-brand {
   display: flex !important;
   gap: 14px;
-  font-size: 46px;
+  font-size: 2.875rem;
   line-height: 1.1;
   letter-spacing: -0.02em;
 }
@@ -79,7 +79,7 @@
 }
 .menu-panel .menu-lead {
   max-width: 34ch;
-  font-size: 17px;
+  font-size: 1.0625rem;
   line-height: 1.5;
 }
 .menu-game > div:first-child {
@@ -90,7 +90,7 @@
   margin-bottom: 14px;
 }
 .menu-game strong {
-  font-size: 19px;
+  font-size: 1.1875rem;
 }
 .menu-game > div:first-child span {
   color: var(--muted);
@@ -102,12 +102,12 @@
   flex: none;
   margin: 24px 0 14px;
   min-height: 56px;
-  font-size: 18px;
+  font-size: 1.125rem;
 }
 /* The switch and the button that it belongs to. */
 .game .menu-panel .menu-start {
   min-height: 0;
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 .game .menu-panel .menu-start .rur-primary {
   width: 100%;
@@ -145,7 +145,7 @@
 }
 .game .menu-level button {
   padding: 0 2px;
-  font-size: 15px;
+  font-size: 0.9375rem;
   font-weight: 600;
 }
 .game[data-design] .menu-level button[aria-pressed='true'] {
@@ -172,7 +172,7 @@
   gap: 14px;
   justify-content: flex-start;
   text-align: left;
-  font-size: 16px;
+  font-size: 1rem;
   font-weight: 600;
 }
 .menu-panel nav button {
@@ -192,26 +192,60 @@
   margin-top: auto;
   padding-top: 24px;
 }
+/* Sub-pages: the way back stays in reach while the page scrolls. */
+.menu-panel .menu-top {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  flex: none;
+  gap: 6px;
+  margin-bottom: 14px;
+  padding-block: 6px;
+  background: inherit;
+}
+.menu-top h1 {
+  flex: 1;
+  margin: 0;
+  font: 700 1.5rem/1.2 var(--title-font);
+}
 .game .menu-panel .menu-back {
   flex: none;
-  align-self: flex-start;
   margin-left: -10px;
   padding: 0 14px 0 10px;
   font-weight: 600;
 }
-.menu-panel h2 {
-  margin: 10px 0 12px;
-  font-size: 24px;
-  font-weight: 750;
-}
-.menu-panel article {
-  padding: 14px 0;
+.rules details {
   border-top: 1px solid var(--line);
 }
-.menu-panel article p {
-  margin-top: 4px;
+.game .rules summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  min-height: 48px;
+  padding: 8px 4px;
+  font-size: 1rem;
+  font-weight: 650;
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+.game .rules summary:active {
+  background: var(--active);
+}
+.rules summary svg {
+  flex: none;
+  color: var(--mint);
+  transition: transform 0.16s ease-out;
+}
+.rules [open] summary svg {
+  transform: rotate(180deg);
+}
+.game .rules p {
+  margin: 0;
   max-width: 60ch;
+  padding: 0 4px 16px;
   color: var(--muted);
+  font-size: 0.9375rem;
   line-height: 1.5;
 }
 
@@ -237,11 +271,11 @@
     border-top: 1px solid var(--edge);
     border-radius: 14px 14px 0 0;
   }
-  .menu-panel header {
+  .menu-panel header:not(.menu-top) {
     margin-bottom: 16px;
   }
   .game .menu-panel .rur-brand {
-    font-size: 36px;
+    font-size: 2.25rem;
     gap: 11px;
   }
   .game[data-design] .menu-panel .rur-brand svg {
@@ -273,10 +307,10 @@
   .game .rur-head .rur-brand {
     margin: 0;
     padding: 0;
-    font-size: 17px;
+    font-size: 1.0625rem;
   }
   .game:is([data-design='chronik'], [data-design='morgen']) .rur-head .rur-brand {
-    font-size: 15px;
+    font-size: 0.9375rem;
   }
 }
 @media (max-width: 374px) {
@@ -286,10 +320,10 @@
 }
 @media (max-width: 350px) {
   .game .rur-head .rur-brand {
-    font-size: 14px;
+    font-size: 0.875rem;
   }
   .game:is([data-design='chronik'], [data-design='morgen']) .rur-head .rur-brand {
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
 }
 /* Phones on their side: the header only has room for the sign. */
@@ -309,11 +343,11 @@
     width: min(400px, 58%);
     padding: 14px 20px;
   }
-  .menu-panel header {
+  .menu-panel header:not(.menu-top) {
     margin-bottom: 10px;
   }
   .game .menu-panel .rur-brand {
-    font-size: 28px;
+    font-size: 1.75rem;
     gap: 9px;
   }
   .game[data-design] .menu-panel .rur-brand svg {
@@ -321,7 +355,7 @@
     height: 28px;
   }
   .menu-panel .menu-lead {
-    font-size: 14px;
+    font-size: 0.875rem;
     line-height: 1.35;
     max-width: none;
   }
@@ -331,7 +365,7 @@
   .menu-level p {
     min-height: 40px;
     margin-top: 6px;
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
   .game .menu-panel :is(.rur-primary, .menu-start) {
     margin-block: 12px 8px;
@@ -345,23 +379,24 @@
   }
   .menu-start label {
     flex: 1;
-    font-size: 13px;
+    font-size: 0.8125rem;
     line-height: 1.25;
   }
   .game .menu-panel .menu-start .rur-primary {
     width: auto;
     margin-block: 0;
-    font-size: 16px;
+    font-size: 1rem;
   }
   .menu-panel nav button {
     min-height: 46px;
     padding-block: 3px;
   }
-  /* Beside the way back instead of below it. */
-  .menu-panel h2 {
-    margin: -36px 0 14px;
-    font-size: 19px;
-    align-self: flex-end;
+  .menu-panel .menu-top {
+    margin-bottom: 4px;
+    padding-block: 0;
+  }
+  .menu-top h1 {
+    font-size: 1.1875rem;
   }
   .menu-game {
     display: grid;

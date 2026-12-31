@@ -16,14 +16,13 @@
     .rur-sheet,
     .rur-goal,
     .placing,
-    .notice,
-    .design-menu > div
+    .notice
   ) {
   color: var(--text);
   background: var(--surface);
   border-color: var(--edge);
 }
-.game[data-design] :is(.rur-sheet header, .rur-actions button, .design-menu > button) {
+.game[data-design] :is(.rur-sheet header, .rur-actions button) {
   background: var(--raised);
   border-color: var(--edge);
 }
@@ -55,32 +54,17 @@
 .game[data-design] .rur-sheet {
   scrollbar-color: var(--mint) transparent;
 }
-.design-menu {
-  position: relative;
+/* Pressing answers at once, on touch screens too, where nothing hovers. */
+.game button {
+  -webkit-tap-highlight-color: transparent;
+  transition:
+    transform 0.12s ease-out,
+    filter 0.12s ease-out;
 }
-.game .design-menu > button {
-  font-weight: 650;
-  font-size: 13px;
-  border: 1px solid var(--line);
-  padding-inline: 10px;
-}
-.design-menu > div {
-  position: absolute;
-  top: calc(100% + 10px);
-  right: 0;
-  padding: 6px;
-  border: 1px solid;
-  border-radius: 8px;
-  width: min(247px, calc(100vw - 32px));
-  max-height: calc(100dvh - 92px);
-  overflow-y: auto;
-  box-shadow: 0 10px 24px #10141d4d;
-}
-.game .design-menu > div button {
-  padding: 8px;
-  width: 100%;
-  justify-content: start;
-  gap: 12px;
+.game[data-design] button:active:not(:disabled) {
+  filter: brightness(0.88);
+  transform: scale(0.97);
+  transition-duration: 0s;
 }
 .design-swatch {
   display: flex;
@@ -91,10 +75,6 @@
 .design-swatch i {
   width: 12px;
   height: 24px;
-}
-.game .design-menu > div svg {
-  width: 16px;
-  margin-left: auto;
 }
 
 .game[data-design='morgen'] {
@@ -261,7 +241,7 @@
 .game[data-design='bluete'] .rur-bar > div + div {
   height: 7px;
 }
-@media (min-width: 1120px) {
+@media (min-width: 70em) {
   .game:is([data-design='atlas'], [data-design='premium']) .rur-actions button {
     display: grid;
     grid-template-columns: 30px auto;
@@ -282,12 +262,7 @@
     margin-top: 8px;
   }
 }
-@media (max-width: 1190px) {
-  .design-menu > button span {
-    display: none;
-  }
-}
-@media (max-width: 995px) {
+@media (max-width: 62.1875em) {
   .game .rur-head {
     gap: 4px;
   }
@@ -300,7 +275,7 @@
     gap: 3px;
   }
 }
-@media (max-width: 405px) {
+@media (max-width: 25.3125em) {
   .game .rur-head {
     column-gap: 2px;
   }
@@ -321,24 +296,16 @@
     width: 15px;
     height: 15px;
   }
-  .game .design-menu > div {
-    right: -64px;
-  }
 }
-@media (max-width: 350px) {
+@media (max-width: 21.875em) {
   .game .rur-brand span {
     display: none;
   }
   .game .rur-brand {
-    font-size: 15px;
+    font-size: 0.9375rem;
   }
   .game .rur-date {
-    font-size: 11px;
-  }
-}
-@media (max-height: 560px) {
-  .game .design-menu > div {
-    right: -55px;
+    font-size: 0.75rem;
   }
 }
 
@@ -383,19 +350,6 @@
 }
 .game[data-design='premium'] .blueprint .rur-row small {
   color: #963e1f;
-}
-.game[data-design='premium'] .design-menu > button span {
-  white-space: nowrap;
-}
-@media (max-width: 1320px) {
-  .game[data-design='premium'] .design-menu > button span {
-    display: none;
-  }
-}
-@media (max-width: 370px) {
-  .game .design-menu > div {
-    right: -78px;
-  }
 }
 .game .target-check {
   display: none;

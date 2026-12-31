@@ -9,7 +9,7 @@
   background: #102421;
   color: #f5faf7;
   letter-spacing: 0;
-  font: 14px/1.4 var(--text-font);
+  font: 0.875rem/1.4 var(--text-font);
   font-variant-numeric: tabular-nums;
 }
 .game :is(.rur-brand, .rur-sheet h2, .rur-dialog h2, .rur-goal strong, .rur-season strong, .tour-box strong) {
@@ -51,7 +51,7 @@
   flex-shrink: 0;
 }
 .game small {
-  font-size: 12px;
+  font-size: 0.75rem;
   color: #bccdc7;
   display: block;
   font-weight: 400;
@@ -87,7 +87,8 @@
   border-bottom: 1px solid var(--line);
 }
 .rur-brand {
-  font-size: 23px;
+  flex-shrink: 0;
+  font-size: 1.4375rem;
   gap: 10px;
   color: #f2fae9;
 }
@@ -166,11 +167,11 @@
 }
 .rur-season strong {
   display: block;
-  font-size: 23px;
+  font-size: 1.4375rem;
   line-height: 1.2;
 }
 .rur-season span {
-  font-size: 14px;
+  font-size: 0.875rem;
 }
 @keyframes rur-season {
   0% {
@@ -191,13 +192,17 @@
   justify-content: space-evenly;
   flex: 1;
 }
+.game .rur-head small {
+  font-size: 0.8125rem;
+}
 .game .rur-stats button {
   gap: 11px;
   text-align: left;
   padding: 0 10px;
 }
 .rur-stats b {
-  font-size: 17px;
+  font-size: 1.25rem;
+  line-height: 1.15;
 }
 .rur-world {
   position: relative;
@@ -238,6 +243,16 @@
   flex-direction: column;
   padding: 3px;
 }
+.game .rur-tools button {
+  flex-direction: column;
+  gap: 2px;
+  width: 100%;
+  min-width: 52px;
+  min-height: 48px;
+  padding: 2px 5px;
+  font-size: 0.75rem;
+  line-height: 1.1;
+}
 .rur-tools.zoom {
   right: 18px;
   bottom: 18px;
@@ -274,24 +289,17 @@
   bottom: 18px;
 }
 .game button.rur-goal {
-  flex-direction: column;
-  align-items: stretch;
   top: 18px;
   left: 18px;
-  padding: 14px 16px;
-  width: 238px;
-  gap: 10px;
+  padding: 0 14px;
 }
 .rur-goal strong {
   gap: 8px;
   color: #d7f4bf;
-  font-size: 15px;
-}
-.rur-goal strong svg:last-child {
-  margin-left: auto;
+  font-size: 0.9375rem;
 }
 .rur-bar {
-  font-size: 12px;
+  font-size: 0.75rem;
   min-width: 0;
 }
 .rur-bar > div:first-child {
@@ -302,7 +310,7 @@
 }
 .rur-bar b {
   white-space: nowrap;
-  font-size: 12px;
+  font-size: 0.75rem;
 }
 .rur-bar > div + div {
   height: 5px;
@@ -328,7 +336,7 @@
 .game .rur-foot nav button {
   flex-direction: column;
   gap: 5px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 600;
   height: 77px;
   flex: 1;
@@ -355,6 +363,7 @@
   border-radius: 1px;
 }
 .rur-foot nav {
+  flex: none;
   gap: 3px;
   color: #c4d7cf;
 }
@@ -381,7 +390,7 @@
   left: 50%;
   transform: translateX(-50%);
   padding: 10px 14px;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .rur-key {
   bottom: 18px;
@@ -438,7 +447,7 @@
 }
 .rur-sheet h2,
 .rur-dialog h2 {
-  font-size: 19px;
+  font-size: 1.1875rem;
   font-weight: 750;
 }
 .rur-sheet section {
@@ -477,7 +486,7 @@
 .rur-dialog p {
   color: #c4d6ce;
   margin: 5px 0;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .game .rur-row span {
   flex: 1;
@@ -499,7 +508,7 @@
 }
 .game .filters button {
   padding: 0 8px;
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 .rur-dialog {
   margin: auto;
@@ -532,11 +541,11 @@
   display: flex;
   align-items: center;
   gap: 7px;
-  font: 600 13px/1.4 var(--text-font);
+  font: 600 0.8125rem/1.4 var(--text-font);
 }
 .game .marlene blockquote {
   margin: 4px 0 0;
-  font: 400 16px/1.45 var(--title-font);
+  font: 400 1rem/1.45 var(--title-font);
   font-variant-numeric: lining-nums;
   text-wrap: pretty;
 }
@@ -566,7 +575,7 @@
   flex: 1;
 }
 .rur-line {
-  font-size: 13px;
+  font-size: 0.8125rem;
   border-top: 1px solid var(--line);
   padding: 9px 0 0;
 }
@@ -579,7 +588,17 @@
   border-radius: 8px;
   color: #223a31;
 }
-@media (max-width: 1050px) {
+/* All six names still fit when they move closer together. */
+@media (max-width: 85em) {
+  .rur-head {
+    gap: 10px;
+  }
+  .game .rur-stats button {
+    padding: 0 4px;
+    gap: 7px;
+  }
+}
+@media (max-width: 65.625em) {
   .rur-head,
   .rur-foot {
     padding-inline: 10px;
@@ -594,11 +613,17 @@
   }
   .game .rur-foot nav button {
     min-width: 64px;
-    font-size: 12px;
+    font-size: 0.75rem;
     padding: 0 4px;
   }
   .rur-stats small {
     display: none;
+  }
+}
+/* Larger text in a window that is just too wide for two rows. */
+@media (max-width: 48em) {
+  .rur-stats b {
+    font-size: 1rem;
   }
 }
 @media (max-width: 890px) {
@@ -631,24 +656,24 @@
     gap: 4px;
   }
   .rur-stats b {
-    font-size: 14px;
+    font-size: 1rem;
   }
   .rur-stats svg {
     width: 17px;
   }
   .rur-date {
-    font-size: 12px;
-    text-align: center;
+    font-size: 0.875rem;
     border: 0;
     padding: 0;
   }
   .rur-brand {
-    font-size: 18px;
+    font-size: 1.25rem;
     gap: 5px;
   }
   .game .rur-actions button {
-    height: 65px;
-    font-size: 11px;
+    height: auto;
+    min-height: 65px;
+    font-size: min(0.75rem, 3.75vw);
     gap: 4px;
   }
   .rur-actions svg {
@@ -662,16 +687,17 @@
     /* As wide as the word needs: "Technologien" is the longest. */
     flex: 1 1 auto;
     height: 48px;
-    font-size: 11px;
+    font-size: 0.75rem;
     gap: 2px;
-    min-width: 54px;
+    padding: 0 2px;
+    min-width: 50px;
   }
   .rur-actions {
     order: -1;
   }
   .game .next {
     height: 44px;
-    font-size: 12px;
+    font-size: 0.875rem;
     padding: 0 10px;
     gap: 4px;
   }
@@ -692,7 +718,7 @@
     padding-block: 1px;
   }
   .rur-sheet h2 {
-    font-size: 16px;
+    font-size: 1rem;
   }
   .rur-mini {
     width: 78px;
@@ -711,21 +737,17 @@
   .game button.rur-goal {
     left: 8px;
     top: 8px;
-    padding: 10px;
-    width: auto;
-  }
-  .rur-goal .rur-bar {
-    display: none;
+    padding: 0 10px;
   }
   .rur-goal strong {
-    font-size: 13px;
+    font-size: 0.8125rem;
   }
   .rur-key,
   .placing {
     max-width: calc(100% - 132px);
     gap: 2px;
     bottom: 8px;
-    font-size: 12px;
+    font-size: 0.75rem;
   }
   .rur-key {
     flex-wrap: wrap;
@@ -754,13 +776,13 @@
     padding: 9px;
   }
   .rur-season strong {
-    font-size: 18px;
+    font-size: 1.125rem;
   }
   .rur-season span {
-    font-size: 12px;
+    font-size: 0.75rem;
   }
 }
-@media (max-width: 380px) {
+@media (max-width: 23.75em) {
   .next svg {
     display: none;
   }
@@ -777,7 +799,7 @@
   }
   .game .rur-actions button,
   .game .rur-foot nav button {
-    font-size: 10px;
+    font-size: 0.75rem;
     min-width: 44px;
   }
   .rur-foot,
@@ -786,7 +808,7 @@
     column-gap: 2px;
   }
   .game .next {
-    font-size: 11px;
+    font-size: 0.8125rem;
     padding: 0 6px;
   }
   .rur-actions i {
@@ -808,15 +830,22 @@
     border: 0;
   }
   .rur-brand,
-  .rur-goal,
   .rur-mini {
     display: none !important;
+  }
+  .game button.rur-goal {
+    top: 5px;
+    left: 8px;
+    padding: 0 10px;
+  }
+  .rur-goal strong {
+    font-size: 0.8125rem;
   }
   .game .next {
     white-space: normal;
     width: 80px;
     padding: 4px;
-    font-size: 12px;
+    font-size: 0.75rem;
   }
   .next svg {
     display: none;
@@ -835,8 +864,12 @@
   .game .rur-actions button,
   .game .rur-foot nav button {
     height: 58px;
-    font-size: 10px;
+    font-size: 0.75rem;
+    line-height: 1.2;
     gap: 2px;
+  }
+  .game .rur-actions button {
+    min-height: 58px;
   }
   .rur-actions i {
     width: 5px;
@@ -846,6 +879,10 @@
   }
   .rur-tools {
     padding: 0;
+  }
+  .game .rur-tools button {
+    min-height: 44px;
+    gap: 1px;
   }
 }
 @media (prefers-reduced-motion: reduce) {

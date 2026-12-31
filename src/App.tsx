@@ -507,7 +507,7 @@ export default function App() {
         details.push({ label: 'Mission: ' + q.title, value: after.value + ' von ' + after.target });
     }
     delta('Budget', stats.budget, projected.budget, ' €');
-    delta('Forschung', stats.researchPoints, projected.researchPoints, '');
+    delta('Forschungspunkte', stats.researchPoints, projected.researchPoints, '');
     delta('Missionspunkte', stats.bonusNature, projected.bonusNature, '');
     const improved = neighbors(grid, gx, gy).filter(
       (t) => t.terrain === 'Water' && result.next[t.y][t.x].wrrl_quality < t.wrrl_quality,
@@ -571,7 +571,7 @@ export default function App() {
           c.id === cardId ? { ...c, usedInRound: stats.round } : c,
         ),
       );
-      setNotice(type === 'FUNDING' ? 'Förderung: +' + reward + ' €' : 'Forschung: +' + reward + ' Punkte');
+      setNotice(type === 'FUNDING' ? 'Förderung: +' + reward + ' €' : 'Forschungspunkte: +' + reward);
     } else {
       recordUndo();
       const { next, changes, target } = stagedAction.payload;
@@ -712,7 +712,7 @@ export default function App() {
       changeType: net < 0 ? 'negative' : 'positive',
     });
     if (mode.researchPerRound)
-      details.push({ label: 'Forschung', value: '+' + mode.researchPerRound, changeType: 'positive' });
+      details.push({ label: 'Forschungspunkte', value: '+' + mode.researchPerRound, changeType: 'positive' });
     // The report on a stage is long enough without these two.
     if (!stage) details.push(
       { label: 'CO₂-Ausstoß', value: co2Footprint + ' t', changeType: co2Footprint < 100 ? 'positive' : 'negative' },
@@ -759,7 +759,6 @@ export default function App() {
           film={film && { ...SCENES[scene], grid: film[SCENES[scene].valley] }}
           onMenu={openMenu}
           design={design}
-          chooseDesign={chooseDesign}
           grid={grid}
           stats={stats}
           cards={cards}

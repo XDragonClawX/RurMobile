@@ -118,6 +118,48 @@ test('Escape schließt Menüs, Platzierung und nur den Neigungsregler', async ({
   await expect(page.locator('.placing')).toHaveCount(0);
 });
 
+for (const [width, height] of [
+  [1366, 800],
+  [390, 844],
+  [320, 640],
+  [667, 375],
+  [740, 360],
+])
+  test('Etappe und beschriftete Kartenwerkzeuge ' + width, async ({ page }) => {
+    await start(page, width, height);
+    const stage = page.locator('.rur-goal');
+    await expect(stage).toHaveText(/Etappe 1 bis 2028/);
+    await expect(page.locator('.rur-tools.layers button')).toHaveText(['Karte', 'Güte', 'Biotop', 'Flut']);
+    await expect(page.locator('.rur-tools.zoom button')).toHaveText(['Tal', 'Neigen', '', 'Mitte', '']);
+    const map = (await page.locator('.rur-world').boundingBox())!;
+    const parts = await Promise.all(
+      ['.rur-goal', '.rur-tools.layers', '.rur-tools.zoom'].map((s) => page.locator(s).boundingBox()),
+    );
+    for (const part of parts) {
+      expect(part!.y).toBeGreaterThanOrEqual(map.y);
+      expect(part!.y + part!.height).toBeLessThanOrEqual(map.y + map.height);
+    }
+    expect(parts[0]!.height).toBeGreaterThanOrEqual(43.5);
+    expect(parts[0]!.y + parts[0]!.height).toBeLessThanOrEqual(parts[1]!.y);
+    for (const button of await page.locator('.rur-tools button').all()) {
+      const { width: w, height: h } = (await button.boundingBox())!;
+      expect(Math.min(w, h)).toBeGreaterThanOrEqual(43.5);
+      expect(await button.evaluate((b) => b.scrollWidth - b.clientWidth)).toBeLessThanOrEqual(0);
+    }
+    // The header names the goals once, the missions show them in full.
+    await stage.click();
+    await expect(page.locator('.rur-sheet.quests .rur-bar').first()).toBeVisible();
+  });
+
+test('Kopfzeile passt in jede Fensterbreite', async ({ page }) => {
+  await start(page, 1440, 800);
+  for (const width of [900, 1000, 1051, 1100, 1231, 1280, 1366, 1440]) {
+    await page.setViewportSize({ width, height: 800 });
+    const wide = await page.locator('.rur-head').evaluate((el) => el.scrollWidth - el.clientWidth);
+    expect(wide, String(width)).toBeLessThanOrEqual(0);
+  }
+});
+
 for (const design of ['premium', 'atlas', 'morgen', 'chronik', 'bluete'])
   test('Offener Aktionsknopf bleibt lesbar: ' + design, async ({ page }) => {
     await start(page, 1366, 800, design);
@@ -368,7 +410,17 @@ test('Eine nicht gespeicherte Partie wird nur nach Rückfrage verworfen', async 
 test('Regeln und Design im Hauptmenü', async ({ page }) => {
   await page.goto('http://127.0.0.1:3000/');
   await page.getByRole('button', { name: 'Spielregeln' }).click();
-  await expect(menu(page)).toContainText('Der Fluss unter Druck');
+  // Topics to open, with the aim of the game first. The logo stays on the first page.
+  const text = (words: string) => menu(page).getByText(words);
+  await expect(menu(page).getByRole('heading')).toHaveText('Spielregeln');
+  await expect(text('Du hast 60 Quartale Zeit')).toBeVisible();
+  await expect(text('Flussfelder ohne Maßnahme')).toBeHidden();
+  await menu(page).getByText('Der Fluss unter Druck').click();
+  await expect(text('Flussfelder ohne Maßnahme')).toBeVisible();
+  // The way back stays in reach at the end of the page.
+  await menu(page).locator('summary').last().click();
+  await page.locator('.menu-panel').evaluate((el) => (el.scrollTop = el.scrollHeight));
+  await expect(page.getByRole('button', { name: 'Zurück' })).toBeInViewport({ ratio: 1 });
   // Escape goes back one step before it leaves the menu.
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Design', exact: true }).click();

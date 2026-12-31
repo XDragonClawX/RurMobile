@@ -1,7 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react';
 import {
   Undo2,
-  Palette,
   CircleHelp,
   ChartNoAxesCombined,
   ScrollText,
@@ -30,15 +29,16 @@ import {
   Repeat2,
 } from 'lucide-react';
 import type { ActionCard, BuildingType, GameStats, Quest, ResearchNode, Species, TileData } from '../types';
-import { BALANCE, BUILDINGS_CATALOG, cardDiscount, getEffectiveCost, TUTORIAL_STEPS } from '../gameData';
+import { BALANCE, BUILDINGS_CATALOG, cardDiscount, getEffectiveCost } from '../gameData';
 import { inQuestArea, income, placementProblem, stageOf, terrainName, tileName } from '../rules';
 import { reach } from '../rurtal';
 import { SEASONS, seasonYear } from '../seasons';
 import { RurMap, type Flight } from './RurMap';
 import { designs, type Design } from '../design';
-import { Brand, DesignOptions } from './Brand';
+import { Brand } from './Brand';
 import { FishRamp, Flood } from './Icons';
 import { BuildCatalog, type Filter } from './BuildCatalog';
+import { Rules } from './Rules';
 import { Tour } from './Tour';
 import {
   Bar,
@@ -60,7 +60,6 @@ import '../construction.css';
 type Overlay = 'none' | 'wrrl' | 'ffh' | 'flood';
 interface Props {
   design: Design;
-  chooseDesign: (d: Design) => void;
   grid: TileData[][];
   stats: GameStats;
   cards: ActionCard[];
@@ -102,11 +101,12 @@ const actions = {
   RESEARCH: [Microscope, 'Forschung', 3],
   BUILD: [Shovel, 'Bauen', 4],
 } as const;
+/** With the short word that fits below the icon. */
 const layers = [
-  ['none', Layers, 'Landschaft'],
-  ['wrrl', Droplets, 'Gewässergüte'],
-  ['ffh', Trees, 'Biotopwert'],
-  ['flood', Flood, 'Hochwasser'],
+  ['none', Layers, 'Landschaft', 'Karte'],
+  ['wrrl', Droplets, 'Gewässergüte', 'Güte'],
+  ['ffh', Trees, 'Biotopwert', 'Biotop'],
+  ['flood', Flood, 'Hochwasser', 'Flut'],
 ] as const;
 const panels = {
   stats: [ChartNoAxesCombined, 'Bilanz'],
@@ -182,16 +182,6 @@ const overlayKeys = {
 
 export function Playfield(p: Props) {
   const theme = designs[p.design];
-  const [picker, setPicker] = useState(false);
-  const designMenu = React.useRef<HTMLDivElement>(null);
-  React.useEffect(() => {
-    if (!picker) return;
-    const outside = (e: PointerEvent) => {
-      if (!designMenu.current?.contains(e.target as Node)) setPicker(false);
-    };
-    document.addEventListener('pointerdown', outside);
-    return () => document.removeEventListener('pointerdown', outside);
-  }, [picker]);
   const { stats: s, overlay, building, activeCard: card, nodes } = p;
   const [panel, setPanel] = useState<Panel | null>(null);
   /** The header value that the panel explains. */
@@ -207,8 +197,7 @@ export function Playfield(p: Props) {
   React.useEffect(() => {
     const leave = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
-      if (picker) setPicker(false);
-      else if (panel) setPanel(null);
+      if (panel) setPanel(null);
       else if (building) p.onBuild(null);
     };
     document.addEventListener('keydown', leave);
@@ -253,7 +242,7 @@ export function Playfield(p: Props) {
   };
   const metrics = [
     [Coins, 'Budget', s.budget + ' €', '#ffcd70', 'budget'],
-    [FlaskConical, 'Forschung', s.researchPoints, '#c7c1ff', 'research'],
+    [FlaskConical, 'Forschungspunkte', s.researchPoints, '#c7c1ff', 'research'],
     [Sprout, 'Biodiversität', s.globalFfh + '%', '#b5e880', 'nature'],
     [Droplets, 'Gewässergüte', s.globalWrrl + '%', '#77d8ff', 'water', s.globalWrrl / goals.water],
     [
@@ -292,7 +281,6 @@ export function Playfield(p: Props) {
           aria-haspopup="dialog"
           onClick={() => {
             setPanel(null);
-            setPicker(false);
             p.onMenu();
           }}
         >
@@ -345,28 +333,6 @@ export function Playfield(p: Props) {
           })}
         </div>
         <div className="rur-options">
-          <div className="design-menu" ref={designMenu}>
-            <button
-              title="Design wechseln"
-              aria-label="Design wechseln"
-              aria-expanded={picker}
-              onClick={() => setPicker(!picker)}
-            >
-              <Palette />
-              <span>{theme.title}</span>
-            </button>
-            {picker && (
-              <div role="group" aria-label="Designs">
-                <DesignOptions
-                  design={p.design}
-                  onChoose={(key) => {
-                    p.chooseDesign(key);
-                    setPicker(false);
-                  }}
-                />
-              </div>
-            )}
-          </div>
           <button
             title="Rückgängig"
             disabled={!p.canUndo}
@@ -407,11 +373,10 @@ export function Playfield(p: Props) {
             <strong>
               <Flag size={18} /> {stageTitle(s)} <ChevronRight size={16} />
             </strong>
-            <Goals stats={s} />
           </button>
         )}
         <div className="rur-tools layers">
-          {layers.map(([id, Icon, label]) => (
+          {layers.map(([id, Icon, label, short]) => (
             <button
               key={id}
               title={label}
@@ -422,6 +387,7 @@ export function Playfield(p: Props) {
               }}
             >
               <Icon />
+              {short}
             </button>
           ))}
         </div>
@@ -599,13 +565,7 @@ export function Playfield(p: Props) {
                     onUnlock={p.onUnlock}
                   />
                 )}
-                {panel === 'help' &&
-                  TUTORIAL_STEPS.map((step) => (
-                    <article key={step.title}>
-                      <strong>{step.title}</strong>
-                      <p>{step.text}</p>
-                    </article>
-                  ))}
+                {panel === 'help' && <Rules />}
               </section>
             </aside>
           )
@@ -685,7 +645,7 @@ export function Playfield(p: Props) {
           selected={p.selected}
           site={siteTile}
           picking={panel === 'build'}
-          hidden={!p.calm || picker || (!!panel && panel !== 'build')}
+          hidden={!p.calm || (!!panel && panel !== 'build')}
           showSite={(tile) => {
             setFocusSite({ ...tile });
             p.onNavigate(tile.x, tile.y);

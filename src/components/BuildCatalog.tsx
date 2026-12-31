@@ -3,7 +3,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import {
   ChevronDown,
   ChevronUp,
@@ -75,6 +75,17 @@ function readPins(): string[] {
   }
   return [];
 }
+/** Upright phones and tablets show the catalogue as a sheet at the bottom. construction.css has the same query. */
+const upright = matchMedia('(max-width: 890px) and (min-height: 561px)');
+const low = matchMedia('(max-height: 560px)');
+const useMedia = (query: MediaQueryList) =>
+  useSyncExternalStore(
+    (changed) => {
+      query.addEventListener('change', changed);
+      return () => query.removeEventListener('change', changed);
+    },
+    () => query.matches,
+  );
 interface Props {
   card: ActionCard;
   filter: Filter;
@@ -103,7 +114,27 @@ export function BuildCatalog({
   const [pics, setPics] = useState<Record<string, string>>({});
   const [pins, setPins] = useState(readPins);
   const [collapsed, collapse] = useState(false);
-  const start = useRef(0);
+  /** The sheet starts half as high as the map, so that the river stays in view. */
+  const sheet = useMedia(upright);
+  /** Small screens only have room for one line of filters. */
+  const chips = useMedia(low) || sheet;
+  const [tall, setTall] = useState(false);
+  const open = sheet ? tall : !collapsed;
+  const toggle = () => (sheet ? setTall(!tall) : collapse(!collapsed));
+  const box = useRef<HTMLElement>(null);
+  const start = useRef({ y: 0, height: 0 });
+  /** The height while a finger drags the sheet. */
+  const [drag, setDrag] = useState<number | null>(null);
+  const drop = (y: number) => {
+    const moved = y - start.current.y;
+    setDrag(null);
+    if (Math.abs(moved) <= 28) return;
+    if (!sheet) return collapse(moved > 0);
+    if (moved < 0) return setTall(true);
+    // From the full height the first pull leads back to half, a long one closes.
+    if (tall && start.current.height - moved > box.current!.parentElement!.clientHeight * 0.3) setTall(false);
+    else close();
+  };
   useEffect(() => {
     const frame = requestAnimationFrame(() => setPics(thumbnails(BUILDINGS_CATALOG)));
     return () => cancelAnimationFrame(frame);
@@ -125,16 +156,15 @@ export function BuildCatalog({
   const tabs = allowed.filter(useful);
   const goalTabs = (Object.keys(goals) as Benefit[]).filter((k) => useful(`goal:${k}`));
   const active = useful(filter) ? filter : 'all';
+  // The filters can be longer than the screen is wide.
+  useEffect(() => {
+    box.current
+      ?.querySelector('.build-filters [aria-pressed="true"]')
+      ?.scrollIntoView({ block: 'nearest', inline: 'nearest' });
+  }, [active, chips]);
   const discount = cardDiscount(card.strength);
   const tab = (key: Filter, [Icon, label]: readonly [typeof Star, string]) => (
-    <button
-      key={key}
-      aria-pressed={active === key}
-      onClick={(e) => {
-        setFilter(active === key ? 'all' : key);
-        e.currentTarget.scrollIntoView({ block: 'nearest', inline: 'nearest' });
-      }}
-    >
+    <button key={key} aria-pressed={active === key} onClick={() => setFilter(active === key ? 'all' : key)}>
       <Icon />
       {label}
     </button>
@@ -152,18 +182,28 @@ export function BuildCatalog({
     }
   };
   return (
-    <aside className="rur-sheet build" aria-label="Baukatalog">
+    <aside
+      ref={box}
+      className="rur-sheet build"
+      aria-label="Baukatalog"
+      data-tall={tall}
+      style={sheet && drag !== null ? { height: drag, transition: 'none' } : undefined}
+    >
       <header
         onPointerDown={(e) => {
           if (!(e.target as Element).closest('button')) {
-            start.current = e.clientY;
+            start.current = { y: e.clientY, height: box.current!.offsetHeight };
             e.currentTarget.setPointerCapture(e.pointerId);
           }
         }}
-        onPointerUp={(e) => {
-          if (e.currentTarget.hasPointerCapture(e.pointerId) && Math.abs(e.clientY - start.current) > 28)
-            collapse(e.clientY > start.current);
+        onPointerMove={(e) => {
+          if (sheet && e.currentTarget.hasPointerCapture(e.pointerId))
+            setDrag(start.current.height + start.current.y - e.clientY);
         }}
+        onPointerUp={(e) => {
+          if (e.currentTarget.hasPointerCapture(e.pointerId)) drop(e.clientY);
+        }}
+        onPointerCancel={() => setDrag(null)}
       >
         <div>
           <h2>{card.name}</h2>
@@ -172,18 +212,14 @@ export function BuildCatalog({
             {discount > 0 && ': −' + discount + ' €'}
           </small>
         </div>
-        <button
-          title={collapsed ? 'Aufklappen' : 'Einklappen'}
-          aria-expanded={!collapsed}
-          onClick={() => collapse(!collapsed)}
-        >
-          {collapsed ? <ChevronUp /> : <ChevronDown />}
+        <button title={open ? 'Einklappen' : 'Aufklappen'} aria-expanded={open} onClick={toggle}>
+          {open ? <ChevronDown /> : <ChevronUp />}
         </button>
         <button title="Schließen" onClick={close}>
           <X />
         </button>
       </header>
-      {!collapsed && (
+      {(sheet || !collapsed) && (
         <>
           {allowed.length > 1 && (
             <div className="build-filters">
@@ -196,11 +232,21 @@ export function BuildCatalog({
                   <button onClick={leaveSite}>Alle Felder</button>
                 </div>
               )}
-              <nav aria-label="Baukategorien">{tabs.map((k) => tab(k, categories[k]))}</nav>
-              {goalTabs.length > 0 && (
-                <nav className="goals" aria-label="Hilft bei">
+              {chips ? (
+                <nav className="chips" aria-label="Filter">
+                  {tabs.slice(0, 1).map((k) => tab(k, categories[k]))}
                   {goalTabs.map((k) => tab(`goal:${k}`, goals[k]))}
+                  {tabs.slice(1).map((k) => tab(k, categories[k]))}
                 </nav>
+              ) : (
+                <>
+                  <nav aria-label="Baukategorien">{tabs.map((k) => tab(k, categories[k]))}</nav>
+                  {goalTabs.length > 0 && (
+                    <nav className="goals" aria-label="Hilft bei">
+                      {goalTabs.map((k) => tab(`goal:${k}`, goals[k]))}
+                    </nav>
+                  )}
+                </>
               )}
             </div>
           )}

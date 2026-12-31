@@ -64,12 +64,12 @@
 }
 .tour-box strong {
   display: block;
-  font-size: 17px;
+  font-size: 1.0625rem;
   line-height: 1.25;
 }
 .tour-box p {
   margin: 5px 0 0;
-  font-size: 14px;
+  font-size: 0.875rem;
   line-height: 1.45;
 }
 .game .tour-box > button {
@@ -102,11 +102,11 @@
     padding: 0 12px 10px;
   }
   .tour-box strong {
-    font-size: 15px;
+    font-size: 0.9375rem;
   }
   .tour-box p {
     margin-top: 2px;
-    font-size: 13px;
+    font-size: 0.8125rem;
     line-height: 1.35;
   }
   .game .tour-box > button {

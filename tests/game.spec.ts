@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { enter, experienced } from './start';
+import { enter, experienced, wear } from './start';
 import { walls } from '../src/eifel';
 import { createGrid } from '../src/rules';
 import { reach, START } from '../src/rurtal';
@@ -36,8 +36,7 @@ for (const width of [1440, 390, 320]) {
       ['premium', 'Flussatlas Premium'],
       ['bluete', 'Blütenfest'],
     ]) {
-      await page.getByTitle('Design wechseln').click();
-      await page.getByRole('button', { name: label, exact: true }).click();
+      await wear(page, label);
       await expect(page.locator('.game')).toHaveAttribute('data-design', key);
       await expect(page.getByTitle('Budget').locator('b')).toHaveText(budget);
       await page.screenshot({ path: info.outputPath(key + '.png') });
@@ -172,10 +171,7 @@ test('Die Neigung folgt dem Design, bis man sie selbst einstellt', async ({ page
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('http://127.0.0.1:3000');
   await enter(page);
-  const design = async (name: string) => {
-    await page.getByTitle('Design wechseln').click();
-    await page.getByRole('button', { name, exact: true }).click();
-  };
+  const design = (name: string) => wear(page, name);
   const angle = async (value: string) => {
     await page.getByTitle('Karte neigen').click();
     await expect(page.getByRole('slider')).toHaveValue(value);
@@ -209,7 +205,7 @@ test('Förderung und Forschung je einmal pro Quartal, Baukarten bleiben frei', a
   await research.click();
   await confirm.click();
   await expect(research).toBeDisabled();
-  await expect(page.getByTitle('Forschung', { exact: true })).toContainText('6');
+  await expect(page.getByTitle('Forschungspunkte')).toContainText('6');
   await undo.click();
   await expect(funding).toBeDisabled();
   await expect(research).toBeEnabled();
@@ -248,15 +244,18 @@ test('60 Quartale, Fabrik, Forschung und Neustart', async ({ page }) => {
     Math.random = () => 0.99;
   });
   await page.getByTitle('Bilanz').click();
-  await page.locator('.rur-sheet').getByRole('button', { name: /^Schoellershammer/ }).click();
+  await page
+    .locator('.rur-sheet')
+    .getByRole('button', { name: /^Schoellershammer/ })
+    .click();
   const retrofit = page.getByRole('button', { name: /Umrüstung/ });
   await retrofit.click();
-  await expect(page.getByTitle('Forschung', { exact: true })).toContainText('9');
+  await expect(page.getByTitle('Forschungspunkte')).toContainText('9');
   await expect(page.getByRole('button', { name: /Stilllegung/ })).toBeDisabled();
   await expect(page.getByRole('button', { name: /Renaturierung/ })).toBeDisabled();
   await page.getByTitle('Technologien').click();
   await page.getByRole('button', { name: /^Sohlgleiten-Technologie/ }).click();
-  await expect(page.getByTitle('Forschung', { exact: true })).toContainText('3');
+  await expect(page.getByTitle('Forschungspunkte')).toContainText('3');
   await page.getByTitle('Bilanz').click();
   const points = await page.locator('aside p').filter({ hasText: 'Naturpunkte' }).innerText();
   for (let turn = 1; turn <= 60; turn++) {
@@ -266,7 +265,10 @@ test('60 Quartale, Fabrik, Forschung und Neustart', async ({ page }) => {
     if (turn === 2) {
       await page.getByTitle('Bilanz').click();
       await expect(page.locator('aside p').filter({ hasText: 'Naturpunkte' })).toHaveText(points);
-      await page.locator('.rur-sheet').getByRole('button', { name: /^Schoellershammer/ }).click();
+      await page
+        .locator('.rur-sheet')
+        .getByRole('button', { name: /^Schoellershammer/ })
+        .click();
       await expect(page.getByRole('button', { name: /Stilllegung/ })).toBeEnabled();
     }
   }
@@ -309,22 +311,20 @@ test('Sieg durch Bauen am Fluss und Polder', async ({ page }) => {
   const budget = async () => parseInt(await page.getByTitle('Budget').locator('b').innerText());
   // The river and its bank forest are the same on every map.
   const tiles = createGrid().flat();
-  const sites = tiles
-    .filter((t) => t.terrain === 'Water')
-    .sort((a, b) => b.wrrl_quality - a.wrrl_quality);
-  const bank = tiles.filter((t) => t.terrain === 'Auwald' && t.hasRiverConnection && reach(t.y) === 'Mittellauf');
+  const sites = tiles.filter((t) => t.terrain === 'Water').sort((a, b) => b.wrrl_quality - a.wrrl_quality);
+  const bank = tiles.filter(
+    (t) => t.terrain === 'Auwald' && t.hasRiverConnection && reach(t.y) === 'Mittellauf',
+  );
   // Without polders this strategy misses the water goal by one point.
   [6, 11, 16, 21].forEach((at, i) => sites.splice(at, 0, bank[i]));
   const at = { ...START };
   const build = async (onRiver: boolean) => {
     await page.locator('.rur-actions').getByRole('button', { name: 'Bauen' }).click();
-    const offers = page
-      .locator('aside.build button.rur-row:enabled')
-      .filter({
-        hasText: onRiver
-          ? /Sohlgleite|Fischpass|Altarm|Totholz|Kieslaichbett|Ufer-Entfesselung/
-          : /Retentionsraum/,
-      });
+    const offers = page.locator('aside.build button.rur-row:enabled').filter({
+      hasText: onRiver
+        ? /Sohlgleite|Fischpass|Altarm|Totholz|Kieslaichbett|Ufer-Entfesselung/
+        : /Retentionsraum/,
+    });
     const prices = (await offers.locator('b').allInnerTexts()).map((s) => parseInt(s));
     if (!prices.length) {
       await page.getByTitle('Schließen').click();
@@ -342,7 +342,10 @@ test('Sieg durch Bauen am Fluss und Polder', async ({ page }) => {
     await expect(page.locator('aside.field')).toContainText('Feld ' + x + ' / ' + y);
   };
   await page.getByTitle('Bilanz').click();
-  await page.locator('.rur-sheet').getByRole('button', { name: /^Schoellershammer/ }).click();
+  await page
+    .locator('.rur-sheet')
+    .getByRole('button', { name: /^Schoellershammer/ })
+    .click();
   await page.getByRole('button', { name: /^Umrüstung/ }).click();
   let built = 0;
   for (let turn = 1; turn <= 60; turn++) {
@@ -385,10 +388,14 @@ test('Flussatlas bleibt wählbar und behält die gespeicherte Auswahl', async ({
   await enter(page);
   const game = page.locator('.game');
   await expect(game).toHaveAttribute('data-design', 'premium');
-  for (const [label, design] of [['Flussatlas', 'atlas'], ['Flussatlas Premium', 'premium']]) {
-    await page.getByTitle('Design wechseln').click();
+  for (const [label, design] of [
+    ['Flussatlas', 'atlas'],
+    ['Flussatlas Premium', 'premium'],
+  ]) {
+    await page.getByTitle('Hauptmenü').click();
+    await page.getByRole('button', { name: 'Design', exact: true }).click();
     const item = page.getByRole('button', { name: label, exact: true });
-    await expect(item).toBeInViewport({ ratio: .99 });
+    await expect(item).toBeInViewport({ ratio: 0.99 });
     await item.click();
     await expect(game).toHaveAttribute('data-design', design);
     await page.goto(url);

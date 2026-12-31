@@ -71,6 +71,39 @@ for (const design of designKeys)
     expect(foreign).toEqual([]);
   });
 
+test('Knöpfe antworten auf Druck, nichts ist kleiner als 12 px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 640 });
+  for (const design of designKeys) {
+    await page.goto('http://127.0.0.1:3000/?design=' + design);
+    await enter(page);
+    const next = page.getByRole('button', { name: 'Runde beenden' });
+    const look = () =>
+      next.evaluate((el) => [getComputedStyle(el).filter, getComputedStyle(el).transform].join());
+    await next.hover();
+    const hover = await look();
+    await page.mouse.down();
+    expect(await look(), design).not.toBe(hover);
+    // Letting go beside the button cancels it.
+    await page.mouse.move(150, 300);
+    await page.mouse.up();
+    await expect(page.locator('.rur-date small')).toHaveText('Runde 1 / 60');
+    await page.locator('.rur-actions').getByRole('button', { name: 'Bauen' }).click();
+    const small = await page
+      .locator('.game *')
+      .evaluateAll((all) =>
+        all
+          .filter(
+            (el) =>
+              !el.closest('svg') &&
+              [...el.childNodes].some((n) => n.nodeType === 3 && n.textContent!.trim()) &&
+              parseFloat(getComputedStyle(el).fontSize) < 12,
+          )
+          .map((el) => el.textContent),
+      );
+    expect(small, design).toEqual([]);
+  }
+});
+
 test('Symbole statt Emojis, auch am Spielende', async ({ page }) => {
   for (const e of CLIMATE_EVENTS_DATA)
     for (const text of [e.title, e.description, ...e.choices.flatMap((c) => [c.text, c.effectText])])
