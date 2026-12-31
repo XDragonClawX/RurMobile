@@ -85,6 +85,7 @@ test('Tiere, Rauch und Biberteiche folgen Bauten, Artenbestand, Lachs und Fabrik
   const pond = change(dam, ford.x, ford.y, { impound: 80 });
   const model = valley(start, 'premium', 'Vollbetrieb', { salmonHome: false, wildlife: 40 });
   let last = content(model).living;
+  const layers = () => model.group.children.filter((child) => child instanceof T.Group);
   for (const [grid, mode, life] of [
     [pass, 'Vollbetrieb', { salmonHome: false, wildlife: 40 }],
     [pass, 'Vollbetrieb', { salmonHome: false, wildlife: 90 }],
@@ -96,6 +97,7 @@ test('Tiere, Rauch und Biberteiche folgen Bauten, Artenbestand, Lachs und Fabrik
     [pond, 'Renaturierung', { salmonHome: true, wildlife: 90, waterLevel: 65, drought: true }],
     [pond, 'Renaturierung', { salmonHome: true, wildlife: 90, waterLevel: 83, drought: false }],
   ] as const) {
+    const before = layers();
     const past = model.update(grid, mode, life);
     expect(past).toBeDefined();
     past!.dispose();
@@ -105,10 +107,8 @@ test('Tiere, Rauch und Biberteiche folgen Bauten, Artenbestand, Lachs und Fabrik
     expect(now.living).not.toEqual(last);
     expect(model.damGroup.parent).toBe(model.group);
     expect(past!.group.parent).toBeNull();
-    const animationLayers = model.group.children.filter(
-      (child) => child instanceof T.Group && child !== model.damGroup,
-    );
-    expect(animationLayers).toHaveLength(1);
+    expect(before.filter((layer) => !layers().includes(layer))).toEqual([past!.group]);
+    expect(layers().filter((layer) => !before.includes(layer))).toHaveLength(1);
     last = now.living;
     fresh.dispose();
   }

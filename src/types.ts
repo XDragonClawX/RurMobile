@@ -3,6 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
+import type { Reach } from './rurtal';
+
 export type TerrainType = 'Water' | 'Wiese' | 'Auwald' | 'Acker' | 'Gewerbe' | 'Siedlung';
 
 export type ActionCardType = 'BUILD' | 'PLANT' | 'HYDROLOGY' | 'FUNDING' | 'RESEARCH';
@@ -33,6 +35,7 @@ export interface TileData {
   upgradeLevel?: number;
   /** Dynamic beaver backwater / water-retention level (0 to 100 %). */
   impound?: number;
+  flooded?: boolean;
 }
 
 export interface BuildingType {
@@ -94,6 +97,14 @@ export interface GameStats {
   stages: boolean[];
   /** Ids of the latest events, so that they do not come back right away. */
   recentEvents: string[];
+  /** Rain is local to the current quarter, unlike the event cooldown list. */
+  storm: boolean;
+  /** Surplus after the response to a flood, in percentage points of normal flow. */
+  surge: number;
+  retention: Record<Reach, number>;
+  /** Residual pollutant load by river row, travelling north each quarter. */
+  plume: number[];
+  releaseBoost: number;
   /** Whether the salmon has returned and Marlene Esser knows about it. */
   salmonHome: boolean;
   /** Remaining quarters of active Sommerdürre surcharge & low water (0/undefined = normal). */
@@ -129,6 +140,7 @@ export interface ClimateEventChoice {
     droughtRounds?: number;
     waterLevelChange?: number;
     reservoirChange?: number;
+    surge?: number;
   };
 }
 

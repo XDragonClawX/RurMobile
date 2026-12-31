@@ -16,6 +16,7 @@ const IsometricMap = React.lazy(() => import('./IsometricMap').then((m) => ({ de
 import type { GameStats, ResearchNode, TileData } from '../types';
 import { BUILDINGS_CATALOG } from '../gameData';
 import { designs, type Design } from '../design';
+import type { River } from '../river';
 
 /** Where the camera flies to: a tile and how close. */
 export type Flight = { x: number; y: number; zoom: number };
@@ -36,6 +37,7 @@ type Props = React.ComponentProps<typeof IsometricMap> & {
   drought?: boolean;
   lastBuilt?: { gx: number; gy: number; at: number } | null;
   stats?: GameStats;
+  river?: River;
   nodes?: ResearchNode[];
   buildStrength?: number;
 };
@@ -522,7 +524,7 @@ function createView(
                   ? 1
                   : 2
               : ['Niedrig', 'Mittel', 'Hoch'].indexOf(t.flood_risk);
-        ctx.fillStyle = colors[i] + '99';
+        ctx.fillStyle = ov === 'flood' && t.flooded ? '#0e85d8b3' : colors[i] + '99';
         ctx.fill(path);
         if (ov === 'flood' && (t.impound ?? 0) >= 20) {
           const strength = clamp((t.impound ?? 0) / 100, 0.2, 1);
@@ -1021,7 +1023,9 @@ function createView(
       next.mode !== props.mode ||
       next.waterLevel !== props.waterLevel ||
       next.drought !== props.drought ||
-      next.stats?.recentEvents !== props.stats?.recentEvents ||
+      next.stats?.storm !== props.stats?.storm ||
+      next.river !== props.river ||
+      next.stats?.plume !== props.stats?.plume ||
       next.stats?.reservoir !== props.stats?.reservoir ||
       next.stats?.damAction !== props.stats?.damAction ||
       next.salmonHome !== props.salmonHome ||
@@ -1057,7 +1061,9 @@ function createView(
       next.design,
       next.season,
       next.mode,
-      next.stats?.recentEvents?.[next.stats.recentEvents.length - 1],
+      next.stats?.storm,
+      next.river,
+      next.stats?.plume,
       next.stats?.reservoir,
       next.stats?.damAction,
       // Only this design shows animals and the water level. The others need not be rebuilt for them.
@@ -1075,16 +1081,16 @@ function createView(
                 t.terrain,
                 t.buildingId,
                 t.cityName,
+                t.flooded,
                 t.terrain === 'Water' ? t.wrrl_quality : t.moisture,
                 Math.round((t.impound ?? 0) / 20),
               ]
-            : [t.terrain, t.buildingId, t.cityName],
+            : [t.terrain, t.buildingId, t.cityName, t.flooded],
         ),
     ]);
     const compact = canvas.clientWidth < 650;
     const style = [next.design, next.season, compact].join();
-    const recent = next.stats?.recentEvents;
-    const storm = recent?.[recent.length - 1] === 'starkregen_welle';
+    const storm = !!next.stats?.storm;
     const drought = !!next.drought;
     const life = {
       salmonHome: next.salmonHome,
@@ -1094,6 +1100,8 @@ function createView(
       damAction: next.stats?.damAction,
       drought,
       storm,
+      river: next.river,
+      plume: next.stats?.plume,
     };
     const theme = designs[next.design];
     const climate = SEASONS[next.season];

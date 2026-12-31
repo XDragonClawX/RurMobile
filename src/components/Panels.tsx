@@ -18,6 +18,7 @@ import type { ActionCard, BuildingType, GameStats, Quest, ResearchNode, TileData
 import { BALANCE, FACTORY_MODES } from '../gameData';
 import {
   endTurn,
+  forecast,
   type DamAction,
   nextStorage,
   operateDam,
@@ -34,6 +35,8 @@ import {
   waterScore,
 } from '../rules';
 import type { Filter } from './BuildCatalog';
+import { reaches, type River } from '../river';
+import { seasonYear } from '../seasons';
 
 export type Mode = GameStats['paperFactoryMode'];
 export type Metric = 'budget' | 'nature' | 'water' | 'continuity' | 'acceptance';
@@ -456,8 +459,70 @@ export function DamPanel({ stats, onOperate }: { stats: GameStats; onOperate: (a
   );
 }
 
-export function StatsPanel({ stats: s, openFactory, openDam }: {
+export function RiverPanel({ stats, grid, nodes, river, openDam }: {
   stats: GameStats;
+  grid: TileData[][];
+  nodes: ResearchNode[];
+  river: River;
+  openDam: () => void;
+}) {
+  const outlook = forecast(grid, stats, nodes);
+  const pct = (n: number) => n.toLocaleString('de-DE') + ' %';
+  return (
+    <>
+      {outlook && (
+        <>
+          <h3>Prognose · {seasonYear(outlook)}</h3>
+          <div className="river-outlook">
+            <span>Starkregen<b>{pct(outlook.rain)}</b></span>
+            <span>Hochwasser<b>{pct(outlook.flood)}</b></span>
+            <span>Neue Dürre<b>{pct(outlook.heat)}</b></span>
+          </div>
+          {outlook.dry && <p>Die laufende Dürre hält an.</p>}
+        </>
+      )}
+      <button className="rur-row" onClick={openDam}>
+        <Waves />
+        <span>
+          <strong>Staumauer Obermaubach</strong>
+          <small>{stats.reservoir} % gefüllt · nach Zufluss {100 - nextStorage(stats)} % frei</small>
+        </span>
+        <ChevronRight />
+      </button>
+      <h3>Flussprofil · {seasonYear(stats)}</h3>
+      <table className="river-profile">
+        <thead><tr><th>Abschnitt</th><th>Wasser</th><th>Tempo</th><th>Speicher</th></tr></thead>
+        <tbody>
+          {reaches.map(r => {
+            const f = river[r];
+            return (
+              <tr key={r}>
+                <th scope="row">{r}</th>
+                <td>{f.volume} %</td><td>{f.speed} %</td>
+                <td>{f.stored + f.captured - f.discharge} / {f.capacity}</td>
+              </tr>
+            );
+          })}
+        </tbody>
+      </table>
+      <p className="hint">100 % entspricht dem normalen Abfluss bzw. der Strömung im Mittellauf.
+        Speicher zeigt den Stand zum Quartalsende in Punkten.</p>
+      {reaches.map(r => {
+        const f = river[r];
+        const effects = [
+          f.demand && 'Entnahme −' + f.demand,
+          f.captured && 'Rückhalt −' + f.captured,
+          f.discharge && 'Abgabe +' + f.discharge,
+        ].filter(Boolean);
+        return effects.length ? <p key={r}><b>{r}:</b> {effects.join(' · ')}</p> : null;
+      })}
+    </>
+  );
+}
+
+export function StatsPanel({ stats: s, openFactory, openDam, openRiver }: {
+  stats: GameStats;
+  openRiver: () => void;
   openFactory: () => void;
   openDam: () => void;
 }) {
@@ -473,6 +538,11 @@ export function StatsPanel({ stats: s, openFactory, openDam }: {
     <>
       <h3>{stageTitle(s)}</h3>
       <Goals stats={s} />
+      <button className="rur-row" onClick={openRiver}>
+        <Droplets />
+        <span><strong>Fluss und Wetter</strong><small>Vorhersage, Abfluss und Rückhalt</small></span>
+        <ChevronRight />
+      </button>
       <h3>Verlauf</h3>
       <div className="rur-sparks">
         <Sparkline label="Wasser" values={waterSeries} unit=" %" color="#1d7ca6" />

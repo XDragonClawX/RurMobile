@@ -103,6 +103,7 @@
   height: 28px;
 }
 .rur-date {
+  text-align: left;
   gap: 10px;
   padding-left: 22px;
   border-left: 1px solid var(--line);
@@ -115,6 +116,43 @@
   width: 40px;
   height: 40px;
   flex-shrink: 0;
+}
+.river-outlook {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  color: var(--muted);
+  font-size: .8125rem;
+  text-align: center;
+  margin-bottom: 12px;
+}
+.river-outlook b {
+  display: block;
+  font-size: 1rem;
+  color: var(--text);
+}
+.river-outlook span + span {
+  border-left: 1px solid var(--line);
+}
+.river-profile {
+  width: 100%;
+  font-size: .8125rem;
+  text-align: right;
+}
+.river-profile :is(th,td) {
+  padding: 6px 0;
+  border-bottom: 1px solid var(--line);
+}
+.river-profile th:first-child {
+  text-align: left;
+}
+.game button.river-alert {
+  background: var(--surface);
+  color: var(--text);
+  border: 1px solid var(--mint);
+  padding: 5px 10px;
+}
+.river-alert svg {
+  color: var(--mint);
 }
 .game .rur-dial svg {
   width: 19px;

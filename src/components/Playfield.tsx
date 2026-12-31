@@ -48,6 +48,7 @@ import {
   tileName,
 } from '../rules';
 import { DAM, isDam, isLake, reach } from '../rurtal';
+import { riverFlow } from '../river';
 import { SEASONS, seasonYear } from '../seasons';
 import { RurMap, type Flight } from './RurMap';
 import { designs, type Design } from '../design';
@@ -61,6 +62,7 @@ import { Tour } from './Tour';
 import {
   Bar,
   DamPanel,
+  RiverPanel,
   FactoryPanel,
   Goals,
   MetricPanel,
@@ -137,6 +139,7 @@ const panels = {
   research: [FlaskConical, 'Technologien'],
   factory: [Factory, 'Schoellershammer'],
   dam: [Waves, DAM.name],
+  river: [Droplets, 'Fluss und Wetter'],
   metric: [ChartNoAxesCombined, 'Kennzahl'],
   help: [CircleHelp, 'Spielregeln'],
   field: [MapPin, 'Felddetails'],
@@ -317,6 +320,8 @@ export function Playfield(p: Props) {
   const irrigationCost = irrigationSurcharge(p.grid, s);
   const netIncome = baseIncome + mode.roundIncome + measuresInc - protestCost - irrigationCost;
   const floodStats = beaverFloodStats(p.grid);
+  const river = React.useMemo(() => riverFlow(p.grid, s), [p.grid, s]);
+  const flooded = React.useMemo(() => p.grid.flat().filter(cell => cell.flooded), [p.grid]);
   const fishPassages = p.grid.flat().filter((tile) => passages.includes(tile.buildingId ?? '')).length;
   const droughtActive = (s.droughtRounds ?? 0) > 0;
   const waterLevel = s.waterLevel ?? 100;
@@ -464,13 +469,14 @@ export function Playfield(p: Props) {
         >
           <Brand />
         </button>
-        <div className="rur-date">
+        <button className="rur-date" title="Fluss und Wetter" aria-expanded={panel === 'river'}
+          onClick={() => open('river')}>
           <SeasonDial season={s.season} />
-          <div>
+          <span>
             <strong>{seasonYear(s)}</strong>
             <small>Runde {s.round} / 60</small>
-          </div>
-        </div>
+          </span>
+        </button>
         <div className="rur-stats">
           {metrics.map(({ Icon, label, value, color, key, progress, target, trend, trendLabel, tipRows, tipNote }) => {
             const reached = progress !== undefined && progress >= 1;
@@ -577,6 +583,7 @@ export function Playfield(p: Props) {
           lastBuilt={p.lastBuilt}
           activeOverlay={p.film ? 'none' : overlay}
           stats={s}
+          river={p.film ? undefined : river}
           nodes={nodes}
           buildStrength={card.strength}
           onSelectTile={(x, y) => {
@@ -593,7 +600,17 @@ export function Playfield(p: Props) {
                 <Flag size={18} /> {stageTitle(s)} <ChevronRight size={16} />
               </strong>
             </button>
-            {((s.droughtRounds ?? 0) > 0 || (s.waterLevel ?? 100) < 100) && (
+            {flooded.length > 0 ? (
+              <button className="river-alert" onClick={() => {
+                const bank = flooded[0];
+                p.onNavigate(bank.x, bank.y);
+                setFocusSite({ ...bank });
+                setPanel('field');
+              }}>
+                <Waves size={17} /> {flooded.length} {flooded.length === 1 ? 'Feld' : 'Felder'} überflutet
+                <ChevronRight size={16} />
+              </button>
+            ) : ((s.droughtRounds ?? 0) > 0 || (s.waterLevel ?? 100) < 100) && (
               <div className="rur-drought" role="status">
                 <Sun size={15} />
                 <span>
@@ -633,8 +650,8 @@ export function Playfield(p: Props) {
             ))}
             {overlay === 'flood' && (
               <span>
-                <i style={{ background: '#42b6c8', border: '1px solid #d4fbff' }} />
-                Biber-Rückstau
+                <i style={{ background: flooded.length ? '#0e85d8' : '#42b6c8', border: '1px solid #d4fbff' }} />
+                {flooded.length ? 'Überflutet' : 'Biber-Rückstau'}
               </span>
             )}
           </div>
@@ -701,7 +718,7 @@ export function Playfield(p: Props) {
               {panel === 'field' && t && (
                 <>
                   <p>
-                    {reach(t.y)} · Feld {t.x} / {t.y} · {tileName(t)}
+                    {reach(t.y)} · Feld {t.x} / {t.y} · {t.flooded ? <b>Überflutet</b> : tileName(t)}
                   </p>
                   {t.buildingId && (
                     <h3>
@@ -776,10 +793,22 @@ export function Playfield(p: Props) {
                         : 'Passende Maßnahmen'}
                     <ChevronRight />
                   </button>
+                  {t.flooded && <p role="status">Hochwasser am Quartalsende: −2 Biotoppunkte, Feuchtigkeit 100 %.</p>}
+                  {(t.terrain === 'Water' || t.hasRiverConnection) && (
+                    <button className="rur-row" onClick={() => setPanel('river')}>
+                      <Waves />
+                      <span>
+                        <strong>Abfluss {river[reach(t.y)].volume} % · Tempo {river[reach(t.y)].speed} %</strong>
+                        <small>{t.terrain === 'Water' && s.plume[t.y] > .01 ? 'Schadstofffahne · ' : ''}Fluss und Wetter</small>
+                      </span>
+                      <ChevronRight />
+                    </button>
+                  )}
                 </>
               )}
               {panel === 'dam' && <DamPanel stats={s} onOperate={p.onDam} />}
-              {panel === 'stats' && <StatsPanel stats={s} openFactory={() => setPanel('factory')} openDam={openDam} />}
+              {panel === 'river' && <RiverPanel stats={s} grid={p.grid} nodes={nodes} river={river} openDam={openDam} />}
+              {panel === 'stats' && <StatsPanel stats={s} openFactory={() => setPanel('factory')} openDam={openDam} openRiver={() => setPanel('river')} />}
               {panel === 'factory' && (
                 <FactoryPanel stats={s} grid={p.grid} nodes={nodes} onMode={p.onMode} />
               )}

@@ -6,7 +6,8 @@ import { drawMeasure, measureShapes } from './measures';
 import { GROUND, reliefDisplace, reliefFragment, reliefMap, reliefVertex, type Ground } from './relief';
 import * as T from 'three';
 import { designs, type Design } from './design';
-import { center, FACTORY, placeAt, RIVER, W } from './rurtal';
+import { center, FACTORY, placeAt, reach, RIVER, ROWS, W } from './rurtal';
+import type { River } from './river';
 import { neighbors } from './rules';
 import { SEASONS } from './seasons';
 import type { GameStats, TileData } from './types';
@@ -274,6 +275,8 @@ export type Life = {
   damAction?: GameStats['damAction'];
   drought?: boolean;
   storm?: boolean;
+  river?: River;
+  plume?: number[];
 };
 
 export function landscape(
@@ -294,7 +297,11 @@ export function landscape(
   let waterDrop = dropOf();
   const storage = () => (livingOpts?.reservoir ?? 70) / 100;
   const dam = new T.Vector4(damX, damZ, storage(), livingOpts?.damAction ? 1 : 0);
-  const lakeHeight = () => 0.013 + dam.z * 0.13 - waterDrop;
+  const riverHeight = (y: number) => {
+    const flow = livingOpts?.river?.[reach(y)];
+    return flow ? (flow.volume - 100) * .0016 : -waterDrop;
+  };
+  const lakeHeight = () => 0.013 + dam.z * 0.13 + riverHeight(24);
   const fieldMap = premium ? riverField() : undefined;
   const palette = atlasSeasons[season];
   const ownSpring = season === 0 && design !== 'chronik';
@@ -393,6 +400,16 @@ export function landscape(
         #include <colorspace_fragment>
       }`,
   });
+  // Sample the same profile at shared vertices, avoiding steps between sections.
+  const profile = Array.from({ length: ROWS }, () => new T.Vector3());
+  function updateProfile() {
+    profile.forEach((v, y) => {
+      const flow = livingOpts?.river?.[reach(y)];
+      const lift = riverHeight(y) + waterDrop;
+      v.set(lift, (flow?.speed ?? 100) / 100, livingOpts?.plume?.[y] ?? 0);
+    });
+  }
+  updateProfile();
   const water = new T.ShaderMaterial({
     fog: premium,
     uniforms: {
@@ -404,6 +421,7 @@ export function landscape(
       }),
       time: { value: 0 },
       uDam: { value: dam },
+      uRiver: { value: profile },
       uFlow: { value: grain },
       deep: { value: new T.Color(theme.deep).lerp(new T.Color('#5d93b4'), season === 3 ? 0.4 : 0) },
       shallow: { value: new T.Color(theme.shallows).lerp(new T.Color('#e3f2fa'), season === 3 ? 0.7 : 0) },
@@ -412,6 +430,8 @@ export function landscape(
     vertexShader: `
       #include <fog_pars_vertex>
       ${reservoirVertex}
+      uniform vec3 uRiver[${ROWS}];
+      varying vec3 vRiver;
       varying vec2 p;
       attribute vec3 shoreA;
       attribute vec3 shoreB;
@@ -421,7 +441,10 @@ export function landscape(
       void main(){
         vec4 wp = modelMatrix * instanceMatrix * vec4(position,1.);
         p = wp.xz;
-        wp.y += lakeLift(p);
+        float row = clamp(p.y/1.5, 0., ${ROWS - 1}.);
+        int i = int(row);
+        vRiver = mix(uRiver[i],uRiver[min(i+1,${ROWS - 1})],fract(row));
+        wp.y += lakeLift(p)+vRiver.x;
         // Perpendicular distances to the six edges. Internal edges have no foam.
         vec3 side = vec3(position.x, dot(position.xz,vec2(.5,.8660254)), dot(position.xz,vec2(-.5,.8660254)));
         dA = .8660254 - side + shoreA;
@@ -464,6 +487,34 @@ export function landscape(
       }`,
   });
 
+  const floodWater = new T.ShaderMaterial({
+    uniforms: { time: water.uniforms.time, grain: water.uniforms.uFlow },
+    transparent: true,
+    depthWrite: false,
+    vertexShader: `
+      varying vec2 world, local;
+      void main(){
+        vec4 wp = instanceMatrix * vec4(position,1.);
+        world = wp.xz;
+        local = position.xz;
+        gl_Position = projectionMatrix * modelViewMatrix * wp;
+      }`,
+    fragmentShader: `
+      uniform sampler2D grain;
+      uniform float time;
+      varying vec2 world, local;
+      void main(){
+        float stream = texture2D(grain, world*.64+vec2(.02,time*.20)).r;
+        float ripples = sin(world.y*26.+time*4.+stream*10.);
+        float edge = max(abs(local.x)*1.1547, abs(local.y)+abs(local.x)*.57735);
+        float foam = smoothstep(.7,.95,edge+.28*(stream-.5));
+        vec3 col = mix(vec3(.026,.174,.205),vec3(.21,.56,.63),stream);
+        col += .31*foam + .13*smoothstep(.86,1.,ripples);
+        gl_FragColor = vec4(col,.64+.16*foam);
+        #include <tonemapping_fragment>
+        #include <colorspace_fragment>
+      }`,
+  });
   const ploughed = compact ? 14 : 22;
   // One batch per shape, not per tree, roof or tile.
   const shapes = {
@@ -474,6 +525,7 @@ export function landscape(
     spire: new T.ConeGeometry(1, 1, 4, 1, false, Math.PI / 4),
     shadow: new T.CircleGeometry(1, 12).rotateX(-Math.PI / 2),
     river: new T.CircleGeometry(1.002, 6, Math.PI / 2).rotateX(-Math.PI / 2),
+    flood: new T.CircleGeometry(1, 6, Math.PI / 2).rotateX(-Math.PI / 2),
   };
   type Shape = keyof typeof shapes;
   /** An instance, the mesh it belongs to and the values that only the shaders of water and ground read. */
@@ -632,7 +684,7 @@ export function landscape(
         shores.push(!other || other.terrain === 'Water' ? 2 : 0);
       }
       add('river', '#fff', 0, -waterDrop, 0, 1, 1, 1).extra = shores;
-      add('hex', '#1d7994', 0, -0.256 - waterDrop, 0, 1, 0.5, 1);
+      add('hex', '#1d7994', 0, -0.38, 0, 1, 0.5, 1);
       // Place a historic stone arch bridge beside key towns on empty river hexes (Flussatlas Premium only).
       if (premium && !id) {
         const bridges = [
@@ -776,6 +828,7 @@ export function landscape(
         }
       }
     }
+    if (t.flooded && !wet) add('flood', '#fff', 0, .083, 0, 1, 1, 1);
     // Shingle, reeds and a pale foam line follow only edges facing water.
     if (!wet)
       for (let i = 0; i < 6; i++) {
@@ -819,7 +872,7 @@ export function landscape(
   function assemble(shape: Shape, part: Piece[]) {
     const geometry: T.BufferGeometry = shapes[shape];
     const material =
-      shape === 'river'
+      shape === 'flood' ? floodWater : shape === 'river'
         ? water
         : shape === 'shadow'
           ? contact
@@ -861,7 +914,7 @@ export function landscape(
       batch.setMatrixAt(i, matrix);
       if (shape !== 'river') batch.setColorAt(i, color);
     });
-    batch.castShadow = batch.receiveShadow = shape !== 'river' && shape !== 'shadow';
+    batch.castShadow = batch.receiveShadow = shape !== 'river' && shape !== 'flood' && shape !== 'shadow';
     if (premium) {
       batch.computeBoundingBox();
       // Shader relief can lift a meadow by up to 0.21 world units.
@@ -908,6 +961,7 @@ export function landscape(
       t.terrain,
       t.buildingId,
       t.hasRiverConnection,
+      !!t.flooded,
       t.buildingId === 'factory' && mode,
       premium && (t.terrain === 'Water' ? t.wrrl_quality : t.moisture),
       t.terrain === 'Water' && waterDrop,
@@ -2536,7 +2590,7 @@ export function landscape(
 
 
     // V-shaped foam wakes trailing north downstream behind historic stone arch bridges.
-    const bridgeWakes: { mesh: T.Mesh; mat: T.MeshBasicMaterial; bx: number; bz: number; phase: number }[] = [];
+    const bridgeWakes: { mesh: T.Mesh; mat: T.MeshBasicMaterial; row: number; bz: number; phase: number }[] = [];
     const wakeGeo = new T.PlaneGeometry(0.14, 0.72).rotateX(-Math.PI / 2);
     livingDisposables.push(wakeGeo);
     for (const [bxTile, byTile] of [
@@ -2558,17 +2612,18 @@ export function landscape(
         });
         livingDisposables.push(wMat);
         const wm = new T.Mesh(wakeGeo, wMat);
-        wm.position.set(bx + side * 0.28, 0.032 - waterDrop, bz - 0.56);
+        wm.position.set(bx + side * 0.28, 0.032 + riverHeight(byTile), bz - 0.56);
         wm.rotation.y = side * -0.28;
         wm.renderOrder = 2;
         living.add(wm);
-        bridgeWakes.push({ mesh: wm, mat: wMat, bx: bx + side * 0.28, bz: bz - 0.56, phase: bxTile * 0.3 + side });
+        bridgeWakes.push({ mesh: wm, mat: wMat, row: byTile, bz: bz - 0.56, phase: bxTile * 0.3 + side });
       }
     }
 
     function animate(seconds: number) {
       for (const bw of bridgeWakes) {
         const pulse = 0.5 + 0.5 * Math.sin(seconds * 2.1 + bw.phase);
+        bw.mesh.position.y = 0.032 + riverHeight(bw.row);
         bw.mesh.position.z = bw.bz - pulse * 0.14;
         bw.mesh.scale.set(0.85 + pulse * 0.25, 1, 0.9 + pulse * 0.28);
         bw.mat.opacity = 0.16 + pulse * 0.22;
@@ -2995,7 +3050,7 @@ export function landscape(
     if (elapsed >= 2.45) openingAt = undefined;
     structure.gates.scale.y = 1 - .63 * dam.w;
     structure.gates.position.y = .39 * dam.w;
-    channel.material.uniforms.drop.value = waterDrop;
+    channel.material.uniforms.drop.value = -riverHeight(23);
     for (const jet of jets) jet.visible = dam.w > 0;
   }
   showDischarge(0);
@@ -3023,6 +3078,7 @@ export function landscape(
       }
       livingOpts = nextLife;
       waterDrop = dropOf();
+      updateProfile();
       cloudAmt.value = livingOpts?.storm ? 0.24 : livingOpts?.drought ? 0.04 : 0.1;
       valleyMist.value = livingOpts?.storm ? 0.72 : season === 2 || season === 3 ? 0.65 : 0.28;
       if (!starting && openingAt === undefined) dam.z = storage();
@@ -3094,6 +3150,7 @@ export function landscape(
       groundDepth.dispose();
       contact.dispose();
       fieldMap?.texture.dispose();
+      floodWater.dispose();
       water.dispose();
     },
   };

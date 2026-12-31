@@ -11,6 +11,7 @@ import {
 } from './gameData';
 import { initialStats } from './rules';
 import { COLS, DAM, isDam, LAKE, ROWS } from './rurtal';
+import { emptyStores, reaches } from './river';
 
 const KEY = 'rurnova-save';
 /** Raise this when older saves can no longer be read. They are then ignored. */
@@ -67,6 +68,7 @@ const validTile = (t: TileData, x: number, y: number) =>
   floodRisks.includes(t.flood_risk) &&
   [t.wrrl_quality, t.ffh_value, t.moisture].every(Number.isFinite) &&
   (t.impound === undefined || Number.isFinite(t.impound)) &&
+  (t.flooded === undefined || typeof t.flooded === 'boolean') &&
   (t.buildingId === null ||
     t.buildingId === 'factory' ||
     (t.buildingId === 'dam' && isDam(x, y)) ||
@@ -106,9 +108,18 @@ export function loadGame(): SavedGame | null {
     stats.stages = BALANCE.stages
       .filter((s) => s.year < stats.year)
       .map((_, i) => data.stats.stages?.[i] !== false);
-    stats.recentEvents = CLIMATE_EVENTS_DATA.map((e) => e.id).filter((id) =>
-      data.stats.recentEvents?.includes(id),
-    );
+    stats.recentEvents = Array.isArray(data.stats.recentEvents)
+      ? data.stats.recentEvents.filter((id: string) => CLIMATE_EVENTS_DATA.some((e) => e.id === id))
+          .slice(-BALANCE.eventMemory)
+      : [];
+    stats.storm = stats.storm === true || data.event === 'starkregen_welle' || data.event === 'hochwasser';
+    const bounded = (n: unknown, max: number) =>
+      typeof n === 'number' && Number.isFinite(n) ? Math.min(max, Math.max(0, n)) : 0;
+    stats.surge = stats.storm ? bounded(stats.surge, 54) : 0;
+    stats.releaseBoost = stats.damAction === 'release' ? bounded(stats.releaseBoost, 12) : 0;
+    stats.retention = emptyStores();
+    for (const r of reaches) stats.retention[r] = bounded(data.stats.retention?.[r], 35);
+    stats.plume = Array.isArray(stats.plume) ? stats.plume.slice(0, ROWS).map(v => bounded(v, 2)) : [];
     stats.salmonHome = data.stats.salmonHome === true;
     stats.droughtRounds = Number.isFinite(data.stats.droughtRounds)
       ? Math.max(0, Math.round(data.stats.droughtRounds))

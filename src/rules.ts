@@ -20,6 +20,7 @@ import {
   type Goals,
 } from './gameData';
 import { center, COLS, DAM, FACTORY, isDam, isLake, PLACES, reach, riverAt, ROWS, terrainAt } from './rurtal';
+import { emptyStores, inundated, nextStores, riverFlow, transport } from './river';
 
 export const LAST_YEAR = BALANCE.stages[BALANCE.stages.length - 1].year;
 /** What decides the game at the end of the last stage. */
@@ -204,6 +205,11 @@ export const initialStats = (difficulty: Difficulty = 'normal'): GameStats => ({
   factoryCooldown: 0,
   stages: [],
   recentEvents: [],
+  storm: false,
+  surge: 0,
+  retention: emptyStores(),
+  releaseBoost: 0,
+  plume: [],
   salmonHome: false,
   droughtRounds: 0,
   waterLevel: 100,
@@ -235,7 +241,7 @@ export const eventStrikes = (risk: number, roll: number) =>
   roll < BALANCE.events.base + risk * BALANCE.events.perRisk;
 
 /** Chooses among the events that fit the season and the map. Recent ones have to wait. */
-export function pickEvent(grid: TileData[][], stats: GameStats, roll: number): ClimateEvent {
+function eventPool(grid: TileData[][], stats: GameStats) {
   const possible = CLIMATE_EVENTS_DATA.filter(
     (e) =>
       (!e.seasons || e.seasons.includes(stats.season)) &&
@@ -243,11 +249,34 @@ export function pickEvent(grid: TileData[][], stats: GameStats, roll: number): C
       (!e.needs || count(grid, ...e.needs) > 0),
   );
   const fresh = possible.filter((e) => !stats.recentEvents.includes(e.id));
-  if (fresh.length) return fresh[Math.floor(roll * fresh.length)];
-  return possible.sort((a, b) => stats.recentEvents.indexOf(a.id) - stats.recentEvents.indexOf(b.id))[0];
+  if (fresh.length) return fresh;
+  return possible.sort((a, b) => stats.recentEvents.indexOf(a.id) - stats.recentEvents.indexOf(b.id)).slice(0, 1);
+}
+export function pickEvent(grid: TileData[][], stats: GameStats, roll: number): ClimateEvent {
+  const pool = eventPool(grid, stats);
+  return pool[Math.floor(roll * pool.length)];
+}
+
+function nextRisk(grid: TileData[][], nodes: ResearchNode[], year: number) {
+  const damping =
+    count(grid, 'polder') * 15 + (nodes.some((n) => n.id === 'auen_vitalisierung' && n.unlocked) ? 10 : 0);
+  return Math.min(100, Math.max(5, 35 + (year - 2026) * 6 - damping));
+}
+
+export function forecast(grid: TileData[][], stats: GameStats, nodes: ResearchNode[]) {
+  const season = (stats.season + 1) % 4;
+  const year = stats.year + Number(season === 0);
+  if (year > LAST_YEAR) return null;
+  const pool = eventPool(grid, { ...stats, year, season });
+  const chance = BALANCE.events.base + nextRisk(grid, nodes, year) * BALANCE.events.perRisk;
+  const probability = (...ids: string[]) =>
+    Math.round(1000 * chance * pool.filter(e => ids.includes(e.id)).length / pool.length) / 10;
+  return { season, year, rain: probability('starkregen_welle'), flood: probability('hochwasser'),
+    heat: probability('sommerduerre', 'duerre'), dry: (stats.droughtRounds ?? 0) > 1 };
 }
 export const rememberEvent = (stats: GameStats, id: string): GameStats => ({
   ...stats,
+  storm: id === 'starkregen_welle' || id === 'hochwasser',
   recentEvents: [...stats.recentEvents.filter((e) => e !== id), id].slice(-BALANCE.eventMemory),
 });
 
@@ -352,6 +381,7 @@ export function operateDam(stats: GameStats, action: DamAction): GameStats {
     return {
       ...stats,
       reservoir: stats.reservoir - 25,
+      releaseBoost: Math.min(12, 100 - (stats.waterLevel ?? 100)),
       waterLevel: percent((stats.waterLevel ?? 100) + 12),
       damAction: action,
     };
@@ -390,29 +420,38 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
     ? Math.min(100, prevWaterLevel + 6)
     : Math.min(100, prevWaterLevel + 18);
   const net = baseIncome + mode.roundIncome + measures - protest - irrigationCost;
+  const river = riverFlow(grid, stats);
+  const plume = transport(grid, stats, river);
+  let flooded = 0;
   // Climate stress wears down river tiles without a measure. The factory discharges into the river at Düren.
   // Mature beaver backwaters buffer summer drought stress on impounded river tiles.
   const stress = stats.climateRisk * BALANCE.riverPressure * pressure;
   const weathered = grid.map((row, y) =>
     row.map((t) => {
       if (t.terrain !== 'Water') {
+        if (t.flooded) {
+          flooded++;
+          return { ...t, flooded: false, moisture: 100, ffh_value: percent(t.ffh_value - 2) };
+        }
         if (!droughtActive) return t;
-        const buffered = (t.impound ?? 0) >= 35;
+        const buffered = (t.impound ?? 0) >= 35 || river[reach(y)].discharge > 0;
         return { ...t, moisture: percent(t.moisture - (buffered ? 1 : 4)) };
       }
       const lakeBuffer = isLake(t.x, t.y) && stats.reservoir >= 50;
       const droughtBuffer = (season === 1 || droughtActive) && (t.impound ?? 0) >= 50 ? 0.45 : 1;
-      const droughtExtra = droughtActive && !lakeBuffer ? BALANCE.droughtWear * droughtBuffer : 0;
+      const { volume, demand, discharge } = river[reach(y)];
+      const droughtExtra = droughtActive && !lakeBuffer
+        ? BALANCE.droughtWear * droughtBuffer * Math.max(.5, 1 + (demand - discharge) / 15)
+        : 0;
+      const pollution = plume[y] * .012 * (100 / volume);
       const change =
         (t.buildingId && t.buildingId !== 'dam' ? 0 : stress * droughtBuffer + droughtExtra) +
-        (dischargeAt(y) ? mode.wrrlEffectPerTurn : 0);
+        (dischargeAt(y) ? mode.wrrlEffectPerTurn : 0) + pollution;
       return change ? { ...t, wrrl_quality: quality(t.wrrl_quality + change) } : t;
     }),
   );
   const next = advanceBeaverBackwaters(weathered, season, nodes);
-  const damping =
-    count(grid, 'polder') * 15 + (nodes.some((n) => n.id === 'auen_vitalisierung' && n.unlocked) ? 10 : 0);
-  const climateRisk = Math.min(100, Math.max(5, 35 + (year - 2026) * 6 - damping));
+  const climateRisk = nextRisk(grid, nodes, year);
   const over = year > LAST_YEAR;
   const current = stageOf(stats);
   const settled = year > current.year;
@@ -435,6 +474,11 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
     co2Footprint: emissions(grid, nodes),
     factoryCooldown: Math.max(0, stats.factoryCooldown - 1),
     droughtRounds: nextDroughtRounds,
+    storm: false,
+    surge: 0,
+    retention: nextStores(river),
+    plume,
+    releaseBoost: 0,
     waterLevel: nextWaterLevel,
     reservoir: nextStorage(stats),
     damAction: null,
@@ -451,7 +495,7 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
     grid: next,
     stats: nextStats,
     over,
-    report: { mode, baseIncome, measures, protest, irrigationCost, waterLevel: nextWaterLevel, net, stage },
+    report: { mode, baseIncome, measures, protest, irrigationCost, waterLevel: nextWaterLevel, net, stage, flooded, river },
   };
 }
 
@@ -532,20 +576,9 @@ export const withReward = (stats: GameStats, reward: Quest['reward']): GameStats
 
 export function resolveChoice(grid: TileData[][], stats: GameStats, choice: ClimateEventChoice) {
   const e = choice.effect;
-  return {
-    grid:
-      e.ffhChange || e.wrrlChange
-        ? grid.map((row) =>
-            row.map((t) => ({
-              ...t,
-              ffh_value: percent(t.ffh_value + (e.ffhChange || 0)),
-              wrrl_quality:
-                t.terrain === 'Water' ? quality(t.wrrl_quality - (e.wrrlChange || 0) / 25) : t.wrrl_quality,
-            })),
-          )
-        : grid,
-    stats: {
+  const next: GameStats = {
       ...stats,
+      surge: e.surge ?? 0,
       budget: stats.budget + (e.budgetChange ?? -choice.cost),
       researchPoints: stats.researchPoints + (e.researchChange ?? -(choice.researchCost || 0)),
       naturePoints: stats.naturePoints + (e.natureChange || 0),
@@ -560,8 +593,17 @@ export function resolveChoice(grid: TileData[][], stats: GameStats, choice: Clim
       waterLevel: e.waterLevelChange
         ? Math.max(50, Math.min(100, (stats.waterLevel ?? 100) + e.waterLevelChange))
         : stats.waterLevel,
-    },
   };
+  const river = next.surge ? riverFlow(grid, next) : null;
+  const changed = e.ffhChange || e.wrrlChange || river
+    ? grid.map(row => row.map(t => ({
+        ...t,
+        flooded: !!river && inundated(t, river),
+        ffh_value: percent(t.ffh_value + (e.ffhChange || 0)),
+        wrrl_quality: t.terrain === 'Water' ? quality(t.wrrl_quality - (e.wrrlChange || 0) / 25) : t.wrrl_quality,
+      })))
+    : grid;
+  return { grid: changed, stats: next };
 }
 
 /** A measure in the river also helps the water next to it, just less. */
@@ -643,7 +685,7 @@ export function preview(
         const bonus = nodes.some((n) => n.id === 'mikroschadstoffe' && n.unlocked) ? 0.4 : 0;
         t.wrrl_quality = quality(t.wrrl_quality - 0.48 - bonus);
       }
-      if (b.id === 'intensiv_farm' && Math.abs(t.y - y) < 2) t.wrrl_quality = quality(t.wrrl_quality + 0.32);
+      if (b.id === 'intensiv_farm' && t.y <= y && t.y > y - 3) t.wrrl_quality = quality(t.wrrl_quality + 0.32);
     }
     if (b.id === 'klaerwerk_upgrade') synergies.push('Flussreinigung Mittellauf');
   }

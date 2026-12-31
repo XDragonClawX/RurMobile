@@ -37,6 +37,7 @@ import { remember, seen } from './seen';
 import { SALMON_CALL, SCENES, stageCall, valleys } from './story';
 import { clearSave, hasOldSave, loadGame, saveGame, type Rolls } from './save';
 import { reach, START } from './rurtal';
+import { riverFlow } from './river';
 import { seasonYear } from './seasons';
 import {
   beaverFloodStats,
@@ -633,6 +634,12 @@ export default function App() {
     delta('Budget', stats.budget, projected.budget, ' €');
     delta('Forschungspunkte', stats.researchPoints, projected.researchPoints, '');
     delta('Missionspunkte', stats.bonusNature, projected.bonusNature, '');
+    const section = reach(gy);
+    const beforeFlow = riverFlow(grid, stats)[section];
+    const afterFlow = riverFlow(result.next, projected)[section];
+    delta('Speicherkapazität · ' + section, beforeFlow.capacity, afterFlow.capacity, ' P.');
+    delta('Entnahme · ' + section, beforeFlow.demand, afterFlow.demand, ' P.');
+    delta('Abfluss · ' + section, beforeFlow.volume, afterFlow.volume);
     const improved = neighbors(grid, gx, gy).filter(
       (t) => t.terrain === 'Water' && result.next[t.y][t.x].wrrl_quality < t.wrrl_quality,
     );
@@ -824,6 +831,17 @@ export default function App() {
     entry('Protestgebühr', -protest);
     entry('Bewässerungskosten (Sommerdürre)', -irrigationCost);
     const details: GameNotificationDetail[] = [];
+    if (turn.report.flooded) details.push({
+      label: 'Überflutete Felder',
+      value: turn.report.flooded + ' · je −2 Biotoppunkte',
+      changeType: 'negative',
+    });
+    const stored = Object.values(turn.report.river).reduce((sum, r) => sum + r.captured - r.discharge, 0);
+    if (stored) details.push({
+      label: stored > 0 ? 'Wasser zurückgehalten' : 'Aus Rückhalt abgegeben',
+      value: Math.abs(stored) + ' Punkte',
+      changeType: 'positive',
+    });
     const reached = {
       water: waterScore(turn.grid),
       continuity: continuityScore(turn.grid),
@@ -1006,6 +1024,7 @@ export default function App() {
         <EventModal
           event={activeEvent}
           storageSpace={100 - stats.reservoir}
+          floodCount={(choice) => resolveChoice(grid, stats, choice).grid.flat().filter(t => t.flooded).length}
           budget={stats.budget}
           researchPoints={stats.researchPoints}
           available={(choice) => choiceAvailable(grid, stats, choice)}

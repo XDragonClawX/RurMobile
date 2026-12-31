@@ -140,6 +140,7 @@ export function riverField() {
 // The river field estimates depth, not a second render of the scene.
 export const premiumWater = (reservoirFragment: string) => `
   varying vec2 p;
+  varying vec3 vRiver;
   varying vec3 dA, dB, sight;
   uniform sampler2D uFlow, uField;
   uniform vec4 uFieldUV;
@@ -159,14 +160,17 @@ export const premiumWater = (reservoirFragment: string) => `
     vec4 field=texture2D(uField,uv);
     vec3 pair=min(dA,dB);
     float edge=min(pair.x,min(pair.y,pair.z));
+    // Blend currents, not clocks: varying speed times absolute time would stretch the texture.
+    float speed = smoothstep(.35,1.65,vRiver.y);
     vec2 flow=p+vec2(.021,.119)*time;
     float eddy=texture2D(uFlow,flow*.38).r;
-    float lace=texture2D(uFlow,flow*1.1).r;
+    float lace=mix(texture2D(uFlow,(p+vec2(.01,.06)*time)*1.1).r,
+                   texture2D(uFlow,(p+vec2(.035,.31)*time)*1.1).r, speed);
     vec2 bend=p+vec2(.13,.25)*(eddy-.5);
     vec2 wave=slope(bend,vec2(3.2,12.),1.52,.005)
              +slope(bend,vec2(-6.,21.),2.43,.0028)
              +slope(bend,vec2(8.,39.),3.14,.0012);
-    wave*=.56+eddy*.8;
+    wave*=(.56+eddy*.8)*(.7+.6*speed);
     vec3 n=normalize(vec3(-wave.x,1.,-wave.y));
     float ndv=clamp(dot(n,sight),0.,1.);
     float fresnel=.026+.974*pow(1.-ndv,5.);
@@ -199,6 +203,8 @@ export const premiumWater = (reservoirFragment: string) => `
     col=mix(col,sky,fresnel+.026*lace);
     col=mix(col,canopy,foliage*(.31+.46*sight.z));
     col*=1.-.28*field.a;
+    float sediment = clamp(vRiver.z*2.7 + max(0.,vRiver.x)*3.,0.,.78);
+    col=mix(col,vec3(.235,.17,.064)*(.5+lace),sediment);
     float foam=(1.-smoothstep(.02,.07,abs(edge-.074-.12*(lace-.5))))*smoothstep(.41,.69,eddy);
     float glint=smoothstep(.094,.169,wave.y)*smoothstep(.43,.66,lace);
     col+=vec3(.92,.92,.78)*(.21*foam+.31*glint);

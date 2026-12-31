@@ -11,6 +11,7 @@ interface EventModalProps {
   event: ClimateEvent;
   budget: number;
   storageSpace: number;
+  floodCount: (choice: ClimateEventChoice) => number;
   researchPoints: number;
   available: (choice: ClimateEventChoice) => boolean;
   onChoice: (choice: ClimateEventChoice) => void;
@@ -18,8 +19,10 @@ interface EventModalProps {
   hint?: string;
 }
 
-export const EventModal: React.FC<EventModalProps> = ({ event, budget, storageSpace, researchPoints, available, onChoice, hint }) => {
+export const EventModal: React.FC<EventModalProps> = ({ event, budget, storageSpace, floodCount, researchPoints, available, onChoice, hint }) => {
   const ref = React.useRef<HTMLDialogElement>(null);
+  const floodImpact = (count: number) =>
+    count ? `Überflutete Felder: ${count} · je −2 Biotoppunkte am Quartalsende` : 'Keine überfluteten Felder';
   React.useEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
@@ -50,6 +53,9 @@ export const EventModal: React.FC<EventModalProps> = ({ event, budget, storageSp
           <span>
             <strong>{c.text}</strong>
             <small>{c.effectText}</small>
+            {c.effect.surge !== undefined && available(c) && (
+              <small>{floodImpact(floodCount(c))}</small>
+            )}
             {c.requiredStorageSpace && (
               <small>Obermaubach: {storageSpace} % frei · benötigt {c.requiredStorageSpace} %</small>
             )}

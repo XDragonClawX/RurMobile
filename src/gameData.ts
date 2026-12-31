@@ -337,7 +337,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'economy',
     icon: '🚜',
     description: 'Gülle- & Düngereinsatz für maximalen Getreideertrag.',
-    effect: '+2 €/Quartal, belastet das Wasser auf gleicher Höhe.',
+    effect: '+2 €/Quartal, entnimmt Wasser und belastet den Fluss auch flussabwärts.',
     allowedTerrain: ['Acker', 'Wiese'] as TerrainType[]
   },
   {
@@ -514,20 +514,20 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
         text: 'Nichts tun (kostenlos)',
         cost: 0,
         effectText: 'Ufernahe Weiden stehen unter Wasser. Akzeptanz −10 Punkte, FFH −3 Punkte.',
-        effect: { acceptanceChange: -10, ffhChange: -3, natureChange: -4 }
+        effect: { acceptanceChange: -10, ffhChange: -3, natureChange: -4, surge: 54 }
       },
       {
         text: 'Notdeiche errichten lassen (6 €)',
         cost: 6,
         effectText: 'Schützt die Siedlungen. Die Akzeptanz bleibt stabil.',
-        effect: { budgetChange: -6 }
+        effect: { budgetChange: -6, surge: 17 }
       },
       {
         text: 'Eigene Flutpolder aktivieren (2 €)',
         cost: 2,
         requiredBuildingId: 'polder',
         effectText: 'Das Hochwasser weicht in deine Polder aus. Akzeptanz +2 Punkte, FFH +1 Punkt.',
-        effect: { budgetChange: -2, acceptanceChange: 2, ffhChange: 1, natureChange: 4 }
+        effect: { budgetChange: -2, acceptanceChange: 2, ffhChange: 1, natureChange: 4, surge: 12 }
       }
     ]
   },
@@ -598,7 +598,7 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
         text: 'Ohne Zusatzmaßnahmen abwarten (kostenlos)',
         cost: 0,
         effectText: 'Ufer und Kanäle werden belastet. Gewässergüte −1, FFH −2, Akzeptanz −5, Risiko +6 (Pegel +20 %).',
-        effect: { wrrlChange: -1, ffhChange: -2, acceptanceChange: -5, riskChange: 6, waterLevelChange: 20 }
+        effect: { wrrlChange: -1, ffhChange: -2, acceptanceChange: -5, riskChange: 6, waterLevelChange: 20, surge: 36 }
       },
       {
         text: 'Starkregen in Obermaubach auffangen (kostenlos)',
@@ -611,14 +611,14 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
         text: 'Mobile Pumpwerke & Absperrungen (4 €)',
         cost: 4,
         effectText: 'Hält Straßen und Gewerbe weitgehend trocken. Akzeptanz +1, Risiko +1 (Pegel +15 %).',
-        effect: { budgetChange: -4, acceptanceChange: 1, riskChange: 1, waterLevelChange: 15 }
+        effect: { budgetChange: -4, acceptanceChange: 1, riskChange: 1, waterLevelChange: 15, surge: 15 }
       },
       {
         text: 'Regenrückhaltebecken fluten (2 €)',
         cost: 2,
         requiredBuildingId: 'regenbecken',
         effectText: 'Deine Becken fangen den Schmutzstoß ab: Gewässergüte +1, FFH +2, Akzeptanz +3, Risiko −4 (Pegel +18 %).',
-        effect: { budgetChange: -2, wrrlChange: 1, ffhChange: 2, acceptanceChange: 3, riskChange: -4, waterLevelChange: 18 }
+        effect: { budgetChange: -2, wrrlChange: 1, ffhChange: 2, acceptanceChange: 3, riskChange: -4, waterLevelChange: 18, surge: 10 }
       }
     ]
   },
@@ -1310,6 +1310,10 @@ export const TUTORIAL_STEPS = [
   {
     title: 'Der Fluss unter Druck',
     text: 'Flussfelder ohne Maßnahme verlieren jedes Quartal an Güte, umso schneller, je höher das Klimarisiko ist. Es steigt jedes Jahr und bringt häufiger Ereignisse. Polder und Auen-Vitalisierung senken es.'
+  },
+  {
+    title: 'Fluss und Wetter',
+    text: 'Der Abfluss folgt der Rur vom Oberlauf über Düren bis Linnich. Intensive Landwirtschaft entnimmt 3 Punkte, bei Dürre 6. Weiden brauchen 1 bzw. 2. Die Strömung trägt Schadstoffe flussabwärts. Auen, Polder und Rückhaltebecken speichern Hochwasser und geben bei Niedrigwasser bis zu 7 Punkte je Abschnitt und Quartal ab. Überflutete Uferfelder verlieren am Quartalsende 2 Biotoppunkte. Die Prognose zeigt die Wahrscheinlichkeit neuer Wetterereignisse im nächsten Quartal.'
   },
   {
     title: 'Stausee Obermaubach',

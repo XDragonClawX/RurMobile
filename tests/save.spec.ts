@@ -42,6 +42,26 @@ async function tamper(page: Page, change: (save: any) => void) {
   );
 }
 
+test('Alte Spielstände ohne Flussdaten behalten die Ereignisfolge, aber keinen Dauerregen', async ({ page }) => {
+  await open(page);
+  await luck(page, 0.99);
+  await endRound(page);
+  await tamper(page, ({ stats }) => {
+    for (const key of ['storm', 'surge', 'retention', 'plume', 'releaseBoost']) delete stats[key];
+    stats.recentEvents = ['starkregen_welle', 'hochwasser'];
+  });
+  await page.reload();
+  await page.getByRole('button', { name: 'Fortsetzen' }).click();
+  await luck(page, 0.99);
+  await endRound(page);
+  await expect(round(page)).toHaveText('Runde 3 / 60');
+  expect(JSON.parse((await stored(page))!).stats).toMatchObject({
+    storm: false, surge: 0, releaseBoost: 0,
+    retention: { Oberlauf: 0, Mittellauf: 0, Unterlauf: 0 },
+    recentEvents: ['starkregen_welle', 'hochwasser'],
+  });
+});
+
 test('Fortsetzen stellt die ganze Partie wieder her', async ({ page }) => {
   await open(page);
   await luck(page, 0.99);
