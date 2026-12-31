@@ -30,12 +30,13 @@ import {
   Zap,
 } from 'lucide-react';
 import type { ActionCard, BuildingType, GameStats, Quest, ResearchNode, Species, TileData } from '../types';
-import { BALANCE, BUILDINGS_CATALOG, cardDiscount, getEffectiveCost } from '../gameData';
+import { BALANCE, BUILDINGS_CATALOG, cardDiscount, DIFFICULTIES, FACTORY_MODES, getEffectiveCost } from '../gameData';
 import {
   beaverFloodStats,
   inQuestArea,
   income,
   irrigationSurcharge,
+  measureIncome,
   placementProblem,
   stageOf,
   terrainName,
@@ -254,28 +255,140 @@ export function Playfield(p: Props) {
       setPanel(null);
     };
   };
-  const metrics = [
-    [Coins, 'Budget', s.budget + ' €', '#ffcd70', 'budget'],
-    [FlaskConical, 'Forschungspunkte', s.researchPoints, '#c7c1ff', 'research'],
-    [Sprout, 'Biodiversität', s.globalFfh + '%', '#b5e880', 'nature'],
-    [Droplets, 'Gewässergüte', s.globalWrrl + '%', '#77d8ff', 'water', s.globalWrrl / goals.water],
-    [
-      FishRamp,
-      'Durchgängigkeit',
-      s.continuity + '%',
-      '#8fc7c1',
-      'continuity',
-      s.continuity / goals.continuity,
-    ],
-    [
-      Handshake,
-      'Akzeptanz',
-      s.citizenAcceptance + '%',
-      '#ffb18d',
-      'acceptance',
-      s.citizenAcceptance / goals.acceptance,
-    ],
-  ] as const;
+  const mode = FACTORY_MODES[s.paperFactoryMode];
+  const baseIncome = DIFFICULTIES[s.difficulty].baseIncome;
+  const measuresInc = measureIncome(p.grid);
+  const protestCost = s.year > 2026 && s.citizenAcceptance < 40 ? 2 : 0;
+  const irrigationCost = irrigationSurcharge(p.grid, s);
+  const netIncome = baseIncome + mode.roundIncome + measuresInc - protestCost - irrigationCost;
+  const floodStats = beaverFloodStats(p.grid);
+  const fishPassages = p.grid
+    .flat()
+    .filter((tile) =>
+      ['sohlgleite', 'fischtreppe', 'buhne', 'lachs_zucht', 'altarm'].includes(tile.buildingId ?? ''),
+    ).length;
+  const droughtActive = (s.droughtRounds ?? 0) > 0;
+  const waterLevel = s.waterLevel ?? 100;
+  const fmtSigned = (n: number, unit = '') => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)}${unit}`;
+
+  type Trend = 'up' | 'down' | 'flat';
+  type TipRow = [label: string, value: string];
+  type HeaderMetric = {
+    Icon: React.ComponentType<{ color?: string; className?: string }>;
+    label: string;
+    value: string | number;
+    color: string;
+    key: Metric | 'research';
+    progress?: number;
+    target?: number;
+    trend: Trend;
+    trendLabel?: string;
+    tipRows: TipRow[];
+    tipNote: string;
+  };
+  const gapNote = (current: number, target: number) =>
+    current >= target ? 'Etappenziel erreicht' : `Noch ${target - current} % bis Ziel (${target} %)`;
+  const metrics: HeaderMetric[] = [
+    {
+      Icon: Coins,
+      label: 'Budget',
+      value: s.budget + ' €',
+      color: '#ffcd70',
+      key: 'budget',
+      trend: netIncome > 0 ? 'up' : netIncome < 0 ? 'down' : 'flat',
+      trendLabel: fmtSigned(netIncome, ' €'),
+      tipRows: [
+        ['Basis / Quartal', fmtSigned(baseIncome, ' €')],
+        ['Schoellershammer', fmtSigned(mode.roundIncome, ' €')],
+        ...(measuresInc ? ([['Maßnahmen', fmtSigned(measuresInc, ' €')]] as TipRow[]) : []),
+        ...(protestCost ? ([['Bürgerprotest', `−${protestCost} €`]] as TipRow[]) : []),
+        ...(irrigationCost ? ([['Bewässerung (Dürre)', `−${irrigationCost} €`]] as TipRow[]) : []),
+      ],
+      tipNote: `Netto pro Quartal: ${fmtSigned(netIncome, ' €')}`,
+    },
+    {
+      Icon: FlaskConical,
+      label: 'Forschungspunkte',
+      value: s.researchPoints,
+      color: '#c7c1ff',
+      key: 'research',
+      trend: mode.researchPerRound > 0 ? 'up' : 'flat',
+      trendLabel: mode.researchPerRound > 0 ? `+${mode.researchPerRound}` : undefined,
+      tipRows: [
+        ['Aus Fabrikbetrieb', mode.researchPerRound > 0 ? `+${mode.researchPerRound} / Quartal` : '0 / Quartal'],
+      ],
+      tipNote: 'Klicken für Technologien',
+    },
+    {
+      Icon: Sprout,
+      label: 'Biodiversität',
+      value: s.globalFfh + '%',
+      color: '#b5e880',
+      key: 'nature',
+      trend: floodStats.dams > 0 ? 'up' : 'flat',
+      tipRows: [
+        ['FFH-Gesamtwert', `${s.globalFfh} %`],
+        ...(floodStats.dams > 0
+          ? ([['Biber-Stationen', `${floodStats.dams} aktiv`]] as TipRow[])
+          : []),
+      ],
+      tipNote: 'Lebensräume & Rückstau stärken den FFH-Wert',
+    },
+    {
+      Icon: Droplets,
+      label: 'Gewässergüte',
+      value: s.globalWrrl + '%',
+      color: '#77d8ff',
+      key: 'water',
+      progress: s.globalWrrl / goals.water,
+      target: goals.water,
+      trend:
+        mode.wrrlEffectPerTurn < 0
+          ? 'up'
+          : mode.wrrlEffectPerTurn > 0 || droughtActive
+            ? 'down'
+            : 'flat',
+      tipRows: [
+        [
+          'Fabrik-Einfluss',
+          mode.wrrlEffectPerTurn < 0
+            ? 'reinigend'
+            : mode.wrrlEffectPerTurn > 0
+              ? 'belastend'
+              : 'neutral',
+        ],
+        ...(waterLevel < 100 ? ([['Rur-Pegel', `${waterLevel} %`]] as TipRow[]) : []),
+        ...(droughtActive ? ([['Sommerdürre', `${s.droughtRounds} Q aktiv`]] as TipRow[]) : []),
+      ],
+      tipNote: gapNote(s.globalWrrl, goals.water),
+    },
+    {
+      Icon: FishRamp,
+      label: 'Durchgängigkeit',
+      value: s.continuity + '%',
+      color: '#8fc7c1',
+      key: 'continuity',
+      progress: s.continuity / goals.continuity,
+      target: goals.continuity,
+      trend: s.continuity >= goals.continuity ? 'up' : 'flat',
+      tipRows: [['Wanderhilfen', `${fishPassages} im Tal`]],
+      tipNote: gapNote(s.continuity, goals.continuity),
+    },
+    {
+      Icon: Handshake,
+      label: 'Akzeptanz',
+      value: s.citizenAcceptance + '%',
+      color: '#ffb18d',
+      key: 'acceptance',
+      progress: s.citizenAcceptance / goals.acceptance,
+      target: goals.acceptance,
+      trend: s.citizenAcceptance < 40 ? 'down' : s.citizenAcceptance >= goals.acceptance ? 'up' : 'flat',
+      tipRows: [
+        ['Rückhalt', s.citizenAcceptance < 40 ? 'Protest aktiv (−2 € / Q)' : 'Stabil'],
+      ],
+      tipNote: gapNote(s.citizenAcceptance, goals.acceptance),
+    },
+  ];
   const nav = (id: Panel) => {
     const [Icon, label] = panels[id];
     return (
@@ -308,14 +421,14 @@ export function Playfield(p: Props) {
           </div>
         </div>
         <div className="rur-stats">
-          {metrics.map(([Icon, label, value, color, key, progress]) => {
-            const target = progress !== undefined && goals[key];
+          {metrics.map(({ Icon, label, value, color, key, progress, target, trend, trendLabel, tipRows, tipNote }) => {
             const reached = progress !== undefined && progress >= 1;
+            const tipId = `rur-tip-${key}`;
             return (
               <button
                 key={label}
                 data-tour={key}
-                title={label}
+                aria-describedby={tipId}
                 aria-label={
                   label +
                   ': ' +
@@ -334,14 +447,40 @@ export function Playfield(p: Props) {
                 />
                 <span>
                   <small>{label}</small>
-                  <b>{value}</b>
-                  {target && <em> / {target}%</em>}
+                  <span className="rur-val">
+                    <b>{value}</b>
+                    {target && <em> / {target}%</em>}
+                    {trend !== 'flat' && (
+                      <i className={`rur-trend ${trend}`} aria-hidden="true">
+                        {trend === 'up' ? '▲' : '▼'}
+                        {trendLabel && <span>{trendLabel}</span>}
+                      </i>
+                    )}
+                  </span>
                 </span>
                 {progress !== undefined && (
                   <span className="progress" data-reached={reached || undefined}>
                     <i style={{ width: Math.min(progress, 1) * 100 + '%' }} />
                   </span>
                 )}
+                <span id={tipId} className="rur-tip" role="tooltip">
+                  <strong>
+                    <span>{label}</span>
+                    <span>
+                      {value}
+                      {target ? ` / ${target}%` : ''}
+                    </span>
+                  </strong>
+                  {tipRows.map(([rowLabel, rowValue]) => (
+                    <span key={rowLabel} className="rur-tip-row">
+                      <span>{rowLabel}</span>
+                      <b>{rowValue}</b>
+                    </span>
+                  ))}
+                  <span className="rur-tip-note" data-reached={reached || undefined}>
+                    {tipNote}
+                  </span>
+                </span>
               </button>
             );
           })}
@@ -752,16 +891,24 @@ export function Playfield(p: Props) {
             const used = c.usedInRound === s.round;
             const builds = ['BUILD', 'PLANT', 'HYDROLOGY'].includes(c.type);
             const discount = builds ? cardDiscount(c.strength) : 0;
+            const actionSummary =
+              c.type === 'FUNDING'
+                ? 'Bringt sofort Fördergeld ins Budget (1× pro Quartal).'
+                : c.type === 'RESEARCH'
+                  ? 'Sammelt Forschungspunkte für Technologien (1× pro Quartal).'
+                  : 'Öffnet passende Maßnahmen für Fluss & Ufer.';
+            const tipId = `rur-act-tip-${c.type}`;
             return (
               <button
                 key={c.id}
                 data-tour={c.type}
                 style={{ '--action': color } as React.CSSProperties}
                 disabled={used}
+                aria-describedby={used ? undefined : tipId}
                 title={
-                  c.name +
-                  (used ? ' · Ab nächstem Quartal verfügbar' : ' · Stärke ' + c.strength) +
-                  (discount ? ' · Maßnahmen ' + discount + ' € günstiger' : '')
+                  used
+                    ? `${c.name} · Ab nächstem Quartal verfügbar`
+                    : `${c.name} · Stärke ${c.strength}${discount ? ` · −${discount} €` : ''}`
                 }
                 aria-pressed={(panel === 'build' || !!building) && card.id === c.id}
                 onClick={() => {
@@ -785,6 +932,23 @@ export function Playfield(p: Props) {
                   ))}
                   {discount > 0 && <small>−{discount}&#8239;€</small>}
                 </div>
+                {!used && (
+                  <span id={tipId} className="rur-tip rur-action-tip" role="tooltip">
+                    <strong>
+                      <span>{c.name}</span>
+                      <span>Stärke {c.strength}/5</span>
+                    </strong>
+                    <span className="rur-tip-copy">{actionSummary}</span>
+                    {discount > 0 && (
+                      <span className="rur-tip-note" data-reached="true">
+                        Sparvorteil: Maßnahmen {discount} € günstiger
+                      </span>
+                    )}
+                    {!discount && builds && (
+                      <span className="rur-tip-note">Lädt sich über andere Aktionen wieder auf</span>
+                    )}
+                  </span>
+                )}
               </button>
             );
           })}

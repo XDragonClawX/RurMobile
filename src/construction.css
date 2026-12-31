@@ -1109,3 +1109,258 @@
     left: 8px;
   }
 }
+
+/* --- Tighter Anno-style top HUD, trend arrows & compact tooltips --- */
+.game .rur-stats button {
+  position: relative;
+  border-radius: 6px;
+  transition: background-color 0.14s ease, box-shadow 0.14s ease;
+}
+.game .rur-stats .rur-val {
+  display: inline-flex;
+  align-items: baseline;
+  gap: 3px;
+}
+.game .rur-trend {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  font-style: normal;
+  font-size: 0.6875rem;
+  font-weight: 700;
+  line-height: 1;
+  letter-spacing: -0.01em;
+  margin-left: 2px;
+  vertical-align: middle;
+}
+.game .rur-trend span {
+  font-variant-numeric: tabular-nums;
+}
+.game .rur-trend.up {
+  color: #7ee3a2;
+}
+.game .rur-trend.down {
+  color: #ff9c87;
+}
+.game:is([data-design='premium'], [data-design='atlas'], [data-design='morgen']) .rur-trend.up {
+  color: #0e704c;
+}
+.game:is([data-design='premium'], [data-design='atlas'], [data-design='morgen']) .rur-trend.down {
+  color: #a63d1f;
+}
+.game:is([data-design='premium'], [data-design='atlas'], [data-design='morgen']) .rur-head {
+  padding-block: max(7px, env(safe-area-inset-top)) 7px;
+  gap: 16px;
+  border-bottom: 2px solid color-mix(in srgb, #b88c42 42%, var(--edge));
+}
+.game:is([data-design='premium'], [data-design='atlas'], [data-design='morgen']) .rur-stats button {
+  padding: 4px 10px;
+}
+.game:is([data-design='premium'], [data-design='atlas'], [data-design='morgen'])
+  .rur-stats
+  button
+  + button::before {
+  content: '';
+  position: absolute;
+  left: -1px;
+  top: 22%;
+  bottom: 22%;
+  width: 1px;
+  background: color-mix(in srgb, #9e7e46 28%, var(--edge));
+  pointer-events: none;
+}
+.game .rur-stats button .rur-tip {
+  position: absolute;
+  top: calc(100% + 9px);
+  left: 50%;
+  transform: translate(-50%, -4px);
+  min-width: 196px;
+  max-width: 248px;
+  padding: 9px 11px;
+  border-radius: 7px;
+  border: 1px solid #8a6c35;
+  border-top: 2px solid #c9963a;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow:
+    0 10px 26px rgba(16, 36, 30, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  white-space: normal;
+  font-size: 0.78rem;
+  line-height: 1.3;
+  z-index: 12;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+.game[data-design='chronik'] .rur-stats button .rur-tip,
+.game:not([data-design='premium']):not([data-design='atlas']):not([data-design='morgen'])
+  .rur-stats
+  button
+  .rur-tip {
+  box-shadow: 0 10px 26px rgba(8, 22, 20, 0.5);
+}
+.game .rur-stats button:first-child .rur-tip {
+  left: 0;
+  transform: translate(0, -4px);
+}
+.game .rur-stats button:last-child .rur-tip {
+  left: auto;
+  right: 0;
+  transform: translate(0, -4px);
+}
+.game .rur-stats button:hover .rur-tip,
+.game .rur-stats button:focus-visible .rur-tip {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+.game .rur-stats button:first-child:hover .rur-tip,
+.game .rur-stats button:first-child:focus-visible .rur-tip,
+.game .rur-stats button:last-child:hover .rur-tip,
+.game .rur-stats button:last-child:focus-visible .rur-tip {
+  transform: translate(0, 0);
+}
+.game .rur-tip strong {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--edge) 80%, transparent);
+  font-size: 0.82rem;
+}
+.game .rur-tip-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--muted);
+}
+.game .rur-tip-row b {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.game .rur-tip-note {
+  margin-top: 2px;
+  padding-top: 4px;
+  border-top: 1px dashed color-mix(in srgb, var(--edge) 75%, transparent);
+  color: var(--muted);
+  font-size: 0.73rem;
+}
+.game .rur-tip-note[data-reached] {
+  color: var(--mint);
+  font-weight: 600;
+}
+@media (max-width: 76.875em) {
+  .game .rur-trend span {
+    display: none;
+  }
+}
+@media (max-width: 760px), (hover: none) {
+  .game .rur-stats button .rur-tip {
+    display: none;
+  }
+}
+@media (max-width: 480px) {
+  .game .rur-trend {
+    display: none;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .game .rur-stats button,
+  .game .rur-stats button .rur-tip,
+  .game .rur-actions button .rur-action-tip {
+    transition: none;
+  }
+}
+
+/* Guided tooltips above bottom action cards */
+.game .rur-actions button {
+  position: relative;
+}
+.game .rur-actions button .rur-action-tip {
+  position: absolute;
+  bottom: calc(100% + 10px);
+  top: auto;
+  left: 50%;
+  transform: translate(-50%, 4px);
+  min-width: 196px;
+  max-width: 244px;
+  padding: 8px 11px;
+  border-radius: 7px;
+  border: 1px solid #8a6c35;
+  border-top: 2px solid #c9963a;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow:
+    0 10px 26px rgba(16, 36, 30, 0.28),
+    inset 0 1px 0 rgba(255, 255, 255, 0.65);
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  text-align: left;
+  white-space: normal;
+  font-size: 0.77rem;
+  font-weight: 400;
+  line-height: 1.32;
+  z-index: 12;
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.14s ease, transform 0.14s ease;
+}
+.game .rur-actions button .rur-action-tip strong {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding-bottom: 4px;
+  border-bottom: 1px solid color-mix(in srgb, var(--edge) 80%, transparent);
+  font-size: 0.81rem;
+  font-weight: 700;
+}
+.game .rur-actions button .rur-tip-copy {
+  color: var(--muted);
+}
+.game .rur-actions button:first-child .rur-action-tip {
+  left: 0;
+  transform: translate(0, 4px);
+}
+.game .rur-actions button:last-child .rur-action-tip {
+  left: auto;
+  right: 0;
+  transform: translate(0, 4px);
+}
+.game .rur-actions button:hover:not(:disabled) .rur-action-tip,
+.game .rur-actions button:focus-visible:not(:disabled) .rur-action-tip {
+  opacity: 1;
+  visibility: visible;
+  transform: translate(-50%, 0);
+}
+.game .rur-actions button:first-child:hover:not(:disabled) .rur-action-tip,
+.game .rur-actions button:first-child:focus-visible:not(:disabled) .rur-action-tip,
+.game .rur-actions button:last-child:hover:not(:disabled) .rur-action-tip,
+.game .rur-actions button:last-child:focus-visible:not(:disabled) .rur-action-tip {
+  transform: translate(0, 0);
+}
+.game[data-design='chronik'] .rur-actions button .rur-action-tip,
+.game:not([data-design='premium']):not([data-design='atlas']):not([data-design='morgen'])
+  .rur-actions
+  button
+  .rur-action-tip {
+  box-shadow: 0 10px 26px rgba(8, 22, 20, 0.5);
+}
+@media (max-width: 760px), (hover: none) {
+  .game .rur-actions button .rur-action-tip {
+    display: none;
+  }
+}
+
