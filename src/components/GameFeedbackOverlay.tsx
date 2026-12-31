@@ -6,6 +6,7 @@
 import React from 'react';
 import { ChevronDown, ChevronUp } from 'lucide-react';
 import { Marlene } from './Marlene';
+import { SalmonCascade } from './SalmonCascade';
 
 export interface GameNotificationDetail {
   label: string;
@@ -49,15 +50,24 @@ export const GameFeedbackOverlay: React.FC<GameFeedbackOverlayProps> = ({
   const [expanded, setExpanded] = React.useState(false);
   React.useEffect(() => {
     if (!building) return;
-    const escape = (event: KeyboardEvent) => {
+    const onKey = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         event.preventDefault();
         onCancel?.();
+      } else if (
+        event.key === 'Enter' &&
+        !event.repeat &&
+        notification?.requiresConfirmation &&
+        !(event.target instanceof HTMLButtonElement) &&
+        !(event.target instanceof HTMLAnchorElement)
+      ) {
+        event.preventDefault();
+        onConfirm?.();
       }
     };
-    document.addEventListener('keydown', escape);
-    return () => document.removeEventListener('keydown', escape);
-  }, [building, onCancel]);
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [building, notification?.requiresConfirmation, onCancel, onConfirm]);
   React.useEffect(() => {
     // The map stays interactive while comparing sites. Other decisions remain modal.
     if (building) return;
@@ -109,6 +119,14 @@ export const GameFeedbackOverlay: React.FC<GameFeedbackOverlayProps> = ({
         </>
       )}
       {hint && <p className="tour-hint">{hint}</p>}
+      {n.type === 'call' && n.title === 'Der Lachs ist da' && (
+        <SalmonCascade
+          unlocked
+          continuity={100}
+          variant="featured"
+          caption="Die Atlantischen Lachse springen wieder über die Rur-Kaskaden"
+        />
+      )}
       {n.call && <Marlene text={n.call} />}
       {building ? (
         <div id="site-effects" key={n.subtitle} data-expanded={expanded}>

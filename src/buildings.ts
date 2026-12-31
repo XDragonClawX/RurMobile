@@ -115,7 +115,11 @@ export function cottage(add: Part, o: House) {
           put('box', dim(o.roof, 0.8), x + wing * 0.041, 0.155, front + 0.002, 0.017, 0.086, 0.01);
     }
     put('box', glass, x, 0.155, front + 0.004, 0.048, 0.074, 0.008);
-    if (o.fine) put('box', cream, x, 0.155, front + 0.007, 0.006, 0.074, 0.006);
+    if (o.fine) {
+      put('box', cream, x, 0.155, front + 0.007, 0.006, 0.074, 0.006);
+      put('box', '#567c46', x, 0.102, front + 0.015, 0.062, 0.016, 0.018);
+      put('box', side < 0 ? '#e36e61' : '#f2c75c', x, 0.114, front + 0.017, 0.048, 0.011, 0.012);
+    }
     for (const z of [-0.11, 0.1]) {
       if (o.fine) put('box', cream, 0.171 * side, 0.16, z, 0.008, 0.101, 0.091);
       put('box', glass, 0.173 * side, 0.16, z, 0.01, 0.083, 0.073);
@@ -203,7 +207,7 @@ export function church(add: Part, o: House) {
 }
 
 /** Paper mill: three brick halls under north-light roofs, two banded chimneys and rolls of paper in the yard. */
-export function mill(add: Part, fine = true) {
+export function mill(add: Part, fine = true, animated = false) {
   add('box', stone, 0, 0.02, 0, 1.08, 0.04, 0.86);
   for (let i = -1; i <= 1; i++) {
     const x = i * 0.29;
@@ -261,6 +265,77 @@ export function mill(add: Part, fine = true) {
       add('disk', timber, x, y, 0.4, 0.01, 0.104, 0.01, 0, 0, Math.PI / 2);
   add('disk', '#9eadae', 0.46, 0.14, 0.33, 0.062, 0.2, 0.062);
   add('round', '#d7dde0', 0.46, 0.24, 0.33, 0.062, 0.035, 0.062);
+  if (fine) {
+    // Historic mill side waterwheel and loading hoist referencing the Rur mills.
+    add('box', stone, -0.49, 0.09, 0.02, 0.12, 0.18, 0.26);
+    if (!animated) {
+      add('disk', timber, -0.56, 0.1, 0.02, 0.14, 0.055, 0.14, 0, 0, Math.PI / 2);
+      for (let k = 0; k < 6; k++) {
+        const a = (k * Math.PI) / 3;
+        add(
+          'box',
+          dim(timber, 0.72),
+          -0.56,
+          0.1 + Math.sin(a) * 0.11,
+          0.02 + Math.cos(a) * 0.11,
+          0.06,
+          0.018,
+          0.045,
+          0,
+          a,
+        );
+      }
+    }
+    add('box', steel, 0.15, 0.36, 0.4, 0.022, 0.022, 0.14);
+    add('box', dim(steel, 0.72), 0.15, 0.29, 0.46, 0.008, 0.14, 0.008);
+  }
+}
+
+/** Low stone arch bridge spanning a river hex between opposite banks. */
+export function stoneBridge(add: Part, yaw: number, fine = true) {
+  const c = Math.cos(yaw),
+    n = Math.sin(yaw);
+  const put = (
+    shape: Parameters<Part>[0],
+    paint: string,
+    dx: number,
+    y: number,
+    dz: number,
+    w: number,
+    h: number,
+    d: number,
+    roll = 0,
+    pitch = 0,
+    surface = 0,
+  ) =>
+    add(shape, paint, dx * c + dz * n, y, dz * c - dx * n, w, h, d, yaw, roll, pitch, surface);
+  // Two arched approaches and a slightly raised crown over the river.
+  for (const side of [-1, 1]) {
+    put('box', stone, side * 0.78, 0.06, 0, 0.36, 0.16, 0.44, 0, 0, SURFACE.brick);
+    put('box', stone, side * 0.46, 0.11, 0, 0.38, 0.09, 0.42, -side * 0.14, 0, SURFACE.brick);
+    // Piers dipping into the riverbed.
+    put('box', dim(stone, 0.72), side * 0.36, -0.02, 0, 0.14, 0.22, 0.48, 0, 0, SURFACE.brick);
+    if (fine) {
+      put('box', dim(stone, 0.8), side * 0.36, 0.05, 0.26, 0.09, 0.14, 0.09, Math.PI / 4);
+      put('box', dim(stone, 0.8), side * 0.36, 0.05, -0.26, 0.09, 0.14, 0.09, Math.PI / 4);
+    }
+  }
+  put('box', stone, 0, 0.165, 0, 0.62, 0.075, 0.42, 0, 0, SURFACE.brick);
+  put('box', '#9c927d', 0, 0.205, 0, 0.64, 0.018, 0.34);
+  for (const side of [-1, 1]) {
+    put('box', '#9c927d', side * 0.48, 0.158, 0, 0.42, 0.018, 0.34, -side * 0.14);
+    put('box', '#9c927d', side * 0.78, 0.14, 0, 0.34, 0.018, 0.34);
+    // Parapet walls along both edges of the road deck.
+    put('box', dim(stone, 0.88), 0, 0.23, side * 0.19, 0.62, 0.065, 0.045, 0, 0, SURFACE.brick);
+    for (const end of [-1, 1]) {
+      put('box', dim(stone, 0.88), end * 0.48, 0.18, side * 0.19, 0.42, 0.062, 0.045, -end * 0.14, 0, SURFACE.brick);
+      put('box', dim(stone, 0.88), end * 0.78, 0.165, side * 0.19, 0.34, 0.06, 0.045, 0, 0, SURFACE.brick);
+      if (fine) {
+        put('box', cream, end * 0.9, 0.18, side * 0.19, 0.07, 0.09, 0.07);
+        put('box', '#f5dfa2', end * 0.9, 0.24, side * 0.19, 0.032, 0.032, 0.032);
+      }
+    }
+  }
 }
 
 /** One bay of a works hall, with a sectional door, roof lights and ventilation. */

@@ -31,6 +31,8 @@ export interface TileData {
   cityName: string | null;
   hasRiverConnection: boolean;
   upgradeLevel?: number;
+  /** Dynamic beaver backwater / water-retention level (0 to 100 %). */
+  impound?: number;
 }
 
 export interface BuildingType {

@@ -28,6 +28,9 @@ type Props = React.ComponentProps<typeof IsometricMap> & {
   design: Design;
   season: number;
   mode: GameStats['paperFactoryMode'];
+  salmonHome?: boolean;
+  wildlife?: number;
+  lastBuilt?: { gx: number; gy: number; at: number } | null;
 };
 // The morning valley is seen from higher up, so that river, village and building site read at a glance.
 const homeAngle = (design: Design) => (design === 'morgen' ? 65 : 53);
@@ -90,7 +93,33 @@ function createView(
     height = 0,
     scale = 1,
     zoom = 1,
+    targetZoom = 1,
+    targetAngle = homeAngle(props.design),
+    vx = 0,
+    vz = 0,
+    lastPanTime = 0,
     [x, z] = home;
+  let lastBuildStamp = props.lastBuilt?.at ?? 0;
+  let pulse: { mesh: T.Mesh; mat: T.MeshBasicMaterial; started: number } | undefined;
+  const pulseGeo = new T.RingGeometry(0.42, 0.6, 24).rotateX(-Math.PI / 2);
+  function spawnPulse(gx: number, gy: number) {
+    if (motion.matches || !props.grid[gy]?.[gx]) return;
+    if (pulse) {
+      scene.remove(pulse.mesh);
+      pulse.mat.dispose();
+    }
+    const [tx, tz] = center(gx, gy);
+    const mat = new T.MeshBasicMaterial({
+      color: designs[props.design].rim,
+      transparent: true,
+      opacity: 0.9,
+      depthWrite: false,
+    });
+    const mesh = new T.Mesh(pulseGeo, mat);
+    mesh.position.set(tx, level(props.grid[gy][gx]) + 0.08, tz);
+    scene.add(mesh);
+    pulse = { mesh, mat, started: performance.now() };
+  }
   /** Circle on the ground that the shadow map currently covers. */
   let lit = { x: 0, z: 0, r: 0 };
   let hover: TileData | undefined;
@@ -253,6 +282,35 @@ function createView(
               : ['Niedrig', 'Mittel', 'Hoch'].indexOf(t.flood_risk);
         ctx.fillStyle = colors[i] + '99';
         ctx.fill(path);
+        if (ov === 'flood' && (t.impound ?? 0) >= 20) {
+          const strength = clamp((t.impound ?? 0) / 100, 0.2, 1);
+          const protectedZone = (t.impound ?? 0) >= 35;
+          ctx.save();
+          // Cool retention wash visually damps orange/red flood colors.
+          ctx.fillStyle = `rgba(60, 198, 214, ${(0.22 + strength * 0.34).toFixed(2)})`;
+          ctx.fill(path);
+          ctx.strokeStyle = protectedZone ? '#b0fff5' : '#7de6f2';
+          ctx.lineWidth = (t.impound ?? 0) >= 50 ? 3.2 : 2.1;
+          ctx.setLineDash(protectedZone ? [] : [5, 4]);
+          ctx.stroke(path);
+          if (t.buildingId === 'biber_station' && scale >= 42) {
+            ctx.setLineDash([]);
+            const { px, py } = entry;
+            ctx.beginPath();
+            ctx.arc(px, py - scale * 0.04, 11, 0, Math.PI * 2);
+            ctx.fillStyle = 'rgba(18, 72, 84, 0.86)';
+            ctx.fill();
+            ctx.strokeStyle = '#9ef7ee';
+            ctx.lineWidth = 1.6;
+            ctx.stroke();
+            ctx.fillStyle = '#d9fffb';
+            ctx.font = '600 9px system-ui, sans-serif';
+            ctx.textAlign = 'center';
+            ctx.textBaseline = 'middle';
+            ctx.fillText(`-${Math.round((t.impound ?? 0) * 0.5)}%`, px, py - scale * 0.04);
+          }
+          ctx.restore();
+        }
       }
       if (outline) {
         ctx.lineWidth = selected ? 6 : 3;
@@ -364,11 +422,59 @@ function createView(
   let touchPending = false;
   let ticked = 0;
   function tick(now: number) {
+    const dt = Math.min(Math.max(now - ticked, 1), 50) / 1000;
+    let moving = false;
     // A slow first picture of a new valley must not swallow the flight.
-    if (trip) travel(Math.min(now - ticked, 50));
-    else if (touchPending) move();
+    if (trip) {
+      travel(Math.min(now - ticked, 50));
+      moving = true;
+    } else if (touchPending) {
+      move();
+      moving = true;
+    } else if (!motion.matches) {
+      let dirty = false;
+      const curAngle = T.MathUtils.radToDeg(Math.asin(clamp(sin, -1, 1)));
+      if (Math.abs(targetAngle - curAngle) > 0.08) {
+        const nextAngle = curAngle + (targetAngle - curAngle) * (1 - Math.exp(-14 * dt));
+        const pitch = T.MathUtils.degToRad(clamp(nextAngle, minAngle, maxAngle));
+        sin = Math.sin(pitch);
+        cos = Math.cos(pitch);
+        dirty = true;
+      }
+      if (Math.abs(targetZoom - zoom) > 0.002) {
+        zoom += (targetZoom - zoom) * (1 - Math.exp(-13 * dt));
+        dirty = true;
+      }
+      if (Math.hypot(vx, vz) > 0.04) {
+        x += vx * dt;
+        z += vz * dt;
+        const drag = Math.exp(-7.5 * dt);
+        vx *= drag;
+        vz *= drag;
+        dirty = true;
+      } else {
+        vx = vz = 0;
+      }
+      if (dirty) {
+        move();
+        moving = true;
+      }
+    }
+    if (pulse) {
+      const p = (now - pulse.started) / 680;
+      if (p >= 1) {
+        scene.remove(pulse.mesh);
+        pulse.mat.dispose();
+        pulse = undefined;
+      } else {
+        const eased = 1 - (1 - p) * (1 - p);
+        pulse.mesh.scale.setScalar(0.65 + eased * 1.45);
+        pulse.mat.opacity = (1 - eased) * 0.92;
+        moving = true;
+      }
+    }
     ticked = now;
-    if (!motion.matches && !document.hidden && now - last >= 1000 / 25) render(now);
+    if (!motion.matches && !document.hidden && (moving || now - last >= 1000 / 25)) render(now);
     frame = requestAnimationFrame(tick);
   }
   const nearScale = () => Math.max(width / 18, height / 12, 46);
@@ -427,6 +533,7 @@ function createView(
   function move(focusBuild = false) {
     touchPending = false;
     zoom = clamp(zoom, Math.min(0.65, farZoom()), 2.7);
+    if (motion.matches || trip || touchPending) targetZoom = zoom;
     scale = nearScale() * zoom;
     // Even the last row and column must be reachable beside the construction sheet.
     const side = width > 760 || window.innerHeight <= 560;
@@ -516,7 +623,13 @@ function createView(
       next.grid !== props.grid ||
       next.design !== props.design ||
       next.season !== props.season ||
-      next.mode !== props.mode;
+      next.mode !== props.mode ||
+      next.salmonHome !== props.salmonHome ||
+      next.wildlife !== props.wildlife;
+    if (next.lastBuilt && next.lastBuilt.at !== lastBuildStamp) {
+      lastBuildStamp = next.lastBuilt.at;
+      spawnPulse(next.lastBuilt.gx, next.lastBuilt.gy);
+    }
     if (next.grid !== props.grid) {
       hover = undefined;
       tiles = positions(next.grid);
@@ -539,11 +652,19 @@ function createView(
       next.design,
       next.season,
       next.mode,
+      next.salmonHome ?? false,
+      Math.round((next.wildlife ?? 55) / 10),
       next.grid
         .flat()
         .map((t) =>
           premium
-            ? [t.terrain, t.buildingId, t.cityName, t.terrain === 'Water' ? t.wrrl_quality : t.moisture]
+            ? [
+                t.terrain,
+                t.buildingId,
+                t.cityName,
+                t.terrain === 'Water' ? t.wrrl_quality : t.moisture,
+                Math.round((t.impound ?? 0) / 20),
+              ]
             : [t.terrain, t.buildingId, t.cityName],
         ),
     ]);
@@ -575,7 +696,10 @@ function createView(
       scene.background = new T.Color(morning ? climate.mist : theme.deep);
       model = morning
         ? eifelLandscape(next.grid, next.season, next.mode, grain, compact)
-        : landscape(next.grid, next.season, next.mode, grain, next.design, compact);
+        : landscape(next.grid, next.season, next.mode, grain, next.design, compact, {
+            salmonHome: next.salmonHome,
+            wildlife: next.wildlife,
+          });
       key = signature;
       paintMini();
       scene.add(model.group);
@@ -591,16 +715,31 @@ function createView(
   function magnify(factor: number, dx = 0, dy = 0, touch = false) {
     trip = undefined;
     previousView = undefined;
+    vx = vz = 0;
+    const minZ = Math.min(0.65, farZoom());
     const before = zoom;
-    zoom = clamp(zoom * factor, Math.min(0.65, farZoom()), 2.7);
-    x += (dx / scale) * (1 - before / zoom);
-    z += (dy / scale / sin) * (1 - before / zoom);
     // Pinch events arrive once per finger. Accumulate both deltas at the new
     // scale, then submit only one frame before the next screen refresh.
     if (touch) {
+      zoom = clamp(zoom * factor, minZ, 2.7);
+      targetZoom = zoom;
+      x += (dx / scale) * (1 - before / zoom);
+      z += (dy / scale / sin) * (1 - before / zoom);
       scale = nearScale() * zoom;
       touchPending = true;
-    } else move();
+    } else if (!motion.matches && Math.abs(factor - 1) > 0.01) {
+      targetZoom = clamp(targetZoom * factor, minZ, 2.7);
+      zoom = clamp(zoom * (1 + (factor - 1) * 0.35), minZ, 2.7);
+      x += (dx / scale) * (1 - before / zoom);
+      z += (dy / scale / sin) * (1 - before / zoom);
+      move();
+    } else {
+      zoom = clamp(zoom * factor, minZ, 2.7);
+      targetZoom = zoom;
+      x += (dx / scale) * (1 - before / zoom);
+      z += (dy / scale / sin) * (1 - before / zoom);
+      move();
+    }
   }
   function hit(px: number, py: number) {
     // Front rows hide the tops and vertical faces of the rows behind them.
@@ -629,6 +768,8 @@ function createView(
     'pointerdown',
     (e) => {
       if (e.button !== 0) return;
+      vx = vz = 0;
+      lastPanTime = performance.now();
       hud.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, [e.offsetX, e.offsetY]);
       moved = pointers.size > 1;
@@ -649,12 +790,31 @@ function createView(
       if (!moved && Math.hypot(startX - e.offsetX, startY - e.offsetY) < threshold) return;
       moved = true;
       hover = undefined;
+      const now = performance.now();
+      const dt = Math.max((now - lastPanTime) / 1000, 0.008);
+      lastPanTime = now;
       const [a, b, d] = gesture();
       pointers.set(e.pointerId, [e.offsetX, e.offsetY]);
       const [u, v, f] = gesture();
-      x -= (u - a) / scale;
-      z -= (v - b) / scale / sin;
-      magnify(d ? f / d : 1, u - width / 2, v - height / 2, e.pointerType === 'touch');
+      const dx = -(u - a) / scale;
+      const dz = -(v - b) / scale / sin;
+      x += dx;
+      z += dz;
+      if (e.pointerType === 'touch' && !d) {
+        vx = clamp(dx / dt, -18, 18);
+        vz = clamp(dz / dt, -18, 18);
+      } else {
+        vx = vz = 0;
+      }
+      if (d) {
+        vx = vz = 0;
+        magnify(f / d, u - width / 2, v - height / 2, e.pointerType === 'touch');
+      } else {
+        trip = undefined;
+        previousView = undefined;
+        if (e.pointerType === 'touch') touchPending = true;
+        else move();
+      }
     },
     opts,
   );
@@ -662,13 +822,14 @@ function createView(
     'pointerup',
     (e) => {
       if (!pointers.delete(e.pointerId) || moved) return;
+      vx = vz = 0;
       const t = hit(e.offsetX, e.offsetY);
       if (!t) return;
       if (props.confirming) previousView = undefined;
       if (scale >= overviewScale) return props.onSelectTile(t.x, t.y);
       trip = undefined;
       [x, z] = center(t.x, t.y);
-      zoom = 1;
+      zoom = targetZoom = 1;
       move();
     },
     opts,
@@ -737,30 +898,35 @@ function createView(
     magnify,
     drawHUD,
     tilt(degrees: number) {
-      const pitch = T.MathUtils.degToRad(clamp(degrees, minAngle, maxAngle));
-      if (sin === Math.sin(pitch)) return;
-      sin = Math.sin(pitch);
-      cos = Math.cos(pitch);
+      targetAngle = clamp(degrees, minAngle, maxAngle);
       hover = undefined;
-      move();
+      if (motion.matches) {
+        const pitch = T.MathUtils.degToRad(targetAngle);
+        if (sin === Math.sin(pitch)) return;
+        sin = Math.sin(pitch);
+        cos = Math.cos(pitch);
+        move();
+      }
     },
     reset() {
       trip = undefined;
+      vx = vz = 0;
       if (props.confirming) {
-        zoom = Math.max(1, zoom);
+        zoom = targetZoom = Math.max(1, zoom);
         move(true);
         return;
       }
-      zoom = 1;
+      zoom = targetZoom = 1;
       [x, z] = home;
       move();
     },
     /** Shows the whole valley, or returns to normal size if it is already in view. */
     overview() {
       trip = undefined;
-      if (scale < overviewScale) zoom = 1;
+      vx = vz = 0;
+      if (scale < overviewScale) zoom = targetZoom = 1;
       else {
-        zoom = farZoom();
+        zoom = targetZoom = farZoom();
         [x, z] = middle;
       }
       move();
@@ -769,6 +935,11 @@ function createView(
       cancelAnimationFrame(frame);
       events.abort();
       observer.disconnect();
+      if (pulse) {
+        scene.remove(pulse.mesh);
+        pulse.mat.dispose();
+      }
+      pulseGeo.dispose();
       model.dispose();
       clearGhost();
       vignette.dispose();

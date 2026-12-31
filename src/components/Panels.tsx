@@ -15,6 +15,7 @@ import type { ActionCard, BuildingType, GameStats, Quest, ResearchNode, TileData
 import { BALANCE, FACTORY_MODES } from '../gameData';
 import {
   endTurn,
+  factoryDownstream,
   openQuests,
   questMeasures,
   questProgress,
@@ -362,19 +363,37 @@ const quarters = (n: number, dative = false) => n + ' Quartal' + (n === 1 ? '' :
 
 export function FactoryPanel({
   stats: s,
+  grid,
   nodes,
   onMode,
 }: {
   stats: GameStats;
+  grid: TileData[][];
   nodes: ResearchNode[];
   onMode: (m: Mode) => void;
 }) {
+  const zone = factoryDownstream(grid, s.paperFactoryMode);
+  const salmonHint: Record<Mode, string> = {
+    Vollbetrieb: 'Lachs blockiert',
+    Umrüstung: 'Lachs möglich',
+    Stilllegung: 'Lachs möglich',
+    Renaturierung: 'Lachs +25 %',
+  };
   return (
     <>
       <p>
         Die Papierfabrik bringt Geld, belastet im Vollbetrieb aber jedes Quartal den Fluss bei Düren. Du
         entscheidest, wie sie arbeitet.
       </p>
+      <div className="factory-zone" data-trend={zone.trend}>
+        <Bar label="Abschnitt bei Düren (Güte)" value={Math.max(0, Math.min(100, zone.score))} color="#72d7fa" />
+        <p className="hint">
+          Tendenz: <strong>{zone.trend}</strong>
+          {zone.qualityPtsPerTurn !== 0 &&
+            ` (${zone.qualityPtsPerTurn > 0 ? '+' : '−'}${Math.abs(zone.qualityPtsPerTurn)} Gütepkt. je Quartal)`}
+          {' · '}Ø Klasse {zone.avgQuality.toFixed(1).replace('.', ',')} ({zone.tiles.length} Flussfelder)
+        </p>
+      </div>
       {s.factoryCooldown > 0 && (
         <p className="hint">Der nächste Wechsel ist in {quarters(s.factoryCooldown, true)} möglich.</p>
       )}
@@ -395,6 +414,10 @@ export function FactoryPanel({
             <span>
               <strong>{mode}</strong>
               <small>{m.description}</small>
+              <small className="synergy">
+                {salmonHint[mode]}
+                {m.researchPerRound > 0 && ` · +${m.researchPerRound} Forschung/Quartal`}
+              </small>
               {current ? (
                 <small className="state">Läuft gerade</small>
               ) : locked ? (

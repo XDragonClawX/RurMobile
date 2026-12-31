@@ -62,6 +62,7 @@ const validTile = (t: TileData, x: number, y: number) =>
   terrains.includes(t.terrain) &&
   floodRisks.includes(t.flood_risk) &&
   [t.wrrl_quality, t.ffh_value, t.moisture].every(Number.isFinite) &&
+  (t.impound === undefined || Number.isFinite(t.impound)) &&
   (t.buildingId === null ||
     t.buildingId === 'factory' ||
     BUILDINGS_CATALOG.some((b) => b.id === t.buildingId));
