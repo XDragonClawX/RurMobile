@@ -62,6 +62,13 @@ export interface ResearchNode {
 
 export type Difficulty = 'easy' | 'normal' | 'hard' | 'expert';
 
+export interface HistoryPoint {
+  round: number;
+  water: number;
+  ffh: number;
+  budget: number;
+}
+
 export interface GameStats {
   /** Chosen before the first quarter and fixed from then on. */
   difficulty: Difficulty;
@@ -93,6 +100,8 @@ export interface GameStats {
   droughtRounds?: number;
   /** Current Rur river water level in percent (100 = normal, lowered during Sommerdürre). */
   waterLevel?: number;
+  /** Compact quarterly history for trend sparklines in Bilanz. */
+  history?: HistoryPoint[];
   /** Current game phase — controls which UI layers are visible. */
   gamePhase: 'playing' | 'end_win' | 'end_collapse';
 }

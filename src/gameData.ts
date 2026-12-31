@@ -588,6 +588,34 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
     ]
   },
   {
+    id: 'starkregen_welle',
+    seasons: [0, 2],
+    title: 'Starkregen-Welle',
+    type: 'Klimaspezialereignis',
+    description: 'Sintflutartige Schauer lassen die Zuflüsse aus der Eifel binnen Stunden anschwellen. Im gesamten Rurtal drohen überlaufende Gräben und lokale Uferschäden – bei Trockenheit füllt der Regen jedoch den Pegel.',
+    choices: [
+      {
+        text: 'Ohne Zusatzmaßnahmen abwarten (kostenlos)',
+        cost: 0,
+        effectText: 'Ufer und Kanäle werden belastet. Gewässergüte −1, FFH −2, Akzeptanz −5, Risiko +6 (Pegel +20 %).',
+        effect: { wrrlChange: -1, ffhChange: -2, acceptanceChange: -5, riskChange: 6, waterLevelChange: 20 }
+      },
+      {
+        text: 'Mobile Pumpwerke & Absperrungen (4 €)',
+        cost: 4,
+        effectText: 'Hält Straßen und Gewerbe weitgehend trocken. Akzeptanz +1, Risiko +1 (Pegel +15 %).',
+        effect: { budgetChange: -4, acceptanceChange: 1, riskChange: 1, waterLevelChange: 15 }
+      },
+      {
+        text: 'Regenrückhaltebecken fluten (2 €)',
+        cost: 2,
+        requiredBuildingId: 'regenbecken',
+        effectText: 'Deine Becken fangen den Schmutzstoß ab: Gewässergüte +1, FFH +2, Akzeptanz +3, Risiko −4 (Pegel +18 %).',
+        effect: { budgetChange: -2, wrrlChange: 1, ffhChange: 2, acceptanceChange: 3, riskChange: -4, waterLevelChange: 18 }
+      }
+    ]
+  },
+  {
     id: 'biber_schaden',
     title: 'Biber-Konflikt auf Weidenfeld',
     type: 'Bürgerdialog',

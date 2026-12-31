@@ -35,6 +35,10 @@ export function waterScore(grid: TileData[][]) {
   const water = grid.flat().filter((t) => t.terrain === 'Water');
   return Math.round(125 - (25 * water.reduce((sum, t) => sum + t.wrrl_quality, 0)) / water.length);
 }
+const avgFfh = (grid: TileData[][]) => {
+  const cells = grid.flat();
+  return Math.round(cells.reduce((sum, t) => sum + t.ffh_value, 0) / (cells.length || 1));
+};
 export function neighbors(grid: TileData[][], x: number, y: number) {
   const left = x - 1 + (y % 2);
   return [
@@ -201,6 +205,7 @@ export const initialStats = (difficulty: Difficulty = 'normal'): GameStats => ({
   salmonHome: false,
   droughtRounds: 0,
   waterLevel: 100,
+  history: [],
   gamePhase: 'playing',
 });
 
@@ -386,18 +391,26 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
   const current = stageOf(stats);
   const settled = year > current.year;
   const met = settled && goalsMet(next, stats.citizenAcceptance, current.goals);
+  const nextWater = waterScore(next);
+  const nextFfh = avgFfh(next);
+  const nextBudget = Math.max(0, stats.budget + net);
+  const nextHistory = [
+    ...(stats.history ?? []),
+    { round: stats.round, water: nextWater, ffh: nextFfh, budget: nextBudget },
+  ].slice(-24);
   let nextStats: GameStats = {
     ...stats,
     season,
     year,
     round: stats.round + 1,
-    budget: Math.max(0, stats.budget + net),
+    budget: nextBudget,
     researchPoints: stats.researchPoints + mode.researchPerRound,
     climateRisk,
     co2Footprint: emissions(grid, nodes),
     factoryCooldown: Math.max(0, stats.factoryCooldown - 1),
     droughtRounds: nextDroughtRounds,
     waterLevel: nextWaterLevel,
+    history: nextHistory,
     gamePhase: !over ? stats.gamePhase : met ? 'end_win' : 'end_collapse',
   };
   if (settled && !over) {
@@ -653,11 +666,6 @@ export interface TileForecast {
   neighborWrrlCount: number;
   synergies: string[];
 }
-
-const avgFfh = (grid: TileData[][]) => {
-  const cells = grid.flat();
-  return Math.round(cells.reduce((sum, t) => sum + t.ffh_value, 0) / (cells.length || 1));
-};
 
 /** Static before/after water quality and FFH forecast for placing a measure on a specific tile. */
 export function tileForecast(

@@ -115,6 +115,16 @@ export function loadGame(): SavedGame | null {
     stats.waterLevel = Number.isFinite(data.stats.waterLevel)
       ? Math.max(50, Math.min(100, Math.round(data.stats.waterLevel)))
       : 100;
+    stats.history = Array.isArray(data.stats.history)
+      ? data.stats.history
+          .filter(
+            (p: unknown): p is NonNullable<GameStats['history']>[number] =>
+              !!p &&
+              typeof p === 'object' &&
+              ['round', 'water', 'ffh', 'budget'].every((k) => Number.isFinite((p as Record<string, unknown>)[k])),
+          )
+          .slice(-24)
+      : [];
     const gridValid =
       grid.length === ROWS &&
       grid.every((row, y) => row.length === COLS && row.every((t, x) => validTile(t, x, y)));

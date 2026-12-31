@@ -337,11 +337,96 @@ export function MetricPanel({ metric, stats: s, grid, nodes, openCatalog, openFa
   );
 }
 
+function Sparkline({
+  label,
+  values,
+  unit,
+  color,
+}: {
+  label: string;
+  values: number[];
+  unit: string;
+  color: string;
+}) {
+  const current = values[values.length - 1] ?? 0;
+  const first = values[0] ?? current;
+  const delta = current - first;
+  const hasTrend = values.length >= 2;
+  const min = Math.min(...values);
+  const max = Math.max(...values);
+  const span = Math.max(1, max - min);
+  const w = 88;
+  const h = 28;
+  const pad = 3;
+  const pts = hasTrend
+    ? values.map((v, i) => {
+        const x = pad + (i / (values.length - 1)) * (w - pad * 2);
+        const y = h - pad - ((v - min) / span) * (h - pad * 2);
+        return [x, y] as const;
+      })
+    : [
+        [pad, h / 2],
+        [w - pad, h / 2],
+      ];
+  const line = pts.map(([x, y]) => `${x.toFixed(1)},${y.toFixed(1)}`).join(' ');
+  const area = `${pad},${h - pad} ${line} ${w - pad},${h - pad}`;
+  const [lx, ly] = pts[pts.length - 1];
+  const deltaText = hasTrend
+    ? `${delta > 0 ? '+' : delta < 0 ? '−' : ''}${Math.abs(delta)}${unit}`
+    : 'Start';
+  return (
+    <div
+      className="rur-spark"
+      role="img"
+      aria-label={`${label}: ${current}${unit}${hasTrend ? `, Veränderung ${deltaText}` : ''}`}
+      style={{ '--spark': color } as React.CSSProperties}
+    >
+      <div className="rur-spark-head">
+        <span>{label}</span>
+        <b>
+          {current}
+          {unit}
+        </b>
+      </div>
+      <svg viewBox={`0 0 ${w} ${h}`} preserveAspectRatio="none" aria-hidden="true">
+        <polygon points={area} fill={color} fillOpacity="0.16" />
+        <polyline
+          points={line}
+          fill="none"
+          stroke={color}
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+        />
+        <circle cx={lx} cy={ly} r="2.6" fill={color} />
+      </svg>
+      <small data-dir={delta > 0 ? 'up' : delta < 0 ? 'down' : 'flat'}>{deltaText}</small>
+    </div>
+  );
+}
+
 export function StatsPanel({ stats: s, openFactory }: { stats: GameStats; openFactory: () => void }) {
+  const hist = s.history ?? [];
+  const series = (key: 'water' | 'ffh' | 'budget', now: number) => {
+    const base = hist.map((p) => p[key]);
+    return base.length === 0 || base[base.length - 1] !== now ? [...base, now] : base;
+  };
+  const waterSeries = series('water', s.globalWrrl);
+  const ffhSeries = series('ffh', s.globalFfh);
+  const budgetSeries = series('budget', s.budget);
   return (
     <>
       <h3>{stageTitle(s)}</h3>
       <Goals stats={s} />
+      <h3>Verlauf</h3>
+      <div className="rur-sparks">
+        <Sparkline label="Wasser" values={waterSeries} unit=" %" color="#1d7ca6" />
+        <Sparkline label="FFH" values={ffhSeries} unit=" %" color="#2a8254" />
+        <Sparkline label="Budget" values={budgetSeries} unit=" €" color="#b87b1a" />
+      </div>
+      {hist.length === 0 && (
+        <p className="rur-spark-hint">Die Kurven füllen sich nach jedem abgeschlossenen Quartal.</p>
+      )}
       <h3>Umwelt und Klima</h3>
       <Bar label="Biodiversität (FFH)" value={s.globalFfh} />
       <Bar label="Klimarisiko" value={s.climateRisk} color="#ff9d87" />
