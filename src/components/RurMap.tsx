@@ -115,6 +115,8 @@ function createView(
   const events = new AbortController();
   const opts = { signal: events.signal };
   let air = -1;
+  let airStorm = false;
+  let airDrought = false;
   /** Design, season and level of detail of the model. Within them it can be updated tile by tile. */
   let built = '';
   let model: ReturnType<typeof landscape> | ReturnType<typeof eifelLandscape>,
@@ -132,25 +134,82 @@ function createView(
     lastPanTime = 0,
     [x, z] = home;
   let lastBuildStamp = props.lastBuilt?.at ?? 0;
-  let pulse: { mesh: T.Mesh; mat: T.MeshBasicMaterial; started: number } | undefined;
+  let pulse: { mesh: T.Mesh; mat: T.MeshBasicMaterial; echo: T.Mesh; echoMat: T.MeshBasicMaterial; started: number } | undefined;
+  let burst:
+    | {
+        points: T.Points;
+        geo: T.BufferGeometry;
+        mat: T.PointsMaterial;
+        vel: Float32Array;
+        started: number;
+      }
+    | undefined;
   const pulseGeo = new T.RingGeometry(0.42, 0.6, 24).rotateX(-Math.PI / 2);
+  function clearBurst() {
+    if (!burst) return;
+    scene.remove(burst.points);
+    burst.geo.dispose();
+    burst.mat.dispose();
+    burst = undefined;
+  }
   function spawnPulse(gx: number, gy: number) {
     if (motion.matches || !props.grid[gy]?.[gx]) return;
     if (pulse) {
       scene.remove(pulse.mesh);
+      scene.remove(pulse.echo);
       pulse.mat.dispose();
+      pulse.echoMat.dispose();
     }
+    clearBurst();
+    const tile = props.grid[gy][gx];
     const [tx, tz] = center(gx, gy);
+    const ty = level(tile) + 0.08;
     const mat = new T.MeshBasicMaterial({
       color: designs[props.design].rim,
       transparent: true,
       opacity: 0.9,
       depthWrite: false,
     });
+    const echoMat = new T.MeshBasicMaterial({
+      color: tile.terrain === 'Water' ? '#bceeff' : designs[props.design].rim,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+    });
     const mesh = new T.Mesh(pulseGeo, mat);
-    mesh.position.set(tx, level(props.grid[gy][gx]) + 0.08, tz);
-    scene.add(mesh);
-    pulse = { mesh, mat, started: performance.now() };
+    mesh.position.set(tx, ty, tz);
+    const echo = new T.Mesh(pulseGeo, echoMat);
+    echo.position.set(tx, ty + 0.01, tz);
+    scene.add(mesh, echo);
+    pulse = { mesh, mat, echo, echoMat, started: performance.now() };
+
+    const count = 14;
+    const pos = new Float32Array(count * 3);
+    const vel = new Float32Array(count * 3);
+    for (let i = 0; i < count; i++) {
+      const a = (i / count) * Math.PI * 2 + (Math.random() - 0.5) * 0.4;
+      const spd = 0.75 + Math.random() * 0.85;
+      pos[i * 3] = tx + Math.cos(a) * 0.14;
+      pos[i * 3 + 1] = ty + 0.04;
+      pos[i * 3 + 2] = tz + Math.sin(a) * 0.14;
+      vel[i * 3] = Math.cos(a) * spd;
+      vel[i * 3 + 1] = 1.45 + Math.random() * 1.1;
+      vel[i * 3 + 2] = Math.sin(a) * spd;
+    }
+    const geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.BufferAttribute(pos, 3));
+    const pMat = new T.PointsMaterial({
+      color: tile.terrain === 'Water' ? '#d8f4ff' : '#d2b484',
+      size: 0.14,
+      sizeAttenuation: true,
+      transparent: true,
+      opacity: 0.92,
+      depthWrite: false,
+    });
+    const points = new T.Points(geo, pMat);
+    points.renderOrder = 5;
+    scene.add(points);
+    burst = { points, geo, mat: pMat, vel, started: performance.now() };
   }
   /** Circle on the ground that the shadow map currently covers. */
   let lit = { x: 0, z: 0, r: 0 };
@@ -596,6 +655,80 @@ function createView(
       (width / scale / W) * a,
       (height / scale / sin / 1.5) * c,
     );
+    // Subtle atlas cartography details: compass rose & dynamic km scale bar beside left layers dock.
+    if (width >= 600 && !props.infoOpen && !props.selectedBuilding) {
+      const layerDock = hud.parentElement?.querySelector('.rur-tools.layers')?.getBoundingClientRect();
+      const baseLeft = layerDock ? layerDock.right - hud.getBoundingClientRect().left + 34 : 112;
+      const cx = baseLeft;
+      const cy = height - 42;
+      ctx.save();
+      ctx.globalAlpha = 0.84;
+      // Compass rose circle
+      ctx.fillStyle = theme.panel;
+      ctx.strokeStyle = theme.icon;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(cx, cy, 20, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+      // Four-point needle
+      ctx.fillStyle = theme.ink;
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 13);
+      ctx.lineTo(cx + 3.8, cy);
+      ctx.lineTo(cx, cy + 13);
+      ctx.lineTo(cx - 3.8, cy);
+      ctx.closePath();
+      ctx.fill();
+      // Highlight north point in accent colour
+      ctx.fillStyle = props.design === 'chronik' ? '#ffd683' : '#b24b33';
+      ctx.beginPath();
+      ctx.moveTo(cx, cy - 14);
+      ctx.lineTo(cx + 3.8, cy);
+      ctx.lineTo(cx - 3.8, cy);
+      ctx.closePath();
+      ctx.fill();
+      // Subtle east-west ticks
+      ctx.strokeStyle = theme.icon;
+      ctx.lineWidth = 1.1;
+      ctx.beginPath();
+      ctx.moveTo(cx - 10, cy);
+      ctx.lineTo(cx + 10, cy);
+      ctx.stroke();
+      // Serif N label
+      ctx.font = '700 10px Vollkorn, Georgia, serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'bottom';
+      ctx.fillStyle = theme.panel;
+      ctx.fillRect(cx - 6, cy - 29, 12, 11);
+      ctx.fillStyle = theme.ink;
+      ctx.fillText('N', cx, cy - 19);
+
+      // Dynamic km scale bar (1 tile width W ≈ 1.2 km)
+      const pxPerKm = (scale * W) / 1.2;
+      const kmChoice = [1, 2, 4, 5, 10].find((k) => k * pxPerKm >= 46 && k * pxPerKm <= 125) ?? 2;
+      const barW = Math.round(kmChoice * pxPerKm);
+      const bx = cx + 30;
+      const by = cy + 9;
+      ctx.fillStyle = theme.panel;
+      ctx.strokeStyle = theme.icon;
+      ctx.lineWidth = 1;
+      ctx.beginPath();
+      ctx.roundRect(bx - 5, by - 17, barW + 14, 24, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = theme.ink;
+      ctx.fillRect(bx, by - 3, barW / 2, 3.5);
+      ctx.strokeStyle = theme.ink;
+      ctx.strokeRect(bx, by - 3, barW, 3.5);
+      ctx.font = '600 10px Vollkorn, Georgia, serif';
+      ctx.textBaseline = 'bottom';
+      ctx.textAlign = 'left';
+      ctx.fillText('0', bx, by - 5);
+      ctx.textAlign = 'right';
+      ctx.fillText(`${kmChoice} km`, bx + barW, by - 5);
+      ctx.restore();
+    }
   }
   let cullPending = true;
   function render(now = performance.now()) {
@@ -655,13 +788,38 @@ function createView(
     if (pulse) {
       const p = (now - pulse.started) / 680;
       if (p >= 1) {
-        scene.remove(pulse.mesh);
+        scene.remove(pulse.mesh, pulse.echo);
         pulse.mat.dispose();
+        pulse.echoMat.dispose();
         pulse = undefined;
       } else {
         const eased = 1 - (1 - p) * (1 - p);
         pulse.mesh.scale.setScalar(0.65 + eased * 1.45);
         pulse.mat.opacity = (1 - eased) * 0.92;
+        const p2 = Math.max(0, (p - 0.16) / 0.84);
+        const e2 = 1 - (1 - p2) * (1 - p2);
+        pulse.echo.scale.setScalar(0.55 + e2 * 1.9);
+        pulse.echoMat.opacity = (1 - e2) * 0.5;
+        moving = true;
+      }
+    }
+    if (burst) {
+      const elapsed = (now - burst.started) / 1000;
+      if (elapsed >= 0.65) {
+        clearBurst();
+      } else {
+        const pos = burst.geo.attributes.position as T.BufferAttribute;
+        for (let i = 0; i < pos.count; i++) {
+          burst.vel[i * 3 + 1] -= 6.2 * dt;
+          pos.setXYZ(
+            i,
+            pos.getX(i) + burst.vel[i * 3] * dt,
+            pos.getY(i) + burst.vel[i * 3 + 1] * dt,
+            pos.getZ(i) + burst.vel[i * 3 + 2] * dt,
+          );
+        }
+        pos.needsUpdate = true;
+        burst.mat.opacity = (1 - elapsed / 0.65) * 0.92;
         moving = true;
       }
     }
@@ -863,6 +1021,7 @@ function createView(
       next.mode !== props.mode ||
       next.waterLevel !== props.waterLevel ||
       next.drought !== props.drought ||
+      next.stats?.recentEvents !== props.stats?.recentEvents ||
       next.stats?.reservoir !== props.stats?.reservoir ||
       next.stats?.damAction !== props.stats?.damAction ||
       next.salmonHome !== props.salmonHome ||
@@ -898,6 +1057,7 @@ function createView(
       next.design,
       next.season,
       next.mode,
+      next.stats?.recentEvents?.[next.stats.recentEvents.length - 1],
       next.stats?.reservoir,
       next.stats?.damAction,
       // Only this design shows animals and the water level. The others need not be rebuilt for them.
@@ -923,37 +1083,59 @@ function createView(
     ]);
     const compact = canvas.clientWidth < 650;
     const style = [next.design, next.season, compact].join();
+    const recent = next.stats?.recentEvents;
+    const storm = recent?.[recent.length - 1] === 'starkregen_welle';
+    const drought = !!next.drought;
     const life = {
       salmonHome: next.salmonHome,
       wildlife: next.wildlife,
       waterLevel: next.waterLevel,
       reservoir: next.stats?.reservoir,
       damAction: next.stats?.damAction,
-      drought: next.drought,
+      drought,
+      storm,
+    };
+    const theme = designs[next.design];
+    const climate = SEASONS[next.season];
+    const applyMood = () => {
+      const sunCol = new T.Color(theme.sun).lerp(new T.Color(climate.sun), 0.6);
+      if (storm) sunCol.lerp(new T.Color('#9fb5cc'), 0.48);
+      else if (drought) sunCol.lerp(new T.Color('#ffd38c'), 0.25);
+      sun.color.copy(sunCol);
+      sky.color.set(storm ? '#b9cadb' : theme.sky);
+      const morning = next.design === 'morgen';
+      sun.intensity = (morning ? 4.2 : premium ? 3.22 : 3.05) * climate.power * (storm ? 0.72 : drought ? 1.09 : 1);
+      sky.intensity = (morning ? 2.2 : premium ? 1.68 : 1.4) * (storm ? 0.88 : 1);
+      sky.groundColor.set(morning ? '#c9b98c' : premium ? '#c6bda8' : '#fee1b6');
+      if (premium) {
+        const fogCol = new T.Color(climate.mist);
+        if (storm) fogCol.lerp(new T.Color('#8ea2b3'), 0.55);
+        else if (drought) fogCol.lerp(new T.Color('#ead7ab'), 0.38);
+        scene.fog = new T.Fog(fogCol, storm ? 28 : 39, storm ? 64 : 76);
+      } else {
+        scene.fog = null;
+      }
+      if (next.season !== air || storm !== airStorm) {
+        weather.season((air = next.season), compact, (airStorm = storm));
+      }
+      airDrought = drought;
     };
     let retired: { dispose(): void } | undefined;
     if (signature !== key && style === built && 'update' in model) {
       retired = model.update(next.grid, next.mode, life);
+      if (storm !== airStorm || drought !== airDrought) applyMood();
     } else if (signature !== key) {
       if (model) {
         scene.remove(model.group);
         retired = model;
       }
-      const theme = designs[next.design];
-      const climate = SEASONS[next.season];
-      sun.color.set(theme.sun).lerp(new T.Color(climate.sun), 0.6);
-      sky.color.set(theme.sky);
-      if (next.season !== air) weather.season((air = next.season), compact);
       const morning = next.design === 'morgen';
       if (premium) sunlight.set(-14, 14, 7);
       else if (morning) sunlight.set(-16, 19, -9);
       else if (next.design === 'chronik') sunlight.set(-17, 12, 9);
       else sunlight.set(-13, 15, 6);
       sunlight.y *= climate.height;
-      scene.fog = premium ? new T.Fog(climate.mist, 39, 76) : null;
-      sun.intensity = (morning ? 4.2 : premium ? 3.22 : 3.05) * climate.power;
-      sky.intensity = morning ? 2.2 : premium ? 1.68 : 1.4;
-      sky.groundColor.set(morning ? '#c9b98c' : premium ? '#c6bda8' : '#fee1b6');
+      applyMood();
       renderer.toneMapping = morning || premium ? T.ACESFilmicToneMapping : T.NoToneMapping;
       renderer.toneMappingExposure = premium ? 1.02 : 1;
       renderer.shadowMap.type = morning || premium ? T.PCFSoftShadowMap : T.PCFShadowMap;
@@ -1280,9 +1462,11 @@ function createView(
       events.abort();
       observer.disconnect();
       if (pulse) {
-        scene.remove(pulse.mesh);
+        scene.remove(pulse.mesh, pulse.echo);
         pulse.mat.dispose();
+        pulse.echoMat.dispose();
       }
+      clearBurst();
       pulseGeo.dispose();
       model.dispose();
       clearGhost();

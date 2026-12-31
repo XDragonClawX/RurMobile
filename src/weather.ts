@@ -45,11 +45,15 @@ export function createWeather() {
       varying float vPhase, vFade;
       void main() {
         vec2 q = gl_PointCoord * 2. - 1.;
-        float a = vPhase + uTime * (uShape == 3 ? .2 : .9);
+        float a = uShape == 4 ? -0.22 : vPhase + uTime * (uShape == 3 ? .2 : .9);
         q = mat2(cos(a), -sin(a), sin(a), cos(a)) * q;
         float alpha;
         vec3 colour = vTint;
-        if (uShape == 1) alpha = exp(-dot(q, q) * 4.5) * (.55 + .45 * sin(uTime * 1.7 + vPhase));
+        if (uShape == 4) {
+          float streak = 1. - smoothstep(.05, .17, abs(q.x));
+          float len = 1. - smoothstep(.55, 1., abs(q.y));
+          alpha = streak * len * .62;
+        } else if (uShape == 1) alpha = exp(-dot(q, q) * 4.5) * (.55 + .45 * sin(uTime * 1.7 + vPhase));
         else if (uShape == 3) alpha = 1. - smoothstep(.45, .95, length(q));
         else {
           // Petals and leaves tumble, so they are seen edge-on now and then.
@@ -71,9 +75,19 @@ export function createWeather() {
   return {
     points,
     uniforms,
-    season(index: number, compact: boolean) {
-      const w = SEASONS[index].weather,
-        count = Math.round(w.count * (compact ? 0.5 : 1));
+    season(index: number, compact: boolean, storm = false) {
+      const w = storm
+        ? {
+            shape: 4,
+            count: 320,
+            size: 0.16,
+            fall: 4.8,
+            drift: 1.15,
+            sway: 0.04,
+            colors: ['#c6e2f5', '#9ec5e3', '#e2f1fa'],
+          }
+        : SEASONS[index].weather;
+      const count = Math.round(w.count * (compact ? 0.5 : 1));
       const position = new Float32Array(count * 3).map(() => Math.random()),
         phase = new Float32Array(count).map(() => Math.random() * 6.283);
       const tint = new Float32Array(count * 3),
