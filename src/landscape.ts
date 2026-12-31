@@ -27,11 +27,11 @@ function randomStream(seed: number) {
 
 export type Item = { matrix: T.Matrix4; color: T.Color };
 /** Splits instances by map region, so that only the part of the long valley in view gets drawn. */
-export function regions<I extends { matrix: T.Matrix4 }>(items: I[]) {
+export function regions<I extends { matrix: T.Matrix4 }>(items: I[], width = 12, depth = 10) {
   const found = new Map<string, I[]>();
   for (const item of items) {
     const [x, z] = [item.matrix.elements[12], item.matrix.elements[14]];
-    const key = Math.floor(x / 12) + ',' + Math.floor(z / 10);
+    const key = Math.floor(x / width) + ',' + Math.floor(z / depth);
     if (!found.has(key)) found.set(key, []);
     found.get(key)!.push(item);
   }
@@ -721,9 +721,16 @@ export function landscape(
           : shape === 'bank' || shape === 'field'
             ? ground
             : matte;
-    for (const part of regions(items.map((item, at) => ({ ...item, at })))) {
-      // Tiles carry values per instance, so each region needs its own copy of their geometry.
-      const own = premium || shape === 'river' || shape === 'bank' ? geometry.clone() : geometry;
+    const dense = premium && (material === ground || shape === 'round' || shape === 'fir');
+    geometry.computeBoundingSphere();
+    if (premium) geometry.computeBoundingBox();
+    const indexed = items.map((item, at) => ({ ...item, at }));
+    for (const part of dense ? regions(indexed, 6, 6) : regions(indexed)) {
+      // Regions have independent instance attributes, but share the immutable vertex buffers.
+      const own = new T.BufferGeometry().setIndex(geometry.index);
+      for (const [name, attr] of Object.entries(geometry.attributes)) own.setAttribute(name, attr);
+      own.boundingSphere = geometry.boundingSphere;
+      own.boundingBox = geometry.boundingBox;
       if (premium && material === matte) {
         const kinds = Uint8Array.from(part, (item) => item.surface);
         own.setAttribute('surfaceKind', new T.InstancedBufferAttribute(kinds, 1));
@@ -752,13 +759,31 @@ export function landscape(
         if (shape !== 'river') batch.setColorAt(i, color);
       });
       batch.castShadow = batch.receiveShadow = shape !== 'river' && shape !== 'shadow';
+      if (premium) {
+        batch.computeBoundingBox();
+        // Shader relief can lift a meadow by up to 0.21 world units.
+        if (material === ground) batch.boundingBox!.expandByScalar(0.22);
+      }
       batch.name = shape;
       group.add(batch);
     }
   }
+  const frustum = new T.Frustum();
+  const projection = new T.Matrix4();
   return {
     group,
     water,
+    cull(camera: T.Camera, shadows: boolean) {
+      // Off-screen trees can cast visible shadows. Keep them for shadow refreshes.
+      if (!shadows) {
+        camera.updateMatrixWorld();
+        projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
+        frustum.setFromProjectionMatrix(projection);
+      }
+      for (const batch of group.children as T.InstancedMesh[]) {
+        batch.visible = shadows || frustum.intersectsBox(batch.boundingBox!);
+      }
+    },
     dispose() {
       for (const child of group.children as T.InstancedMesh[]) {
         child.geometry.dispose();

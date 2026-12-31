@@ -131,11 +131,13 @@ function createView(
   let moved = false,
     startX = 0,
     startY = 0;
-  let projected: { tile: TileData; px: number; py: number; path: Path2D }[] = [];
-  const project = (tile: TileData) => {
-    const [tx, tz] = center(tile.x, tile.y);
-    const px = width / 2 + (tx - x) * scale,
-      py = height / 2 + ((tz - z) * sin - level(tile) * cos) * scale;
+  function positions(grid: Props['grid']) {
+    return grid.flat().map((tile) => ({ tile, at: center(tile.x, tile.y), h: level(tile) }));
+  }
+  let tiles = positions(props.grid);
+  type Projected = { tile: TileData; px: number; py: number; path?: Path2D };
+  const projected: Projected[] = [];
+  function hexPath({ px, py }: Projected) {
     const path = new Path2D();
     const radius = scale * (props.design === 'premium' && props.selectedBuilding ? 1 : 0.97);
     for (let i = 0; i < 6; i++) {
@@ -143,19 +145,55 @@ function createView(
       path.lineTo(px + Math.sin(a) * radius, py + Math.cos(a) * radius * sin);
     }
     path.closePath();
-    return { tile, px, py, path };
-  };
+    return path;
+  }
+  const miniBase = document.createElement('canvas');
+  miniBase.width = mapWidth;
+  miniBase.height = mapHeight;
+  const a = mapWidth / (COLS + 0.5),
+    c = mapHeight / ROWS;
+  function paintMini() {
+    const base = miniBase.getContext('2d')!;
+    const theme = designs[props.design];
+    const shades = (props.design === 'premium' ? atlasSeasons : SEASONS)[props.season].map;
+    base.fillStyle = theme.panel;
+    base.fillRect(0, 0, mapWidth, mapHeight);
+    for (const t of props.grid.flat()) {
+      base.fillStyle =
+        t.terrain === 'Water'
+          ? theme.deep
+          : t.terrain === 'Auwald'
+            ? shades.forest
+            : t.terrain === 'Acker'
+              ? shades.field
+              : t.terrain === 'Siedlung'
+                ? '#fff4bf'
+                : t.terrain === 'Gewerbe'
+                  ? '#a7a49a'
+                  : shades.grass;
+      base.fillRect((t.x + (t.y % 2) / 2) * a, t.y * c, a + 0.4, c + 0.4);
+    }
+    base.fillStyle = '#ed9444';
+    base.beginPath();
+    base.arc((FACTORY.x + 0.5) * a, (FACTORY.y + 0.5) * c, 7, 0, 7);
+    base.fill();
+  }
   function drawHUD() {
     const theme = designs[props.design];
     const premium = props.design === 'premium';
-    const shades = (premium ? atlasSeasons : SEASONS)[props.season].map;
     ctx.clearRect(0, 0, width, height);
     const { activeOverlay: ov, selectedTile: sel, selectedBuilding: b } = props;
     const candidate = props.confirming && sel ? props.grid[sel.gy][sel.gx] : hover;
     placeGhost(candidate);
     const labels: ((typeof projected)[number] & { major: boolean })[] = [];
     for (const entry of projected) {
-      const { tile: t, path } = entry;
+      const t = entry.tile;
+      if (!props.confirming && (t.cityName || t.buildingId))
+        labels.push({ ...entry, major: !!placeAt(t.x, t.y)?.major });
+      const selected = sel?.gx === t.x && sel.gy === t.y;
+      const outline = !b && !('mark' in model) && (selected || hover === t);
+      if (!b && ov === 'none' && !outline) continue;
+      const path = (entry.path ??= hexPath(entry));
       if (b) {
         const valid = !placementProblem(t, b);
         if (premium) {
@@ -215,8 +253,7 @@ function createView(
         ctx.fillStyle = colors[i] + '99';
         ctx.fill(path);
       }
-      const selected = sel?.gx === t.x && sel.gy === t.y;
-      if (!b && !('mark' in model) && (selected || hover === t)) {
+      if (outline) {
         ctx.lineWidth = selected ? 6 : 3;
         ctx.strokeStyle = '#17322a83';
         ctx.stroke(path);
@@ -224,8 +261,6 @@ function createView(
         ctx.strokeStyle = selected ? theme.rim : '#fff';
         ctx.stroke(path);
       }
-      const place = placeAt(t.x, t.y);
-      if (!props.confirming && (t.cityName || t.buildingId)) labels.push({ ...entry, major: !!place?.major });
     }
     if ('mark' in model) model.mark(sel ? props.grid[sel.gy]?.[sel.gx] : undefined, hover);
     ctx.font = labelFont;
@@ -286,29 +321,7 @@ function createView(
       ctx.fillStyle = theme.ink;
       ctx.fillText(name, px, py);
     }
-    mc.fillStyle = theme.panel;
-    mc.fillRect(0, 0, mapWidth, mapHeight);
-    const a = mapWidth / (COLS + 0.5),
-      c = mapHeight / ROWS;
-    for (const t of props.grid.flat()) {
-      mc.fillStyle =
-        t.terrain === 'Water'
-          ? theme.deep
-          : t.terrain === 'Auwald'
-            ? shades.forest
-            : t.terrain === 'Acker'
-              ? shades.field
-              : t.terrain === 'Siedlung'
-                ? '#fff4bf'
-                : t.terrain === 'Gewerbe'
-                  ? '#a7a49a'
-                  : shades.grass;
-      mc.fillRect((t.x + (t.y % 2) / 2) * a, t.y * c, a + 0.4, c + 0.4);
-    }
-    mc.fillStyle = '#ed9444';
-    mc.beginPath();
-    mc.arc((FACTORY.x + 0.5) * a, (FACTORY.y + 0.5) * c, 7, 0, 7);
-    mc.fill();
+    mc.drawImage(miniBase, 0, 0);
     mc.lineWidth = 3;
     mc.strokeStyle = 'white';
     mc.strokeRect(
@@ -318,6 +331,7 @@ function createView(
       (height / scale / sin / 1.5) * c,
     );
   }
+  let cullPending = true;
   function render(now = performance.now()) {
     const seconds = motion.matches ? 0 : now / 1000;
     model.water.uniforms.time.value = seconds;
@@ -325,14 +339,20 @@ function createView(
     // Flakes frozen in mid-air would only look like dirt.
     weather.points.visible = !motion.matches;
     weather.uniforms.uTime.value = seconds;
+    if (cullPending && props.design === 'premium' && 'cull' in model) {
+      cullPending = renderer.shadowMap.needsUpdate;
+      model.cull(camera, cullPending);
+    }
     renderer.render(scene, camera);
     if (props.design === 'premium' && !debug) vignette.render(renderer);
     last = now;
   }
+  let touchPending = false;
   let ticked = 0;
   function tick(now: number) {
     // A slow first picture of a new valley must not swallow the flight.
     if (trip) travel(Math.min(now - ticked, 50));
+    else if (touchPending) move();
     ticked = now;
     if (!motion.matches && !document.hidden && now - last >= 1000 / 25) render(now);
     frame = requestAnimationFrame(tick);
@@ -391,6 +411,7 @@ function createView(
     renderer.shadowMap.needsUpdate = true;
   }
   function move() {
+    touchPending = false;
     zoom = clamp(zoom, Math.min(0.65, farZoom()), 2.7);
     scale = nearScale() * zoom;
     const padX = Math.min(middle[0] - board.left, (width / scale) * 0.4),
@@ -415,12 +436,18 @@ function createView(
     camera.top = height / (2 * scale);
     camera.bottom = -camera.top;
     camera.updateProjectionMatrix();
-    projected = props.grid
-      .flat()
-      .map(project)
-      .filter((e) => e.px > -scale && e.px < width + scale && e.py > -scale && e.py < height + scale);
+    cullPending = true;
+    projected.length = 0;
+    for (const { tile, at, h } of tiles) {
+      const px = width / 2 + (at[0] - x) * scale;
+      if (px <= -scale || px >= width + scale) continue;
+      const py = height / 2 + ((at[1] - z) * sin - h * cos) * scale;
+      if (py > -scale && py < height + scale) projected.push({ tile, px, py });
+    }
     if (props.focusSite) {
-      const { px, py } = project(props.focusSite);
+      const [tx, tz] = center(props.focusSite.x, props.focusSite.y);
+      const px = width / 2 + (tx - x) * scale;
+      const py = height / 2 + ((tz - z) * sin - level(props.focusSite) * cos) * scale;
       const across = scale * W,
         down = scale * 2 * sin;
       spot.hidden = false;
@@ -432,10 +459,12 @@ function createView(
     render();
   }
   function resize() {
+    const sameSize = width === hud.clientWidth && height === hud.clientHeight;
     width = hud.clientWidth;
     height = hud.clientHeight;
     if (!width || !height) return;
     const dpr = Math.min(devicePixelRatio, 2, Math.sqrt(3000000 / (width * height)));
+    if (sameSize && dpr === renderer.getPixelRatio()) return;
     renderer.setPixelRatio(dpr);
     renderer.setSize(width, height, false);
     hud.width = width * dpr;
@@ -463,10 +492,31 @@ function createView(
       hover = next.grid[next.focusSite.y][next.focusSite.x];
       zoom = 1.35;
     }
-    if (next.grid !== props.grid) hover = undefined;
+    const rebuild =
+      !model ||
+      next.grid !== props.grid ||
+      next.design !== props.design ||
+      next.season !== props.season ||
+      next.mode !== props.mode;
+    if (next.grid !== props.grid) {
+      hover = undefined;
+      tiles = positions(next.grid);
+    }
+    if (
+      !rebuild &&
+      next.confirming === props.confirming &&
+      next.flight === flown &&
+      next.focusSite === props.focusSite &&
+      next.selectedBuilding === props.selectedBuilding &&
+      next.selectedTile === props.selectedTile &&
+      next.activeOverlay === props.activeOverlay
+    ) {
+      props = next;
+      return;
+    }
     props = next;
     const premium = next.design === 'premium';
-    const signature = JSON.stringify([
+    const signature = !rebuild ? key : JSON.stringify([
       next.design,
       next.season,
       next.mode,
@@ -508,6 +558,7 @@ function createView(
         ? eifelLandscape(next.grid, next.season, next.mode, grain, compact)
         : landscape(next.grid, next.season, next.mode, grain, next.design, compact);
       key = signature;
+      paintMini();
       scene.add(model.group);
       renderer.shadowMap.needsUpdate = true;
     }
@@ -518,13 +569,18 @@ function createView(
     }
     if (width && height) move();
   }
-  function magnify(factor: number, dx = 0, dy = 0) {
+  function magnify(factor: number, dx = 0, dy = 0, touch = false) {
     trip = undefined;
     const before = zoom;
     zoom = clamp(zoom * factor, Math.min(0.65, farZoom()), 2.7);
     x += (dx / scale) * (1 - before / zoom);
     z += (dy / scale / sin) * (1 - before / zoom);
-    move();
+    // Pinch events arrive once per finger. Accumulate both deltas at the new
+    // scale, then submit only one frame before the next screen refresh.
+    if (touch) {
+      scale = nearScale() * zoom;
+      touchPending = true;
+    } else move();
   }
   function hit(px: number, py: number) {
     // Front rows hide the tops and vertical faces of the rows behind them.
@@ -577,7 +633,7 @@ function createView(
       const [u, v, f] = gesture();
       x -= (u - a) / scale;
       z -= (v - b) / scale / sin;
-      magnify(d ? f / d : 1, u - width / 2, v - height / 2);
+      magnify(d ? f / d : 1, u - width / 2, v - height / 2, e.pointerType === 'touch');
     },
     opts,
   );
@@ -596,7 +652,9 @@ function createView(
     opts,
   );
   hud.addEventListener('lostpointercapture', (e) => pointers.delete(e.pointerId), opts);
-  hud.addEventListener('pointerleave', () => point(undefined), opts);
+  hud.addEventListener('pointerleave', () => {
+    if (hover) point(undefined);
+  }, opts);
   hud.addEventListener(
     'wheel',
     (e) => {
@@ -656,6 +714,7 @@ function createView(
     drawHUD,
     tilt(degrees: number) {
       const pitch = T.MathUtils.degToRad(clamp(degrees, minAngle, maxAngle));
+      if (sin === Math.sin(pitch)) return;
       sin = Math.sin(pitch);
       cos = Math.cos(pitch);
       hover = undefined;
