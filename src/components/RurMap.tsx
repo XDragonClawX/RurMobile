@@ -41,8 +41,28 @@ type Props = React.ComponentProps<typeof IsometricMap> & {
 };
 // The morning valley is seen from higher up, so that river, village and building site read at a glance.
 const homeAngle = (design: Design) => (design === 'morgen' ? 65 : 53);
-const minAngle = 38;
-const maxAngle = 75;
+const minAngle = 30;
+const maxAngle = 80;
+const tiltKey = 'rurnova-tilt';
+// No preference means that the camera follows the current design.
+function savedTilt() {
+  try {
+    const value = Number(localStorage.getItem(tiltKey));
+    if (Number.isInteger(value) && value >= minAngle && value <= maxAngle) return value;
+  } catch {
+    // Storage is optional.
+  }
+  return null;
+}
+
+function saveTilt(angle: number | null) {
+  try {
+    if (angle === null) localStorage.removeItem(tiltKey);
+    else localStorage.setItem(tiltKey, String(angle));
+  } catch {
+    // The preference still applies for this visit.
+  }
+}
 const clamp = T.MathUtils.clamp;
 const colors = ['#2dcca0', '#ffd166', '#fb6b56'];
 /** Outline of the board in world units. */
@@ -62,6 +82,8 @@ function createView(
   spot: HTMLElement,
   forecast: HTMLElement,
   props: Props,
+  initialAngle: number,
+  onTilt: (degrees: number | null) => void,
 ) {
   const context = canvas.getContext('webgl2', { antialias: true, alpha: false });
   if (!context) return null;
@@ -71,8 +93,8 @@ function createView(
   const vignette = createVignettePass();
   scene.background = new T.Color('#244b49');
   const camera = new T.OrthographicCamera(-1, 1, 1, -1, 0.1, 95);
-  let sin = Math.sin(T.MathUtils.degToRad(homeAngle(props.design)));
-  let cos = Math.cos(T.MathUtils.degToRad(homeAngle(props.design)));
+  let sin = Math.sin(T.MathUtils.degToRad(initialAngle));
+  let cos = Math.cos(T.MathUtils.degToRad(initialAngle));
   const sun = new T.DirectionalLight('#fff1d2', 3.05);
   const sunlight = new T.Vector3();
   const weather = createWeather();
@@ -104,7 +126,7 @@ function createView(
     scale = 1,
     zoom = 1,
     targetZoom = 1,
-    targetAngle = homeAngle(props.design),
+    targetAngle = initialAngle,
     vx = 0,
     vz = 0,
     lastPanTime = 0,
@@ -606,11 +628,9 @@ function createView(
     } else if (!motion.matches) {
       let dirty = false;
       const curAngle = T.MathUtils.radToDeg(Math.asin(clamp(sin, -1, 1)));
-      if (Math.abs(targetAngle - curAngle) > 0.08) {
-        const nextAngle = curAngle + (targetAngle - curAngle) * (1 - Math.exp(-14 * dt));
-        const pitch = T.MathUtils.degToRad(clamp(nextAngle, minAngle, maxAngle));
-        sin = Math.sin(pitch);
-        cos = Math.cos(pitch);
+      if (Math.abs(targetAngle - curAngle) > 0.0001) {
+        const remaining = (targetAngle - curAngle) * Math.exp(-14 * dt);
+        setPitch(Math.abs(remaining) < 0.08 ? targetAngle : targetAngle - remaining);
         dirty = true;
       }
       if (Math.abs(targetZoom - zoom) > 0.002) {
@@ -654,6 +674,14 @@ function createView(
   const farZoom = () =>
     Math.min(width / (board.right - board.left + 2), height / ((board.bottom - board.top + 2) * sin)) /
     nearScale();
+  function setPitch(degrees: number) {
+    // Keep a fully zoomed-out valley fitted to the screen as its projected height changes.
+    const fit = zoom === targetZoom && zoom === farZoom();
+    const pitch = T.MathUtils.degToRad(degrees);
+    sin = Math.sin(pitch);
+    cos = Math.cos(pitch);
+    if (fit) zoom = targetZoom = farZoom();
+  }
   function flyTo(to: Shot) {
     if (width && !motion.matches) trip = { from: [x, z, zoom], to, done: 0 };
     else {
@@ -734,7 +762,9 @@ function createView(
   }
   function move(focusBuild = false, inspect = false) {
     touchPending = false;
-    zoom = clamp(zoom, Math.min(0.65, farZoom()), 2.7);
+    const minZoom = Math.min(0.65, farZoom());
+    zoom = clamp(zoom, minZoom, 2.7);
+    targetZoom = clamp(targetZoom, minZoom, 2.7);
     if (motion.matches || trip || touchPending) targetZoom = zoom;
     scale = nearScale() * zoom;
     // Even the last row and column must be reachable beside the construction sheet.
@@ -1012,9 +1042,56 @@ function createView(
       ? [a[0], a[1], 0]
       : [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2, Math.hypot(a[0] - b[0], a[1] - b[1])];
   }
+  function tilt(degrees: number) {
+    targetAngle = clamp(degrees, minAngle, maxAngle);
+    hover = undefined;
+    if (motion.matches && sin !== Math.sin(T.MathUtils.degToRad(targetAngle))) {
+      setPitch(targetAngle);
+      move();
+    }
+  }
+  // Keep the middle button separate from the pan/pinch pointers: releasing it must never pick a tile.
+  let tiltDrag: { id: number; x: number; y: number; angle: number; moved: boolean } | undefined;
+  let lastMiddle: { x: number; y: number; time: number } | undefined;
+  function finishTilt(e?: PointerEvent) {
+    if (!tiltDrag) return;
+    const drag = tiltDrag;
+    tiltDrag = undefined;
+    hud.style.cursor = '';
+    if (hud.hasPointerCapture(drag.id)) hud.releasePointerCapture(drag.id);
+    if (drag.angle !== targetAngle) saveTilt(targetAngle);
+    // Middle clicks are auxiliary clicks, so browsers do not reliably send dblclick.
+    if (!e || drag.moved) {
+      lastMiddle = undefined;
+    } else if (
+      lastMiddle &&
+      e.timeStamp - lastMiddle.time <= 400 &&
+      Math.hypot(e.clientX - lastMiddle.x, e.clientY - lastMiddle.y) < 6
+    ) {
+      lastMiddle = undefined;
+      tilt(homeAngle(props.design));
+      onTilt(null);
+      saveTilt(null);
+    } else {
+      lastMiddle = { x: e.clientX, y: e.clientY, time: e.timeStamp };
+    }
+  }
   hud.addEventListener(
     'pointerdown',
     (e) => {
+      if (e.pointerType === 'mouse' && e.button === 1) {
+        e.preventDefault();
+        if (pointers.size || props.flight) return;
+        trip = undefined;
+        vx = vz = 0;
+        targetZoom = zoom;
+        hud.setPointerCapture(e.pointerId);
+        hud.style.cursor = 'ns-resize';
+        tiltDrag = { id: e.pointerId, x: e.clientX, y: e.clientY, angle: targetAngle, moved: false };
+        return;
+      }
+      if (tiltDrag) return;
+      lastMiddle = undefined;
       if (e.button !== 0) return;
       vx = vz = 0;
       lastPanTime = performance.now();
@@ -1029,6 +1106,19 @@ function createView(
   hud.addEventListener(
     'pointermove',
     (e) => {
+      if (tiltDrag) {
+        if (e.pointerId !== tiltDrag.id) return;
+        if (!(e.buttons & 4)) return finishTilt();
+        const dy = tiltDrag.y - e.clientY;
+        if (!tiltDrag.moved && Math.hypot(e.clientX - tiltDrag.x, dy) < 4) return;
+        tiltDrag.moved = true;
+        const angle = clamp(Math.round(tiltDrag.angle + dy / 4), minAngle, maxAngle);
+        if (angle !== targetAngle) {
+          tilt(angle);
+          onTilt(angle);
+        }
+        return;
+      }
       if (!pointers.has(e.pointerId)) {
         const t = hit(e.offsetX, e.offsetY);
         if (hover !== t) point(t);
@@ -1069,6 +1159,7 @@ function createView(
   hud.addEventListener(
     'pointerup',
     (e) => {
+      if (tiltDrag?.id === e.pointerId) return finishTilt(e);
       if (!pointers.delete(e.pointerId) || moved) return;
       vx = vz = 0;
       const t = hit(e.offsetX, e.offsetY);
@@ -1086,7 +1177,16 @@ function createView(
     },
     opts,
   );
-  hud.addEventListener('lostpointercapture', (e) => pointers.delete(e.pointerId), opts);
+  function cancelPointer(e: PointerEvent) {
+    if (tiltDrag?.id === e.pointerId) finishTilt();
+    pointers.delete(e.pointerId);
+  }
+  hud.addEventListener('lostpointercapture', cancelPointer, opts);
+  hud.addEventListener('pointercancel', cancelPointer, opts);
+  window.addEventListener('blur', () => finishTilt(), opts);
+  hud.addEventListener('auxclick', (e) => {
+    if (e.button === 1) e.preventDefault();
+  }, opts);
   hud.addEventListener('pointerleave', () => {
     if (hover) point(undefined);
   }, opts);
@@ -1094,6 +1194,7 @@ function createView(
     'wheel',
     (e) => {
       e.preventDefault();
+      if (tiltDrag) return;
       magnify(Math.exp(-e.deltaY * 0.0015), e.offsetX - width / 2, e.offsetY - height / 2);
     },
     { ...opts, passive: false },
@@ -1149,17 +1250,7 @@ function createView(
     update,
     magnify,
     drawHUD,
-    tilt(degrees: number) {
-      targetAngle = clamp(degrees, minAngle, maxAngle);
-      hover = undefined;
-      if (motion.matches) {
-        const pitch = T.MathUtils.degToRad(targetAngle);
-        if (sin === Math.sin(pitch)) return;
-        sin = Math.sin(pitch);
-        cos = Math.cos(pitch);
-        move();
-      }
-    },
+    tilt,
     reset() {
       trip = undefined;
       vx = vz = 0;
@@ -1184,6 +1275,7 @@ function createView(
       move();
     },
     dispose() {
+      finishTilt();
       cancelAnimationFrame(frame);
       events.abort();
       observer.disconnect();
@@ -1207,8 +1299,8 @@ function createView(
 export function RurMap(props: Props) {
   const [fallback, setFallback] = useState(false);
   const [tiltOpen, setTiltOpen] = useState(false);
-  const [angle, setAngle] = useState(homeAngle(props.design));
-  const styled = useRef(props.design);
+  const [preferredTilt, setPreferredTilt] = useState(savedTilt);
+  const angle = preferredTilt ?? homeAngle(props.design);
   const tiltTools = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null),
     hud = useRef<HTMLCanvasElement>(null),
@@ -1221,9 +1313,10 @@ export function RurMap(props: Props) {
     const surface = canvas.current!;
     const lost = () => setFallback(true);
     surface.addEventListener('webglcontextlost', lost);
-    view.current = createView(surface, hud.current!, mini.current!, spot.current!, forecast.current!, props);
-    if (view.current) view.current.tilt(angle);
-    else setFallback(true);
+    view.current = createView(
+      surface, hud.current!, mini.current!, spot.current!, forecast.current!, props, angle, setPreferredTilt,
+    );
+    if (!view.current) setFallback(true);
     return () => {
       surface.removeEventListener('webglcontextlost', lost);
       view.current?.dispose();
@@ -1235,20 +1328,17 @@ export function RurMap(props: Props) {
     view.current?.drawHUD();
     if (!tiltOpen) return;
     const close = (e: PointerEvent) => {
+      if (e.button === 1 && e.target === hud.current) return;
       if (!tiltTools.current?.contains(e.target as Node)) setTiltOpen(false);
     };
     document.addEventListener('pointerdown', close);
     return () => document.removeEventListener('pointerdown', close);
   }, [tiltOpen]);
-  const changeAngle = (value: number) => {
-    setAngle(value);
-    view.current?.tilt(value);
+  const changeAngle = (value: number | null) => {
+    setPreferredTilt(value);
+    saveTilt(value);
   };
-  useEffect(() => {
-    // An angle the player chose stays, only the untouched default follows the design.
-    if (angle === homeAngle(styled.current)) changeAngle(homeAngle(props.design));
-    styled.current = props.design;
-  }, [props.design]);
+  useEffect(() => view.current?.tilt(angle), [angle]);
   if (fallback)
     return (
       <React.Suspense fallback={null}>
@@ -1309,7 +1399,7 @@ export function RurMap(props: Props) {
         <button
           title={props.confirming ? 'Bauplatz zentrieren' : 'Karte zentrieren'}
           onClick={() => {
-            if (!props.confirming) changeAngle(homeAngle(props.design));
+            if (!props.confirming) changeAngle(null);
             view.current?.reset();
           }}
         >

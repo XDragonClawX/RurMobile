@@ -52,7 +52,7 @@ for (const width of [1440, 390, 320]) {
       await page.getByTitle('Schließen').click();
     }
     await page.getByTitle('Karte neigen').click();
-    await expect(tilt).toHaveValue('38');
+    await expect(tilt).toHaveValue('30');
   });
 }
 for (const [width, height, design] of [
@@ -113,10 +113,10 @@ for (const [width, height, design] of [
     await tilt.click();
     await expect(slider).toHaveValue(design === 'morgen' ? '65' : '53');
     await slider.press('End');
-    await expect(slider).toHaveValue('75');
+    await expect(slider).toHaveValue('80');
     const steep = await pixels();
     await slider.press('Home');
-    await expect(slider).toHaveValue('38');
+    await expect(slider).toHaveValue('30');
     const low = await pixels();
     expect(steep.filter((value, i) => value !== low[i]).length).toBeGreaterThan(low.length / 2);
     await page.screenshot({ path: info.outputPath('tilt.png') });
@@ -181,7 +181,91 @@ test('Die Neigung folgt dem Design, bis man sie selbst einstellt', async ({ page
   await page.getByRole('slider').press('Home');
   await page.getByRole('slider').press('Escape');
   await design('Eifelmorgen');
-  await angle('38');
+  await angle('30');
+});
+
+test('Mittlere Maustaste neigt am selben Ort, speichert und setzt nur die Neigung zurück', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1366, height: 800 });
+  await page.emulateMedia({ reducedMotion: 'reduce' });
+  await page.goto('http://127.0.0.1:3000/?design=premium');
+  await enter(page);
+  const tilt = page.getByTitle('Karte neigen');
+  const slider = page.getByRole('slider', { name: 'Kartenneigung' });
+  const mini = () => page.locator('.rur-mini').evaluate((el: HTMLCanvasElement) => el.toDataURL());
+  const drag = async (dy: number) => {
+    await page.mouse.move(620, 400);
+    await page.mouse.down({ button: 'middle' });
+    await page.mouse.move(695, 400 + dy, { steps: 4 });
+    await page.mouse.up({ button: 'middle' });
+  };
+  await page.mouse.move(620, 400);
+  const initial = await mini();
+  await page.mouse.wheel(0, -180);
+  await expect.poll(mini).not.toBe(initial);
+  const zoomed = await mini();
+  await tilt.click();
+  await drag(-160);
+  await expect(slider).toHaveValue('80');
+  await expect.poll(mini).not.toBe(zoomed);
+  await page.screenshot({ path: info.outputPath('steep.png') });
+  await drag(240);
+  await expect(slider).toHaveValue('30');
+  await page.screenshot({ path: info.outputPath('low.png') });
+  await drag(-60);
+  await expect(slider).toHaveValue('45');
+  await expect(page.locator('aside.field')).toBeHidden();
+  await page.mouse.dblclick(630, 400, { button: 'middle' });
+  await expect(slider).toHaveValue('53');
+  await expect.poll(mini).toBe(zoomed);
+  await drag(-48);
+  await expect(slider).toHaveValue('65');
+  await page.reload();
+  await enter(page);
+  await tilt.click();
+  await expect(slider).toHaveValue('65');
+  await slider.press('ArrowDown');
+  await expect(slider).toHaveValue('64');
+  await drag(-12);
+  await expect(slider).toHaveValue('67');
+  await wear(page, 'Eifelmorgen');
+  await page.mouse.dblclick(630, 400, { button: 'middle' });
+  await tilt.click();
+  await expect(slider).toHaveValue('65');
+  await wear(page, 'Flussatlas Premium');
+  await tilt.click();
+  await expect(slider).toHaveValue('53');
+  const overview = page.getByTitle('Ganzes Tal zeigen');
+  await overview.click();
+  await drag(-160);
+  const tiltedOverview = await mini();
+  await overview.click();
+  await overview.click();
+  expect(await mini()).toBe(tiltedOverview);
+});
+
+test('Neigen mit dem Mausrad verändert weder Bauplatz noch Budget', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1366, height: 800 });
+  await page.goto('http://127.0.0.1:3000/?design=premium');
+  await enter(page);
+  await page.locator('.rur-actions').getByRole('button', { name: 'Bauen' }).click();
+  await page.locator('aside.build .rur-row').filter({ hasText: 'Fischpass' }).click();
+  const map = page.locator('canvas[tabindex]');
+  const preview = page.getByRole('dialog');
+  const mini = () => page.locator('.rur-mini').evaluate((el: HTMLCanvasElement) => el.toDataURL());
+  await map.click();
+  await expect(preview).toContainText('Feld 14 / 17');
+  const initial = await mini();
+  await page.mouse.move(460, 315);
+  await page.mouse.down({ button: 'middle' });
+  await page.mouse.move(460, 440, { steps: 6 });
+  await page.mouse.up({ button: 'middle' });
+  await expect.poll(mini).not.toBe(initial);
+  await expect(preview).toContainText('Feld 14 / 17');
+  await expect(value(page, 'Budget')).toHaveText('25 €');
+  await page.screenshot({ path: info.outputPath('preview.png') });
+  await page.keyboard.press('Escape');
+  await page.getByTitle('Karte neigen').click();
+  await expect(page.getByRole('slider', { name: 'Kartenneigung' })).toHaveValue('30');
 });
 
 test('Förderung und Forschung je einmal pro Quartal, Baukarten bleiben frei', async ({ page }) => {
