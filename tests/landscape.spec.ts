@@ -1,20 +1,25 @@
 import { test, expect } from '@playwright/test';
 import * as T from 'three';
-import { landscape } from '../src/landscape';
+import { landscape, type Life } from '../src/landscape';
 import { createGrid, neighbors } from '../src/rules';
-import type { TileData } from '../src/types';
+import type { GameStats, TileData } from '../src/types';
 
 const grain = new T.Texture();
-const valley = (grid: TileData[][], design: 'premium' | 'atlas', mode = 'Vollbetrieb' as const) =>
-  landscape(grid, 0, mode, grain, design, true);
+const valley = (
+  grid: TileData[][],
+  design: 'premium' | 'atlas',
+  mode: GameStats['paperFactoryMode'] = 'Vollbetrieb',
+  life?: Life,
+) => landscape(grid, 0, mode, grain, design, true, life);
 type Valley = ReturnType<typeof valley>;
 
 const change = (grid: TileData[][], x: number, y: number, values: Partial<TileData>) =>
   grid.map((row) => row.map((t) => (t.x === x && t.y === y ? { ...t, ...values } : t)));
 
 /** Everything the graphics card receives, in an order that does not depend on when a mesh was built. */
-function content({ group, water }: Valley) {
-  const meshes = (group.children as T.InstancedMesh[]).map((mesh) => {
+function content({ group, water, animate }: Valley) {
+  const batches = group.children.filter((child) => child instanceof T.InstancedMesh) as T.InstancedMesh[];
+  const meshes = batches.map((mesh) => {
     const own = Object.entries(mesh.geometry.attributes)
       .filter(
         ([, a]) => !('isInterleavedBufferAttribute' in a) || a.data instanceof T.InstancedInterleavedBuffer,
@@ -30,7 +35,20 @@ function content({ group, water }: Valley) {
     ].join('|');
   });
   const field = water.uniforms.uField?.value.image.data as Uint8Array | undefined;
-  return { meshes: meshes.sort(), field: field ? Buffer.from(field).toString('base64') : '' };
+  // Birds, fish, smoke and wheels at one moment.
+  animate(3.7);
+  group.updateMatrixWorld(true);
+  const living: string[] = [];
+  for (const layer of group.children)
+    if (!(layer instanceof T.InstancedMesh))
+      layer.traverse((part) => {
+        if (!(part instanceof T.Mesh)) return;
+        const { color, opacity } = part.material as T.MeshBasicMaterial;
+        living.push(
+          [part.geometry.type, color.getHex(), opacity, part.visible, ...part.matrixWorld.elements].join(),
+        );
+      });
+  return { meshes: meshes.sort(), living, field: field ? Buffer.from(field).toString('base64') : '' };
 }
 
 for (const design of ['premium', 'atlas'] as const)
@@ -51,6 +69,38 @@ for (const design of ['premium', 'atlas'] as const)
     }
     model.dispose();
   });
+
+test('Tiere, Rauch und Biberteiche folgen Bauten, Artenbestand, Lachs und Fabrik', () => {
+  const start = createGrid(() => 0.5);
+  const river = start.flat().filter((t) => t.terrain === 'Water');
+  const ford = river[Math.floor(river.length / 2)];
+  const pass = change(start, ford.x, ford.y, { buildingId: 'fischpass' });
+  const dam = change(start, ford.x, ford.y, { buildingId: 'biber_station', impound: 45 });
+  const pond = change(dam, ford.x, ford.y, { impound: 80 });
+  const model = valley(start, 'premium', 'Vollbetrieb', { salmonHome: false, wildlife: 40 });
+  let last = content(model).living;
+  for (const [grid, mode, life] of [
+    [pass, 'Vollbetrieb', { salmonHome: false, wildlife: 40 }],
+    [pass, 'Vollbetrieb', { salmonHome: false, wildlife: 90 }],
+    [pass, 'Vollbetrieb', { salmonHome: true, wildlife: 90 }],
+    [pass, 'Renaturierung', { salmonHome: true, wildlife: 90 }],
+    [dam, 'Renaturierung', { salmonHome: true, wildlife: 90 }],
+    // The water rises although the tile itself looks the same.
+    [pond, 'Renaturierung', { salmonHome: true, wildlife: 90 }],
+  ] as const) {
+    const past = model.update(grid, mode, life);
+    expect(past).toBeDefined();
+    past!.dispose();
+    const fresh = valley(grid, 'premium', mode, life);
+    const now = content(model);
+    expect(now).toEqual(content(fresh));
+    expect(now.living).not.toEqual(last);
+    expect(model.group.children.filter((child) => !(child instanceof T.InstancedMesh))).toHaveLength(1);
+    last = now.living;
+    fresh.dispose();
+  }
+  model.dispose();
+});
 
 test('Ein Bauwerk erneuert nur die Abschnitte in seiner Umgebung', () => {
   const start = createGrid(() => 0.5);

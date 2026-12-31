@@ -105,7 +105,7 @@ const extras: Record<string, string> = {
   deichrueck: 'Weniger Flutrisiko',
   polder: 'Klimarisiko −15',
   regenbecken: 'Biotopsicherheit +5',
-  biber_station: 'Biber +20',
+  biber_station: 'Biber +20 · Rückstau',
   lachs_zucht: 'Rückkehr des Lachses',
   eisvogel_nist: 'Eisvogel +15',
   insektenhotel: 'Feuerfalter +15',
@@ -122,6 +122,7 @@ export function highlights(b: BuildingType, grid: TileData[][], tile?: TileData)
     helps(b, 'income') && (earns ? '+' + earns + ' €/Quartal' : 'Einnahmen +0 €'),
     helps(b, 'acceptance') && 'Akzeptanz +' + acceptance[b.id],
     helps(b, 'water', tile) && 'Gewässergüte steigt',
+    b.id === 'biber_station' && 'Rückstau · Flutschutz',
     extras[b.id],
     energy[b.id] && 'Erneuerbare +' + energy[b.id],
     carbon[b.id] && 'CO₂ −' + carbon[b.id] + ' t',
@@ -256,7 +257,77 @@ export function switchFactory(stats: GameStats, mode: GameStats['paperFactoryMod
 }
 
 /** River rows that carry the waste water of the factory: its own and the next ones downstream. */
-const dischargeAt = (y: number) => y <= FACTORY.y && y > FACTORY.y - 3;
+export const dischargeAt = (y: number) => y <= FACTORY.y && y > FACTORY.y - 3;
+
+/** Live status of the river section affected by the Schoellershammer paper factory. */
+export function factoryDownstream(grid: TileData[][], mode: GameStats['paperFactoryMode']) {
+  const tiles = grid.flat().filter((t) => t.terrain === 'Water' && dischargeAt(t.y));
+  const avgQuality = tiles.length
+    ? tiles.reduce((sum, t) => sum + t.wrrl_quality, 0) / tiles.length
+    : 0;
+  const score = Math.round(125 - 25 * avgQuality);
+  const delta = FACTORY_MODES[mode].wrrlEffectPerTurn;
+  const trend = delta > 0 ? 'Belastung' : delta < 0 ? 'Reinigung' : 'Stabil';
+  const qualityPtsPerTurn = Math.round(-25 * delta);
+  return { tiles, avgQuality, score, trend, qualityPtsPerTurn };
+}
+
+/** Lowers a tile's flood risk by the specified number of tiers. */
+export function reduceFloodRisk(
+  risk: TileData['flood_risk'],
+  steps = 1,
+): TileData['flood_risk'] {
+  const order: TileData['flood_risk'][] = ['Niedrig', 'Mittel', 'Hoch'];
+  return order[Math.max(0, order.indexOf(risk) - steps)];
+}
+
+/** Live summary of beaver backwater pools and local flood protection across the valley. */
+export function beaverFloodStats(grid: TileData[][]) {
+  const cells = grid.flat();
+  const dams = cells.filter((t) => t.buildingId === 'biber_station').length;
+  const active = cells.filter((t) => (t.impound ?? 0) >= 25);
+  const protectedTiles = active.filter((t) => (t.impound ?? 0) >= 35).length;
+  const avgImpound = active.length
+    ? Math.round(active.reduce((sum, t) => sum + (t.impound ?? 0), 0) / active.length)
+    : 0;
+  const maxImpound = cells.reduce((max, t) => Math.max(max, t.impound ?? 0), 0);
+  return { dams, activeTiles: active.length, protectedTiles, avgImpound, maxImpound };
+}
+
+/** Applies one quarter of dynamic beaver dam backwater growth and local flood attenuation. */
+function advanceBeaverBackwaters(grid: TileData[][], season: number, nodes: ResearchNode[]) {
+  const managed = nodes.some((n) => n.id === 'biber_management' && n.unlocked);
+  const wetSeason = season === 0 || season === 2; // Spring snowmelt & autumn rain boost impounding
+  const damGrowth = (managed ? 18 : 12) + (wetSeason ? 4 : 0);
+  const spreadStep = (managed ? 14 : 10) + (wetSeason ? 3 : 0);
+  const next = grid.map((row) => row.map((t) => ({ ...t })));
+  const dams = next.flat().filter((t) => t.buildingId === 'biber_station');
+  if (!dams.length) return next;
+
+  for (const dam of dams) {
+    const level = Math.min(100, (dam.impound ?? 0) + damGrowth);
+    dam.impound = level;
+    dam.moisture = percent(dam.moisture + 3);
+    dam.flood_risk = reduceFloodRisk(dam.flood_risk, level >= 75 ? 2 : 1);
+
+    // Once a beaver dam holds enough water, backwater spreads to adjacent river & floodplain tiles.
+    if (level < 35) continue;
+    for (const nb of neighbors(next, dam.x, dam.y)) {
+      if (!['Water', 'Auwald', 'Wiese', 'Acker'].includes(nb.terrain)) continue;
+      if (!nb.hasRiverConnection && nb.terrain !== 'Auwald' && nb.terrain !== 'Wiese') continue;
+      const cap = nb.terrain === 'Water' ? 95 : nb.terrain === 'Auwald' ? 85 : 70;
+      const prevImpound = nb.impound ?? 0;
+      const nextImpound = Math.min(cap, Math.max(prevImpound, prevImpound + spreadStep));
+      nb.impound = nextImpound;
+      nb.moisture = percent(Math.min(nb.terrain === 'Water' ? 100 : 95, nb.moisture + 2));
+      if (nextImpound >= 35) {
+        const steps = nextImpound >= 75 && nb.terrain !== 'Water' ? 2 : 1;
+        nb.flood_risk = reduceFloodRisk(nb.flood_risk, steps);
+      }
+    }
+  }
+  return next;
+}
 
 export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNode[]) {
   const mode = FACTORY_MODES[stats.paperFactoryMode];
@@ -267,14 +338,17 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
   const protest = year > 2026 && stats.citizenAcceptance < 40 ? 2 : 0;
   const net = baseIncome + mode.roundIncome + measures - protest;
   // Climate stress wears down river tiles without a measure. The factory discharges into the river at Düren.
+  // Mature beaver backwaters buffer summer drought stress on impounded river tiles.
   const stress = stats.climateRisk * BALANCE.riverPressure * pressure;
-  const next = grid.map((row, y) =>
+  const weathered = grid.map((row, y) =>
     row.map((t) => {
       if (t.terrain !== 'Water') return t;
-      const change = (t.buildingId ? 0 : stress) + (dischargeAt(y) ? mode.wrrlEffectPerTurn : 0);
+      const droughtBuffer = season === 1 && (t.impound ?? 0) >= 50 ? 0.45 : 1;
+      const change = (t.buildingId ? 0 : stress * droughtBuffer) + (dischargeAt(y) ? mode.wrrlEffectPerTurn : 0);
       return change ? { ...t, wrrl_quality: quality(t.wrrl_quality + change) } : t;
     }),
   );
+  const next = advanceBeaverBackwaters(weathered, season, nodes);
   const damping =
     count(grid, 'polder') * 15 + (nodes.some((n) => n.id === 'auen_vitalisierung' && n.unlocked) ? 10 : 0);
   const climateRisk = Math.min(100, Math.max(5, 35 + (year - 2026) * 6 - damping));
@@ -452,6 +526,21 @@ export function preview(
   if (['deichrueck', 'polder', 'ufer_entfesselung'].includes(b.id)) {
     target.flood_risk = 'Niedrig';
     if (b.id === 'deichrueck') for (const t of neighbors(next, x, y)) t.flood_risk = 'Niedrig';
+  }
+  if (b.id === 'biber_station') {
+    const managed = nodes.some((n) => n.id === 'biber_management' && n.unlocked);
+    const initial = managed ? 65 : 45;
+    target.impound = Math.max(target.impound ?? 0, initial);
+    target.moisture = percent(target.moisture + 12);
+    target.flood_risk = reduceFloodRisk(target.flood_risk, 1);
+    for (const nb of neighbors(next, x, y)) {
+      if (!['Water', 'Auwald', 'Wiese', 'Acker'].includes(nb.terrain)) continue;
+      if (!nb.hasRiverConnection && nb.terrain !== 'Auwald' && nb.terrain !== 'Wiese') continue;
+      const local = Math.max(nb.impound ?? 0, managed ? 40 : 25);
+      nb.impound = local;
+      nb.moisture = percent(Math.min(nb.terrain === 'Water' ? 100 : 95, nb.moisture + 8));
+      if (local >= 35) nb.flood_risk = reduceFloodRisk(nb.flood_risk, 1);
+    }
   }
   const changes = {
     budget: stats.budget - cost + refund,

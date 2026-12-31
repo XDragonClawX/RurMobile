@@ -1,10 +1,10 @@
 import { areaOf, atlasSeasons, premiumWater, riverField, textureModels, type Patch } from './premium';
-import { church, cottage, hall, mill, tank } from './buildings';
+import { church, cottage, hall, mill, stoneBridge, tank } from './buildings';
 import { drawMeasure, measureShapes } from './measures';
 import { GROUND, reliefDisplace, reliefFragment, reliefMap, reliefVertex, type Ground } from './relief';
 import * as T from 'three';
 import { designs, type Design } from './design';
-import { center, placeAt, W } from './rurtal';
+import { center, FACTORY, placeAt, RIVER, W } from './rurtal';
 import { neighbors } from './rules';
 import { SEASONS } from './seasons';
 import type { GameStats, TileData } from './types';
@@ -256,6 +256,9 @@ function mix(paint: string) {
   return new T.Color().copy(paints.get(paint)!);
 }
 
+/** What the animals react to besides the tiles. */
+export type Life = { salmonHome?: boolean; wildlife?: number };
+
 export function landscape(
   grid: TileData[][],
   season: number,
@@ -263,6 +266,7 @@ export function landscape(
   grain: T.Texture,
   design: Design,
   compact: boolean,
+  livingOpts?: Life,
 ) {
   const theme = designs[design];
   const climate = SEASONS[season];
@@ -525,7 +529,7 @@ export function landscape(
     }
     function factory() {
       shade(0, 0, 0.49);
-      mill(add, !compact);
+      mill(add, !compact, premium);
     }
     const id = t.buildingId;
     const wet = t.terrain === 'Water';
@@ -554,6 +558,18 @@ export function landscape(
       }
       add('river', '#fff', 0, 0, 0, 1, 1, 1).extra = shores;
       add('hex', '#1d7994', 0, -0.256, 0, 1, 0.5, 1);
+      // Place a historic stone arch bridge beside key towns on empty river hexes (Flussatlas Premium only).
+      if (premium && !id) {
+        const bridges = [
+          [15, 16, 0.08],
+          [8, 7, 0.14],
+          [2, 2, -0.18],
+          [15, 21, 0.12],
+          [15, 31, -0.12],
+        ] as const;
+        const match = bridges.find(([bx, by]) => bx === t.x && by === t.y);
+        if (match) stoneBridge(add, match[2], !compact);
+      }
     } else {
       const color = forest
         ? season === 2
@@ -598,7 +614,7 @@ export function landscape(
           : [field || town || industry || id ? 0 : theme.relief];
       }
     }
-    if (id && id !== 'factory') drawMeasure(id, add, wet, winter);
+    if (id && id !== 'factory') drawMeasure(id, add, wet, winter, premium);
     else if (forest && (!town || restored) && (!id || restored)) {
       const count = 8 + Math.floor(detail() * 4);
       for (let i = 0; i < count; i++) {
@@ -818,15 +834,1222 @@ export function landscape(
   const plots = grid.flat().map((t) => describe(t, lookOf(t)));
   fill();
   fieldMap?.paint(plots);
+  /**
+   * Living ambient layer for Flussatlas Premium: factory steam/smoke, valley birds, fish ripples and
+   * everything that turns on the buildings. It follows the whole valley and is small enough to be renewed at once.
+   */
+  function enliven() {
+    const living = new T.Group();
+    const livingDisposables: (T.BufferGeometry | T.Material)[] = [];
+    const plumes: { mesh: T.Mesh; baseX: number; baseZ: number; phase: number; speed: number }[] = [];
+    const birds: {
+      group: T.Group;
+      left: T.Mesh;
+      right: T.Mesh;
+      cx: number;
+      cz: number;
+      rx: number;
+      rz: number;
+      y: number;
+      speed: number;
+      phase: number;
+    }[] = [];
+    const ripples: { mesh: T.Mesh; mat: T.MeshBasicMaterial; phase: number; speed: number; maxScale: number }[] = [];
+    const pools: {
+      mesh: T.Mesh;
+      core: T.Mesh;
+      ring: T.Mesh;
+      ringMat: T.MeshBasicMaterial;
+      baseY: number;
+      baseScale: number;
+      phase: number;
+      amplitude: number;
+    }[] = [];
+    const backwaterWaves: {
+      mesh: T.Mesh;
+      mat: T.MeshBasicMaterial;
+      baseY: number;
+      minScale: number;
+      maxScale: number;
+      phase: number;
+      speed: number;
+      peakOpacity: number;
+    }[] = [];
+    const backwaterFlows: {
+      mesh: T.Mesh;
+      mat: T.MeshBasicMaterial;
+      ax: number;
+      ay: number;
+      az: number;
+      bx: number;
+      by: number;
+      bz: number;
+      phase: number;
+      speed: number;
+    }[] = [];
+    const beaverSwimmers: {
+      group: T.Group;
+      tail: T.Mesh;
+      cx: number;
+      cy: number;
+      cz: number;
+      rx: number;
+      rz: number;
+      phase: number;
+      speed: number;
+    }[] = [];
+    const lilyPads: { mesh: T.Mesh; baseY: number; phase: number }[] = [];
+    const salmonRun: {
+      group: T.Group;
+      tail: T.Mesh;
+      splash: T.Mesh;
+      splashMat: T.MeshBasicMaterial;
+      offset: number;
+      lane: number;
+      speed: number;
+      jumpFreq: number;
+      jumpPhase: number;
+    }[] = [];
+    const passageJumpers: {
+      group: T.Group;
+      tail: T.Mesh;
+      splash: T.Mesh;
+      splashMat: T.MeshBasicMaterial;
+      x: number;
+      z: number;
+      baseY: number;
+      yaw: number;
+      phase: number;
+      speed: number;
+    }[] = [];
+    const turbines: { rotor: T.Group; speed: number; phase: number }[] = [];
+    const wheels: { group: T.Group; speed: number; phase: number }[] = [];
+    const wheelSprays: {
+      mesh: T.Mesh;
+      mat: T.MeshBasicMaterial;
+      bx: number;
+      by: number;
+      bz: number;
+      phase: number;
+      speed: number;
+    }[] = [];
+    const scrapers: { group: T.Group; speed: number; phase: number }[] = [];
+    const flags: {
+      mesh: T.Mesh;
+      base: Float32Array;
+      phase: number;
+      speed: number;
+    }[] = [];
+    const flames: {
+      outer: T.Mesh;
+      inner: T.Mesh;
+      phase: number;
+    }[] = [];
+    const smokePuffs: {
+      mesh: T.Mesh;
+      mat: T.MeshBasicMaterial;
+      bx: number;
+      by: number;
+      bz: number;
+      phase: number;
+      speed: number;
+      rise: number;
+      spread: number;
+      driftX: number;
+      baseScale: number;
+      maxOpacity: number;
+    }[] = [];
+    const railLights: {
+      mat: T.MeshBasicMaterial;
+      phase: number;
+      lanternMat: T.MeshBasicMaterial;
+    }[] = [];
+    const solarGlints: {
+      mat: T.MeshBasicMaterial;
+      group: T.Group;
+      phase: number;
+      baseZ: number;
+    }[] = [];
+    const pollinators: {
+      group: T.Group;
+      left: T.Mesh;
+      right: T.Mesh;
+      cx: number;
+      cy: number;
+      cz: number;
+      phase: number;
+      speed: number;
+    }[] = [];
+    const kingfishers: {
+      group: T.Group;
+      left: T.Mesh;
+      right: T.Mesh;
+      px: number;
+      py: number;
+      pz: number;
+      phase: number;
+    }[] = [];
+    const bobCanoes: { group: T.Group; baseY: number; phase: number }[] = [];
+    let routePoints: [number, number][] = [];
+
+    // 1. Schoellershammer chimney smoke/steam plumes matching the active factory mode.
+    if (mode === 'Vollbetrieb' || mode === 'Umrüstung') {
+      const [fx, fz] = center(FACTORY.x, FACTORY.y);
+      const fh = level(grid[FACTORY.y][FACTORY.x]);
+      const puffGeo = new T.IcosahedronGeometry(0.08, 1);
+      const puffMat = new T.MeshStandardMaterial({
+        color: mode === 'Vollbetrieb' ? '#b8b2a6' : '#f4f8fa',
+        transparent: true,
+        opacity: mode === 'Vollbetrieb' ? 0.56 : 0.42,
+        roughness: 1,
+        depthWrite: false,
+      });
+      livingDisposables.push(puffGeo, puffMat);
+      for (const chimneyX of [-0.32, 0.08]) {
+        for (let k = 0; k < 3; k++) {
+          const mesh = new T.Mesh(puffGeo, puffMat);
+          mesh.position.set(fx + chimneyX, fh + 1.15, fz - 0.33);
+          living.add(mesh);
+          plumes.push({
+            mesh,
+            baseX: fx + chimneyX,
+            baseZ: fz - 0.33,
+            phase: k / 3 + (chimneyX > 0 ? 0.4 : 0),
+            speed: mode === 'Vollbetrieb' ? 0.24 : 0.16,
+          });
+        }
+      }
+    }
+
+    // 2. Soaring valley birds (swallows + blue kingfisher highlights scaling with biodiversity).
+    const waterTiles = grid.flat().filter((t) => t.terrain === 'Water');
+    const wildlifeScore = livingOpts?.wildlife ?? 55;
+    const birdCount = compact
+      ? Math.max(3, Math.round(wildlifeScore / 22))
+      : Math.max(5, Math.round(wildlifeScore / 13));
+    const wingGeo = new T.BoxGeometry(0.16, 0.015, 0.055);
+    const bodyGeo = new T.BoxGeometry(0.04, 0.028, 0.11);
+    const swallowMat = new T.MeshBasicMaterial({ color: '#273a3f' });
+    const fisherMat = new T.MeshBasicMaterial({ color: '#1b88a8' });
+    livingDisposables.push(wingGeo, bodyGeo, swallowMat, fisherMat);
+    for (let i = 0; i < birdCount && waterTiles.length; i++) {
+      const anchor = waterTiles[(i * 7 + 3) % waterTiles.length];
+      const [bx, bz] = center(anchor.x, anchor.y);
+      const isKingfisher = i % 3 === 0 && wildlifeScore >= 50;
+      const mat = isKingfisher ? fisherMat : swallowMat;
+      const bird = new T.Group();
+      const body = new T.Mesh(bodyGeo, mat);
+      const left = new T.Mesh(wingGeo, mat);
+      left.position.set(-0.08, 0, 0);
+      const right = new T.Mesh(wingGeo, mat);
+      right.position.set(0.08, 0, 0);
+      bird.add(body, left, right);
+      bird.scale.setScalar(isKingfisher ? 0.85 : 1.0);
+      living.add(bird);
+      birds.push({
+        group: bird,
+        left,
+        right,
+        cx: bx,
+        cz: bz,
+        rx: 1.4 + (i % 4) * 0.55,
+        rz: 1.1 + ((i + 1) % 3) * 0.5,
+        y: isKingfisher ? 0.62 + (i % 2) * 0.18 : 1.35 + (i % 3) * 0.28,
+        speed: (isKingfisher ? 0.58 : 0.36) * (i % 2 === 0 ? 1 : -1),
+        phase: i * 1.47,
+      });
+    }
+
+    // 3. Expanding fish / salmon ripple rings on healthy river tiles and fish measures.
+    const rippleTiles = waterTiles
+      .filter(
+        (t) =>
+          t.wrrl_quality < 2.8 ||
+          t.buildingId === 'fischpass' ||
+          t.buildingId === 'kiesbett' ||
+          t.buildingId === 'lachs_zucht' ||
+          livingOpts?.salmonHome,
+      )
+      .slice(0, compact ? 8 : 16);
+    if (rippleTiles.length) {
+      const ringGeo = new T.RingGeometry(0.11, 0.15, 20).rotateX(-Math.PI / 2);
+      livingDisposables.push(ringGeo);
+      rippleTiles.forEach((t, i) => {
+        const [rx, rz] = center(t.x, t.y);
+        const mat = new T.MeshBasicMaterial({
+          color: livingOpts?.salmonHome ? '#fff5cf' : '#dff7f5',
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+        });
+        livingDisposables.push(mat);
+        const mesh = new T.Mesh(ringGeo, mat);
+        mesh.position.set(
+          rx + ((i * 19) % 10 - 5) * 0.055,
+          0.025,
+          rz + ((i * 13) % 10 - 5) * 0.055,
+        );
+        living.add(mesh);
+        ripples.push({
+          mesh,
+          mat,
+          phase: (i * 0.37) % 1,
+          speed: livingOpts?.salmonHome ? 0.42 : 0.27,
+          maxScale: livingOpts?.salmonHome ? 2.1 : 1.6,
+        });
+      });
+    }
+
+    // 4. Dynamic animated beaver backwater pools & flood-dampening waves around beaver stations.
+    const impoundedTiles = grid
+      .flat()
+      .filter((t) => t.buildingId === 'biber_station' || (t.impound ?? 0) >= 20);
+    if (impoundedTiles.length) {
+      const poolGeo = new T.CircleGeometry(0.78, 18).rotateX(-Math.PI / 2);
+      const coreGeo = new T.CircleGeometry(0.52, 16).rotateX(-Math.PI / 2);
+      const rimGeo = new T.RingGeometry(0.72, 0.81, 18).rotateX(-Math.PI / 2);
+      const waveGeo = new T.RingGeometry(0.42, 0.49, 24).rotateX(-Math.PI / 2);
+      const flowGeo = new T.PlaneGeometry(0.11, 0.24).rotateX(-Math.PI / 2);
+      const padGeo = new T.CircleGeometry(0.085, 9).rotateX(-Math.PI / 2);
+      const beaverBodyGeo = new T.CapsuleGeometry(0.036, 0.085, 4, 8);
+      beaverBodyGeo.rotateX(Math.PI / 2);
+      const beaverTailGeo = new T.BoxGeometry(0.052, 0.012, 0.09);
+
+      const poolMat = new T.MeshBasicMaterial({
+        color: '#2d9fb4',
+        transparent: true,
+        opacity: 0.34,
+        depthWrite: false,
+      });
+      const coreMat = new T.MeshBasicMaterial({
+        color: '#1b7a94',
+        transparent: true,
+        opacity: 0.36,
+        depthWrite: false,
+      });
+      const padMat = new T.MeshStandardMaterial({
+        color: '#5a9440',
+        roughness: 0.8,
+      });
+      const beaverMat = new T.MeshStandardMaterial({ color: '#6b4227', roughness: 0.85 });
+      const beaverTailMat = new T.MeshStandardMaterial({ color: '#3b2b22', roughness: 0.9 });
+      livingDisposables.push(
+        poolGeo,
+        coreGeo,
+        rimGeo,
+        waveGeo,
+        flowGeo,
+        padGeo,
+        beaverBodyGeo,
+        beaverTailGeo,
+        poolMat,
+        coreMat,
+        padMat,
+        beaverMat,
+        beaverTailMat,
+      );
+
+      impoundedTiles.forEach((t, i) => {
+        const [px, pz] = center(t.x, t.y);
+        const isStation = t.buildingId === 'biber_station';
+        const rawImpound = Math.max(isStation ? 30 : 0, t.impound ?? 0);
+        const strength = T.MathUtils.clamp(rawImpound / 100, 0.28, 1);
+        const protectedZone = rawImpound >= 35;
+        const baseY = level(t) + (t.terrain === 'Water' ? 0.028 : 0.034 + strength * 0.048);
+        const baseScale = t.terrain === 'Water' ? 0.82 + strength * 0.32 : 0.56 + strength * 0.44;
+
+        const mesh = new T.Mesh(poolGeo, poolMat);
+        mesh.position.set(px, baseY, pz);
+        mesh.scale.setScalar(baseScale);
+
+        const core = new T.Mesh(coreGeo, coreMat);
+        core.position.set(px, baseY + 0.002, pz);
+        core.scale.setScalar(baseScale);
+
+        const ringMat = new T.MeshBasicMaterial({
+          color: protectedZone ? '#9ef7ee' : '#8edce8',
+          transparent: true,
+          opacity: protectedZone ? 0.62 : 0.42,
+          depthWrite: false,
+        });
+        livingDisposables.push(ringMat);
+        const ring = new T.Mesh(rimGeo, ringMat);
+        ring.position.set(px, baseY + 0.005, pz);
+        ring.scale.setScalar(baseScale);
+
+        living.add(mesh, core, ring);
+        pools.push({
+          mesh,
+          core,
+          ring,
+          ringMat,
+          baseY,
+          baseScale,
+          phase: i * 1.13,
+          amplitude: isStation ? 0.014 : 0.009,
+        });
+
+        // Expanding flood-dampening wave rings radiating outward from dams and protected pools.
+        if (isStation || protectedZone) {
+          const waveCount = isStation ? 2 : 1;
+          for (let w = 0; w < waveCount; w++) {
+            const wMat = new T.MeshBasicMaterial({
+              color: protectedZone ? '#c2fff8' : '#b2f0fa',
+              transparent: true,
+              opacity: 0,
+              depthWrite: false,
+            });
+            livingDisposables.push(wMat);
+            const wMesh = new T.Mesh(waveGeo, wMat);
+            wMesh.position.set(px, baseY + 0.008, pz);
+            living.add(wMesh);
+            backwaterWaves.push({
+              mesh: wMesh,
+              mat: wMat,
+              baseY: baseY + 0.008,
+              minScale: isStation ? 0.42 : 0.52,
+              maxScale: baseScale * (isStation ? 2.15 : 1.72),
+              phase: (i * 0.31 + w / waveCount) % 1,
+              speed: isStation ? 0.28 : 0.21,
+              peakOpacity: isStation ? 0.58 : 0.38,
+            });
+          }
+        }
+
+        // Bobbing lily pads on mature retention basins.
+        if (rawImpound >= 50) {
+          for (let p = 0; p < (compact ? 1 : 2); p++) {
+            const ang = i * 2.1 + p * 2.6;
+            const r = 0.26 + p * 0.16;
+            const pad = new T.Mesh(padGeo, padMat);
+            pad.position.set(px + Math.cos(ang) * r, baseY + 0.009, pz + Math.sin(ang) * r);
+            pad.rotation.y = ang;
+            pad.scale.setScalar(0.8 + p * 0.28);
+            living.add(pad);
+            lilyPads.push({ mesh: pad, baseY: baseY + 0.009, phase: i * 1.4 + p });
+          }
+        }
+
+        // Calming backwater outflow droplets gliding from each beaver station to impounded neighbors.
+        if (isStation) {
+          const linked = neighbors(grid, t.x, t.y).filter((nb) => (nb.impound ?? 0) >= 20);
+          linked.forEach((nb, k) => {
+            const [nx, nz] = center(nb.x, nb.y);
+            const ny = level(nb) + (nb.terrain === 'Water' ? 0.036 : 0.055);
+            const yaw = Math.atan2(nx - px, nz - pz);
+            for (let d = 0; d < 2; d++) {
+              const fMat = new T.MeshBasicMaterial({
+                color: '#a8f4fa',
+                transparent: true,
+                opacity: 0,
+                depthWrite: false,
+              });
+              livingDisposables.push(fMat);
+              const fMesh = new T.Mesh(flowGeo, fMat);
+              fMesh.rotation.y = yaw;
+              living.add(fMesh);
+              backwaterFlows.push({
+                mesh: fMesh,
+                mat: fMat,
+                ax: px,
+                ay: baseY + 0.012,
+                az: pz,
+                bx: nx,
+                by: ny,
+                bz: nz,
+                phase: (k * 0.37 + d * 0.5) % 1,
+                speed: 0.34,
+              });
+            }
+          });
+
+          // Tiny swimming beaver circling calmly inside the dam retention pond.
+          const bg = new T.Group();
+          const body = new T.Mesh(beaverBodyGeo, beaverMat);
+          const tail = new T.Mesh(beaverTailGeo, beaverTailMat);
+          tail.position.set(0, -0.008, -0.095);
+          bg.add(body, tail);
+          living.add(bg);
+          beaverSwimmers.push({
+            group: bg,
+            tail,
+            cx: px - 0.12,
+            cy: baseY + 0.022,
+            cz: pz - 0.12,
+            rx: 0.28,
+            rz: 0.22,
+            phase: i * 1.9,
+            speed: 0.62,
+          });
+        }
+      });
+    }
+
+    // 5. Atlantic salmon upstream migration & leaping passage animations at fishways.
+    const passageTiles = grid
+      .flat()
+      .filter((t) =>
+        ['fischpass', 'sohlgleite', 'altarm', 'lachs_zucht'].includes(t.buildingId ?? ''),
+      );
+    routePoints = RIVER.filter(([rx, rz]) => rz >= -0.5 && rz <= 50.5 && rx >= 0 && rx <= 37);
+    const hasPassages = passageTiles.length > 0;
+    const isSalmonHome = !!livingOpts?.salmonHome;
+
+    if (isSalmonHome || hasPassages) {
+      const bodyGeo = new T.CapsuleGeometry(0.036, 0.145, 4, 8);
+      bodyGeo.rotateX(Math.PI / 2);
+      const tailGeo = new T.ConeGeometry(0.044, 0.095, 3);
+      tailGeo.rotateX(-Math.PI / 2);
+      const finGeo = new T.BoxGeometry(0.012, 0.042, 0.055);
+      const splashGeo = new T.RingGeometry(0.06, 0.115, 18).rotateX(-Math.PI / 2);
+      const salmonBodyMat = new T.MeshStandardMaterial({
+        color: isSalmonHome ? '#e88b6d' : '#8fb7bd',
+        roughness: 0.28,
+        metalness: 0.22,
+      });
+      const salmonFinMat = new T.MeshStandardMaterial({
+        color: isSalmonHome ? '#f4cfc0' : '#dcecf0',
+        roughness: 0.4,
+      });
+      livingDisposables.push(bodyGeo, tailGeo, finGeo, splashGeo, salmonBodyMat, salmonFinMat);
+
+      const makeFish = (scale = 1) => {
+        const g = new T.Group();
+        const body = new T.Mesh(bodyGeo, salmonBodyMat);
+        const tail = new T.Mesh(tailGeo, salmonFinMat);
+        tail.position.set(0, 0, -0.13);
+        const dorsal = new T.Mesh(finGeo, salmonFinMat);
+        dorsal.position.set(0, 0.042, -0.01);
+        g.add(body, tail, dorsal);
+        g.scale.setScalar(scale);
+        const splashMat = new T.MeshBasicMaterial({
+          color: isSalmonHome ? '#fff7dc' : '#e6fbff',
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+        });
+        const splash = new T.Mesh(splashGeo, splashMat);
+        livingDisposables.push(splashMat);
+        living.add(g, splash);
+        return { g, tail, splash, splashMat };
+      };
+
+      // School migrating upstream along the Rur spline (full valley once salmonHome, lower reach earlier).
+      if (routePoints.length > 4) {
+        const runners = isSalmonHome ? (compact ? 7 : 12) : Math.min(4, passageTiles.length + 1);
+        for (let i = 0; i < runners; i++) {
+          const { g, tail, splash, splashMat } = makeFish(isSalmonHome ? 1.05 + (i % 3) * 0.14 : 0.92);
+          salmonRun.push({
+            group: g,
+            tail,
+            splash,
+            splashMat,
+            offset: (i / runners + (i % 2) * 0.03) % 1,
+            lane: ((i % 3) - 1) * 0.18,
+            speed: isSalmonHome ? 0.018 + (i % 3) * 0.004 : 0.014,
+            jumpFreq: isSalmonHome ? 0.42 + (i % 4) * 0.07 : 0.34,
+            jumpPhase: i * 1.63,
+          });
+        }
+      }
+
+      // Dedicated leaping fish right over every built fishway, ramp, oxbow, or salmon hatchery.
+      passageTiles.slice(0, compact ? 10 : 18).forEach((t, i) => {
+        const [px, pz] = center(t.x, t.y);
+        const count = t.buildingId === 'lachs_zucht' || isSalmonHome ? 2 : 1;
+        for (let k = 0; k < count; k++) {
+          const { g, tail, splash, splashMat } = makeFish(
+            t.buildingId === 'lachs_zucht' ? 1.15 : 0.98,
+          );
+          passageJumpers.push({
+            group: g,
+            tail,
+            splash,
+            splashMat,
+            x: px + (k ? 0.16 : -0.08),
+            z: pz + (k ? -0.1 : 0.06),
+            baseY: level(t),
+            yaw: (i * 0.9 + k * 0.4) % (Math.PI * 2) - Math.PI,
+            phase: (i * 0.41 + k * 0.5) % 1,
+            speed: isSalmonHome ? 0.46 : 0.36,
+          });
+        }
+      });
+    }
+    // 6. Live animated building assemblies (Flussatlas Premium only).
+    const allTiles = grid.flat();
+    const builtTiles = allTiles.filter((t) => t.buildingId);
+    const boxGeo = new T.BoxGeometry();
+    const stemGeo = new T.CylinderGeometry(0.65, 1, 1, 8);
+    const diskGeo = new T.CylinderGeometry(1, 1, 1, 16);
+    const roundGeo = new T.DodecahedronGeometry(1);
+    const puffTinyGeo = new T.IcosahedronGeometry(0.055, 1);
+    livingDisposables.push(boxGeo, stemGeo, diskGeo, roundGeo, puffTinyGeo);
+
+    const whiteMat = new T.MeshStandardMaterial({ color: '#ffffff', roughness: 0.45 });
+    const redTipMat = new T.MeshStandardMaterial({ color: '#d74e27', roughness: 0.5 });
+    const woodMat = new T.MeshStandardMaterial({ color: '#865337', roughness: 0.85 });
+    const barkMat = new T.MeshStandardMaterial({ color: '#b57c42', roughness: 0.85 });
+    const darkTimberMat = new T.MeshStandardMaterial({ color: '#563928', roughness: 0.9 });
+    const steelDarkMat = new T.MeshStandardMaterial({ color: '#605e58', roughness: 0.5, metalness: 0.35 });
+    const steelLightMat = new T.MeshStandardMaterial({ color: '#b1b8bb', roughness: 0.4, metalness: 0.4 });
+    const canoeMat = new T.MeshStandardMaterial({ color: '#175c99', roughness: 0.45 });
+    const cockpitMat = new T.MeshStandardMaterial({ color: '#43372f', roughness: 0.85 });
+    const creamMat = new T.MeshStandardMaterial({ color: '#fff2ca', roughness: 0.7 });
+    livingDisposables.push(
+      whiteMat,
+      redTipMat,
+      woodMat,
+      barkMat,
+      darkTimberMat,
+      steelDarkMat,
+      steelLightMat,
+      canoeMat,
+      cockpitMat,
+      creamMat,
+    );
+
+    // 6a. Historic Schoellershammer mill side waterwheel (stops when renatured).
+    if (!compact) {
+      const ft = grid[FACTORY.y]?.[FACTORY.x];
+      if (ft && !(ft.buildingId === 'factory' && mode === 'Renaturierung')) {
+        const [fx, fz] = center(FACTORY.x, FACTORY.y);
+        const fh = level(ft);
+        const millWheel = new T.Group();
+        const drum = new T.Mesh(diskGeo, woodMat);
+        drum.rotation.z = Math.PI / 2;
+        drum.scale.set(0.14, 0.055, 0.14);
+        millWheel.add(drum);
+        for (let k = 0; k < 6; k++) {
+          const a = (k * Math.PI) / 3;
+          const paddle = new T.Mesh(boxGeo, darkTimberMat);
+          paddle.position.set(0, Math.sin(a) * 0.11, Math.cos(a) * 0.11);
+          paddle.rotation.x = -a;
+          paddle.scale.set(0.064, 0.018, 0.048);
+          millWheel.add(paddle);
+        }
+        millWheel.position.set(fx - 0.56, fh + 0.1, fz + 0.02);
+        living.add(millWheel);
+        const speed = mode === 'Vollbetrieb' ? 1.55 : mode === 'Umrüstung' ? 0.75 : 0;
+        wheels.push({ group: millWheel, speed, phase: 0.2 });
+        if (speed > 0) {
+          for (let k = 0; k < 2; k++) {
+            const smat = new T.MeshBasicMaterial({
+              color: '#ebf9ff',
+              transparent: true,
+              opacity: 0,
+              depthWrite: false,
+            });
+            livingDisposables.push(smat);
+            const smesh = new T.Mesh(puffTinyGeo, smat);
+            living.add(smesh);
+            wheelSprays.push({
+              mesh: smesh,
+              mat: smat,
+              bx: fx - 0.56,
+              by: fh + 0.025,
+              bz: fz + 0.08,
+              phase: k * 0.5,
+              speed: speed * 0.55,
+            });
+          }
+        }
+      }
+    }
+
+    // 6b. Per-measure live mechanical, fire, light, flag, and wildlife animations.
+    const flameGeo = new T.ConeGeometry(0.058, 0.145, 7);
+    const wingTinyGeo = new T.BoxGeometry(0.058, 0.008, 0.036);
+    const outerFlameMat = new T.MeshBasicMaterial({ color: '#ff7b24' });
+    const innerFlameMat = new T.MeshBasicMaterial({ color: '#ffe375' });
+    const flagGeoBase = new T.PlaneGeometry(0.19, 0.12, 4, 1);
+    flagGeoBase.translate(0.095, 0, 0);
+    const sheenGeo = new T.PlaneGeometry(1.18, 0.34);
+    const headLightGeo = new T.SphereGeometry(0.024, 6, 6);
+    const fisherBodyGeo = new T.BoxGeometry(0.04, 0.034, 0.125);
+    const fisherWingGeo = new T.BoxGeometry(0.12, 0.012, 0.046);
+    const fisherBlueMat = new T.MeshStandardMaterial({ color: '#008bd1', roughness: 0.35 });
+    const fisherOrangeMat = new T.MeshStandardMaterial({ color: '#ec7c32', roughness: 0.45 });
+    const butterflyMats = [
+      new T.MeshBasicMaterial({ color: '#ffe57a', side: T.DoubleSide }),
+      new T.MeshBasicMaterial({ color: '#ff9666', side: T.DoubleSide }),
+      new T.MeshBasicMaterial({ color: '#fff8eb', side: T.DoubleSide }),
+    ];
+    livingDisposables.push(
+      flameGeo,
+      wingTinyGeo,
+      outerFlameMat,
+      innerFlameMat,
+      flagGeoBase,
+      sheenGeo,
+      headLightGeo,
+      fisherBodyGeo,
+      fisherWingGeo,
+      fisherBlueMat,
+      fisherOrangeMat,
+      ...butterflyMats,
+    );
+
+    const flagMats = new Map<string, T.MeshStandardMaterial>();
+    const getFlagMat = (hex: string) => {
+      let mat = flagMats.get(hex);
+      if (!mat) {
+        mat = new T.MeshStandardMaterial({ color: hex, side: T.DoubleSide, roughness: 0.72 });
+        flagMats.set(hex, mat);
+        livingDisposables.push(mat);
+      }
+      return mat;
+    };
+
+    builtTiles.forEach((t, idx) => {
+      const [bx, bz] = center(t.x, t.y);
+      const bh = level(t);
+      const bid = t.buildingId!;
+      const seed = (t.x * 13 + t.y * 29 + idx * 7) * 0.41;
+
+      if (bid === 'windkraft') {
+        const rotor = new T.Group();
+        rotor.position.set(bx, bh + 1, bz + 0.12);
+        for (let i = 0; i < 3; i++) {
+          const a = i * 2.094 + 0.3;
+          const blade = new T.Mesh(stemGeo, whiteMat);
+          blade.position.set(-0.28 * Math.sin(a), 0.28 * Math.cos(a), 0);
+          blade.rotation.z = a;
+          blade.scale.set(0.042, 0.54, 0.014);
+          const tip = new T.Mesh(boxGeo, redTipMat);
+          tip.position.set(-0.5 * Math.sin(a), 0.5 * Math.cos(a), 0);
+          tip.rotation.z = a;
+          tip.scale.set(0.064, 0.05, 0.026);
+          rotor.add(blade, tip);
+        }
+        const hub = new T.Mesh(roundGeo, redTipMat);
+        hub.scale.setScalar(0.086);
+        rotor.add(hub);
+        living.add(rotor);
+        turbines.push({ rotor, speed: 1.35 + (idx % 3) * 0.22, phase: seed });
+      } else if (bid === 'wasserkraft') {
+        const [wx, wy, wz] = [0.4, 0.3, 0.1];
+        const wheel = new T.Group();
+        wheel.position.set(bx + wx, bh + wy, bz + wz);
+        for (let i = 0; i < 12; i++) {
+          const a = (i * Math.PI) / 6;
+          for (const side of [-0.085, 0.085]) {
+            if (i < 6) {
+              const spoke = new T.Mesh(boxGeo, woodMat);
+              spoke.position.set(side, 0, 0);
+              spoke.rotation.x = a;
+              spoke.scale.set(0.02, 0.56, 0.026);
+              wheel.add(spoke);
+            }
+            const rim = new T.Mesh(boxGeo, barkMat);
+            rim.position.set(side, 0.27 * Math.cos(a), 0.27 * Math.sin(a));
+            rim.rotation.x = a;
+            rim.scale.set(0.022, 0.03, 0.146);
+            wheel.add(rim);
+          }
+          const paddle = new T.Mesh(boxGeo, woodMat);
+          paddle.position.set(0, 0.285 * Math.cos(a), 0.285 * Math.sin(a));
+          paddle.rotation.x = a;
+          paddle.scale.set(0.19, 0.085, 0.014);
+          wheel.add(paddle);
+        }
+        living.add(wheel);
+        wheels.push({ group: wheel, speed: 1.25 + (idx % 2) * 0.25, phase: seed });
+        for (let k = 0; k < (compact ? 2 : 3); k++) {
+          const smat = new T.MeshBasicMaterial({
+            color: '#eafaff',
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+          });
+          livingDisposables.push(smat);
+          const smesh = new T.Mesh(puffTinyGeo, smat);
+          living.add(smesh);
+          wheelSprays.push({
+            mesh: smesh,
+            mat: smat,
+            bx: bx + wx + (k - 1) * 0.055,
+            by: bh + 0.04,
+            bz: bz + wz + 0.18,
+            phase: (seed + k / 3) % 1,
+            speed: 0.9,
+          });
+        }
+      } else if (bid === 'klaerwerk_upgrade') {
+        [
+          [-0.31, -0.23],
+          [0.31, -0.23],
+          [0, 0.32],
+        ].forEach(([ox, oz], k) => {
+          const arm = new T.Group();
+          arm.position.set(bx + ox, bh + 0.285, bz + oz);
+          const bridge = new T.Mesh(boxGeo, steelDarkMat);
+          bridge.scale.set(0.56, 0.022, 0.07);
+          arm.add(bridge);
+          for (const side of [-1, 1]) {
+            const rail = new T.Mesh(boxGeo, steelLightMat);
+            rail.position.set(0, 0.04, side * 0.03);
+            rail.scale.set(0.56, 0.01, 0.008);
+            arm.add(rail);
+          }
+          const drive = new T.Mesh(boxGeo, steelLightMat);
+          drive.position.set(0, 0.03, 0);
+          drive.scale.set(0.07, 0.06, 0.06);
+          arm.add(drive);
+          living.add(arm);
+          scrapers.push({
+            group: arm,
+            speed: (0.28 + k * 0.06) * (k === 1 ? -1 : 1),
+            phase: seed + ox * 3,
+          });
+        });
+      } else if (bid === 'natura_zentrum' || bid === 'oeko_tourismus' || bid === 'besucherzentrum') {
+        const hex = bid === 'oeko_tourismus' ? '#dc8b24' : bid === 'natura_zentrum' ? '#267853' : '#175c99';
+        const geo = flagGeoBase.clone();
+        livingDisposables.push(geo);
+        const mesh = new T.Mesh(geo, getFlagMat(hex));
+        mesh.position.set(bx + 0.46, bh + 0.66, bz + 0.36);
+        const base = new Float32Array(geo.attributes.position.array as Float32Array);
+        living.add(mesh);
+        flags.push({ mesh, base, phase: seed, speed: 3.1 + (idx % 3) * 0.35 });
+      } else if (bid === 'campingplatz') {
+        const outer = new T.Mesh(flameGeo, outerFlameMat);
+        outer.position.set(bx + 0.02, bh + 0.1, bz + 0.02);
+        const inner = new T.Mesh(flameGeo, innerFlameMat);
+        inner.position.set(bx + 0.02, bh + 0.085, bz + 0.02);
+        inner.scale.set(0.56, 0.72, 0.56);
+        living.add(outer, inner);
+        flames.push({ outer, inner, phase: seed });
+        for (let k = 0; k < 2; k++) {
+          const smat = new T.MeshBasicMaterial({
+            color: '#ebe7de',
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+          });
+          livingDisposables.push(smat);
+          const smesh = new T.Mesh(puffTinyGeo, smat);
+          living.add(smesh);
+          smokePuffs.push({
+            mesh: smesh,
+            mat: smat,
+            bx: bx + 0.02,
+            by: bh + 0.16,
+            bz: bz + 0.02,
+            phase: (seed + k * 0.5) % 1,
+            speed: 0.28,
+            rise: 0.58,
+            spread: 1.45,
+            driftX: 0.22,
+            baseScale: 0.55,
+            maxOpacity: 0.42,
+          });
+        }
+      } else if (bid === 'rurtalbahn_halt') {
+        const mat = new T.MeshBasicMaterial({
+          color: '#ffe985',
+          transparent: true,
+          opacity: 0.85,
+          depthWrite: false,
+        });
+        const lanternMat = new T.MeshBasicMaterial({
+          color: '#ffefc2',
+          transparent: true,
+          opacity: 0.72,
+          depthWrite: false,
+        });
+        livingDisposables.push(mat, lanternMat);
+        for (const side of [-1, 1]) {
+          for (const zOff of [0.13, 0.33]) {
+            const bulb = new T.Mesh(headLightGeo, mat);
+            bulb.position.set(bx + 0.05 + side * 0.514, bh + 0.18, bz + zOff);
+            living.add(bulb);
+          }
+        }
+        const lantern = new T.Mesh(headLightGeo, lanternMat);
+        lantern.position.set(bx, bh + 0.43, bz - 0.25);
+        lantern.scale.setScalar(1.2);
+        living.add(lantern);
+        railLights.push({ mat, lanternMat, phase: seed });
+      } else if (bid === 'solarpark') {
+        const g = new T.Group();
+        const mat = new T.MeshBasicMaterial({
+          color: '#eaf7ff',
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+          side: T.DoubleSide,
+        });
+        livingDisposables.push(mat);
+        for (let row = -1; row <= 1; row++) {
+          const strip = new T.Mesh(sheenGeo, mat);
+          strip.position.set(bx, bh + 0.242, bz + row * 0.39 + 0.029);
+          strip.rotation.x = -Math.PI / 2 + 0.56;
+          g.add(strip);
+        }
+        living.add(g);
+        solarGlints.push({ mat, group: g, phase: seed, baseZ: 0 });
+      } else if (bid === 'insektenhotel') {
+        const count = compact ? 2 : 3;
+        for (let k = 0; k < count; k++) {
+          const bmat = butterflyMats[(idx + k) % butterflyMats.length];
+          const bf = new T.Group();
+          const left = new T.Mesh(wingTinyGeo, bmat);
+          left.position.set(-0.029, 0, 0);
+          const right = new T.Mesh(wingTinyGeo, bmat);
+          right.position.set(0.029, 0, 0);
+          bf.add(left, right);
+          bf.scale.setScalar(0.95);
+          living.add(bf);
+          pollinators.push({
+            group: bf,
+            left,
+            right,
+            cx: bx + (k - 1) * 0.22,
+            cy: bh + 0.28 + (k % 2) * 0.08,
+            cz: bz + 0.34,
+            phase: seed + k * 2.1,
+            speed: 1.45 + k * 0.28,
+          });
+        }
+      } else if (bid === 'eisvogel_nist') {
+        const kf = new T.Group();
+        const body = new T.Mesh(fisherBodyGeo, fisherBlueMat);
+        const breast = new T.Mesh(fisherBodyGeo, fisherOrangeMat);
+        breast.position.set(0, -0.012, 0.015);
+        breast.scale.set(0.84, 0.65, 0.72);
+        const left = new T.Mesh(fisherWingGeo, fisherBlueMat);
+        left.position.set(-0.06, 0.01, 0);
+        const right = new T.Mesh(fisherWingGeo, fisherBlueMat);
+        right.position.set(0.06, 0.01, 0);
+        kf.add(body, breast, left, right);
+        living.add(kf);
+        kingfishers.push({ group: kf, left, right, px: bx + 0.14, py: bh + 0.72, pz: bz, phase: seed });
+      } else if (bid === 'kanuverleih') {
+        const c = new T.Group();
+        const hull = new T.Mesh(roundGeo, canoeMat);
+        hull.scale.set(0.4, 0.075, 0.085);
+        hull.rotation.y = 0.25;
+        const inner = new T.Mesh(roundGeo, cockpitMat);
+        inner.position.set(0, 0.043, 0);
+        inner.scale.set(0.25, 0.036, 0.052);
+        inner.rotation.y = 0.25;
+        c.add(hull, inner);
+        for (const k of [-0.1, 0.1]) {
+          const seat = new T.Mesh(boxGeo, creamMat);
+          seat.position.set(k, 0.057, -k * 0.25);
+          seat.rotation.y = 0.25;
+          seat.scale.set(0.02, 0.012, 0.13);
+          c.add(seat);
+        }
+        c.position.set(bx + 0.33, bh + 0.085, bz + 0.47);
+        living.add(c);
+        bobCanoes.push({ group: c, baseY: bh + 0.085, phase: seed });
+      }
+    });
+
+    // 6c. Cozy hearth smoke rising from town chimneys in autumn and winter.
+    if (season >= 2) {
+      const towns = allTiles
+        .filter((t) => t.terrain === 'Siedlung' && !t.buildingId)
+        .sort((a, b) => Number(!!placeAt(b.x, b.y)?.major) - Number(!!placeAt(a.x, a.y)?.major))
+        .slice(0, compact ? 5 : 9);
+      towns.forEach((t, i) => {
+        const [tx, tz] = center(t.x, t.y);
+        const th = level(t);
+        for (let k = 0; k < 2; k++) {
+          const smat = new T.MeshBasicMaterial({
+            color: winter ? '#f8fbff' : '#ece7de',
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+          });
+          livingDisposables.push(smat);
+          const smesh = new T.Mesh(puffTinyGeo, smat);
+          living.add(smesh);
+          smokePuffs.push({
+            mesh: smesh,
+            mat: smat,
+            bx: tx + 0.36,
+            by: th + 0.56,
+            bz: tz + 0.16,
+            phase: (i * 0.27 + k * 0.5) % 1,
+            speed: 0.19,
+            rise: 0.68,
+            spread: 1.8,
+            driftX: 0.3,
+            baseScale: 0.62,
+            maxOpacity: winter ? 0.46 : 0.32,
+          });
+        }
+      });
+    }
+
+    function animate(seconds: number) {
+      for (const p of plumes) {
+        const t = (seconds * p.speed + p.phase) % 1;
+        const drift = t * (mode === 'Vollbetrieb' ? 0.58 : 0.32);
+        const baseY = level(grid[FACTORY.y][FACTORY.x]) + 1.1;
+        p.mesh.position.set(
+          p.baseX + drift + Math.sin(seconds * 1.4 + p.phase * 6) * 0.04,
+          baseY + t * 0.92,
+          p.baseZ - drift * 0.35,
+        );
+        p.mesh.scale.setScalar(0.55 + t * 1.65);
+      }
+      for (const b of birds) {
+        const a = seconds * b.speed + b.phase;
+        const nx = b.cx + Math.cos(a) * b.rx;
+        const nz = b.cz + Math.sin(a) * b.rz;
+        const dx = -Math.sin(a) * b.rx * b.speed;
+        const dz = Math.cos(a) * b.rz * b.speed;
+        b.group.position.set(nx, b.y + Math.sin(seconds * 1.2 + b.phase) * 0.09, nz);
+        b.group.rotation.y = Math.atan2(dx, dz);
+        const flap = Math.sin(seconds * 7.5 + b.phase * 3) * 0.42;
+        b.left.rotation.z = flap;
+        b.right.rotation.z = -flap;
+      }
+      for (const r of ripples) {
+        const t = (seconds * r.speed + r.phase) % 1;
+        r.mesh.scale.setScalar(0.35 + t * r.maxScale);
+        r.mat.opacity = Math.sin(t * Math.PI) * 0.48 * (1 - t * 0.5);
+      }
+      for (const p of pools) {
+        const breath = Math.sin(seconds * 1.25 + p.phase);
+        const yOff = breath * p.amplitude;
+        p.mesh.position.y = p.baseY + yOff;
+        p.core.position.y = p.baseY + 0.002 + yOff;
+        p.ring.position.y = p.baseY + 0.005 + yOff;
+        const s = p.baseScale * (1 + breath * 0.045);
+        p.mesh.scale.setScalar(s);
+        p.core.scale.setScalar(s * (0.98 + breath * 0.03));
+        p.ring.scale.setScalar(s * (1.01 + (breath + 1) * 0.04));
+        p.ringMat.opacity = 0.4 + (breath + 1) * 0.16;
+      }
+      for (const w of backwaterWaves) {
+        const t = (seconds * w.speed + w.phase) % 1;
+        const ease = 1 - (1 - t) * (1 - t);
+        w.mesh.position.y = w.baseY + Math.sin(t * Math.PI) * 0.008;
+        w.mesh.scale.setScalar(w.minScale + (w.maxScale - w.minScale) * ease);
+        w.mat.opacity = Math.sin(t * Math.PI) * (1 - t * 0.45) * w.peakOpacity;
+      }
+      for (const fl of backwaterFlows) {
+        const t = (seconds * fl.speed + fl.phase) % 1;
+        const ease = t;
+        fl.mesh.position.set(
+          fl.ax + (fl.bx - fl.ax) * ease,
+          fl.ay + (fl.by - fl.ay) * ease + Math.sin(ease * Math.PI) * 0.014,
+          fl.az + (fl.bz - fl.az) * ease,
+        );
+        fl.mesh.scale.set(0.85 + Math.sin(ease * Math.PI) * 0.35, 1, 0.7 + ease * 0.55);
+        fl.mat.opacity = Math.sin(ease * Math.PI) * 0.62;
+      }
+      for (const pad of lilyPads) {
+        pad.mesh.position.y = pad.baseY + Math.sin(seconds * 1.55 + pad.phase) * 0.009;
+        pad.mesh.rotation.z = Math.sin(seconds * 1.1 + pad.phase) * 0.06;
+      }
+      for (const bv of beaverSwimmers) {
+        const a = seconds * bv.speed + bv.phase;
+        const nx = bv.cx + Math.cos(a) * bv.rx;
+        const nz = bv.cz + Math.sin(a) * bv.rz;
+        const dx = -Math.sin(a) * bv.rx;
+        const dz = Math.cos(a) * bv.rz;
+        bv.group.position.set(nx, bv.cy + Math.sin(seconds * 2.2 + bv.phase) * 0.008, nz);
+        bv.group.rotation.y = Math.atan2(dx, dz);
+        bv.tail.rotation.x = Math.sin(seconds * 6 + bv.phase) * 0.14;
+      }
+      // Upstream Atlantic salmon migration along the Rur spline (north -> south).
+      if (salmonRun.length && routePoints.length > 4) {
+        const span = livingOpts?.salmonHome ? 1 : 0.45;
+        const maxIdx = routePoints.length - 1;
+        const startIdx = maxIdx;
+        const endIdx = Math.floor(maxIdx * (1 - span));
+        for (const f of salmonRun) {
+          const progress = (seconds * f.speed + f.offset) % 1;
+          const idxF = startIdx + (endIdx - startIdx) * progress;
+          const i0 = Math.max(0, Math.min(maxIdx - 1, Math.floor(idxF)));
+          const frac = idxF - i0;
+          const [ax, az] = routePoints[i0 + 1];
+          const [bx, bz] = routePoints[i0];
+          const dirX = bx - ax;
+          const dirZ = bz - az;
+          const len = Math.hypot(dirX, dirZ) || 1;
+          const nx = -dirZ / len;
+          const nz = dirX / len;
+          const px = ax + dirX * (1 - frac) + nx * f.lane;
+          const pz = az + dirZ * (1 - frac) + nz * f.lane;
+
+          // Periodic breach arc above the waterline with splash ring on entry/exit.
+          const jumpCycle = (seconds * f.jumpFreq + f.jumpPhase) % 1;
+          const airborne = jumpCycle < 0.34 ? jumpCycle / 0.34 : -1;
+          const y = airborne >= 0 ? -0.02 + Math.sin(airborne * Math.PI) * 0.24 : -0.022;
+          const pitch = airborne >= 0 ? -Math.cos(airborne * Math.PI) * 0.72 : 0;
+
+          f.group.position.set(px, y, pz);
+          f.group.rotation.set(pitch, Math.atan2(dirX, dirZ), 0, 'YXZ');
+          f.group.visible = airborne >= 0 || Math.sin(seconds * 2.5 + f.jumpPhase) > -0.15;
+          f.tail.rotation.y = Math.sin(seconds * 13 + f.jumpPhase * 4) * 0.45;
+
+          const splashT =
+            jumpCycle >= 0.3 && jumpCycle < 0.62 ? (jumpCycle - 0.3) / 0.32 : -1;
+          if (splashT >= 0) {
+            f.splash.visible = true;
+            f.splash.position.set(px, 0.028, pz);
+            f.splash.scale.setScalar(0.55 + splashT * 1.9);
+            f.splashMat.opacity = (1 - splashT) * 0.78;
+          } else {
+            f.splash.visible = false;
+          }
+        }
+      }
+      // Leaping salmon/trout right over built fishways, ramps, oxbows, and hatcheries.
+      for (const j of passageJumpers) {
+        const cycle = (seconds * j.speed + j.phase) % 1;
+        const leap = cycle < 0.42 ? cycle / 0.42 : -1;
+        if (leap >= 0) {
+          const arc = Math.sin(leap * Math.PI);
+          const travel = (leap - 0.5) * 0.34;
+          const fx = j.x + Math.sin(j.yaw) * travel;
+          const fz = j.z + Math.cos(j.yaw) * travel;
+          j.group.visible = true;
+          j.group.position.set(fx, j.baseY + 0.035 + arc * 0.3, fz);
+          j.group.rotation.set(-Math.cos(leap * Math.PI) * 0.85, j.yaw, 0, 'YXZ');
+          j.tail.rotation.y = Math.sin(seconds * 16 + j.phase * 9) * 0.5;
+        } else {
+          j.group.visible = false;
+        }
+        const splashT = cycle >= 0.38 && cycle < 0.82 ? (cycle - 0.38) / 0.44 : -1;
+        if (splashT >= 0) {
+          const sx = j.x + Math.sin(j.yaw) * 0.17;
+          const sz = j.z + Math.cos(j.yaw) * 0.17;
+          j.splash.visible = true;
+          j.splash.position.set(sx, j.baseY + 0.045, sz);
+          j.splash.scale.setScalar(0.55 + splashT * 2.15);
+          j.splashMat.opacity = (1 - splashT) * 0.82;
+        } else {
+          j.splash.visible = false;
+        }
+      }
+      // Building animations (wind turbines, waterwheels, clarifiers, flags, fire, lights, pollinators).
+      for (const w of turbines) {
+        w.rotor.rotation.z = -(seconds * w.speed + w.phase);
+      }
+      for (const wh of wheels) {
+        if (wh.speed !== 0) wh.group.rotation.x = seconds * wh.speed + wh.phase;
+      }
+      for (const sp of wheelSprays) {
+        const t = (seconds * sp.speed + sp.phase) % 1;
+        sp.mesh.position.set(sp.bx + Math.sin(t * Math.PI) * 0.03, sp.by + t * 0.11, sp.bz + t * 0.22);
+        sp.mesh.scale.setScalar(0.55 + t * 1.15);
+        sp.mat.opacity = Math.sin(t * Math.PI) * 0.56;
+      }
+      for (const sc of scrapers) {
+        sc.group.rotation.y = seconds * sc.speed + sc.phase;
+      }
+      for (const fl of flags) {
+        fl.mesh.rotation.y = 0.2 + Math.sin(seconds * 1.45 + fl.phase) * 0.22;
+        const pos = fl.mesh.geometry.attributes.position as T.BufferAttribute;
+        for (let i = 0; i < pos.count; i++) {
+          const bx = fl.base[i * 3];
+          const by = fl.base[i * 3 + 1];
+          const factor = bx / 0.19;
+          pos.setZ(i, Math.sin(seconds * fl.speed * 1.7 + fl.phase - factor * 4.5 + by * 6) * 0.028 * factor);
+        }
+        pos.needsUpdate = true;
+      }
+      for (const fm of flames) {
+        const flicker = Math.sin(seconds * 14 + fm.phase * 5) * 0.14 + Math.cos(seconds * 23 + fm.phase * 3) * 0.09;
+        fm.outer.scale.set(1 - flicker * 0.35, 0.94 + flicker, 1 - flicker * 0.35);
+        fm.outer.rotation.z = Math.sin(seconds * 9 + fm.phase) * 0.16;
+        fm.inner.scale.set(0.56, 0.72 + flicker * 0.85, 0.56);
+        fm.inner.rotation.z = -Math.sin(seconds * 11 + fm.phase) * 0.12;
+      }
+      for (const sm of smokePuffs) {
+        const t = (seconds * sm.speed + sm.phase) % 1;
+        sm.mesh.position.set(
+          sm.bx + t * sm.driftX + Math.sin(seconds * 1.6 + sm.phase * 8) * 0.035,
+          sm.by + t * sm.rise,
+          sm.bz - t * sm.driftX * 0.4,
+        );
+        sm.mesh.scale.setScalar(sm.baseScale + t * sm.spread);
+        sm.mat.opacity = Math.sin(t * Math.PI) * sm.maxOpacity;
+      }
+      for (const rl of railLights) {
+        const pulse = 0.72 + Math.sin(seconds * 2.8 + rl.phase) * 0.24;
+        rl.mat.opacity = pulse;
+        rl.lanternMat.opacity = 0.58 + Math.sin(seconds * 1.9 + rl.phase * 1.7) * 0.22;
+      }
+      for (const sg of solarGlints) {
+        const sweep = (seconds * 0.22 + sg.phase * 0.31) % 1;
+        sg.mat.opacity = Math.max(0, Math.sin(sweep * Math.PI * 2 - 1.1)) * 0.22;
+      }
+      for (const po of pollinators) {
+        const a = seconds * po.speed + po.phase;
+        po.group.position.set(
+          po.cx + Math.sin(a) * 0.19,
+          po.cy + Math.sin(a * 2.3) * 0.055,
+          po.cz + Math.sin(a * 2) * 0.09,
+        );
+        po.group.rotation.y = Math.atan2(Math.cos(a) * 0.19, Math.cos(a * 2) * 0.18);
+        const flap = Math.sin(seconds * 22 + po.phase * 5) * 0.85;
+        po.left.rotation.z = flap;
+        po.right.rotation.z = -flap;
+      }
+      for (const kf of kingfishers) {
+        const cycle = (seconds * 0.24 + kf.phase) % 1;
+        if (cycle < 0.48) {
+          kf.group.position.set(kf.px, kf.py, kf.pz);
+          kf.group.rotation.set(0, Math.sin(seconds * 1.1 + kf.phase) * 0.35, 0);
+          kf.left.rotation.z = -0.5;
+          kf.right.rotation.z = 0.5;
+        } else {
+          const u = (cycle - 0.48) / 0.52;
+          const a = u * Math.PI * 2;
+          const r = Math.sin(u * Math.PI) * 0.55;
+          const nx = kf.px + Math.sin(a) * r;
+          const nz = kf.pz + (1 - Math.cos(a)) * 0.42 * r;
+          const ny = kf.py + Math.sin(u * Math.PI) * 0.22;
+          kf.group.position.set(nx, ny, nz);
+          kf.group.rotation.set(0, a + Math.PI / 2, 0);
+          const flap = Math.sin(seconds * 26 + kf.phase * 4) * 0.72;
+          kf.left.rotation.z = flap;
+          kf.right.rotation.z = -flap;
+        }
+      }
+      for (const bc of bobCanoes) {
+        bc.group.position.y = bc.baseY + Math.sin(seconds * 1.9 + bc.phase) * 0.014;
+        bc.group.rotation.z = Math.sin(seconds * 1.45 + bc.phase * 1.3) * 0.045;
+        bc.group.rotation.x = Math.cos(seconds * 1.15 + bc.phase) * 0.025;
+      }
+    }
+    return {
+      group: living,
+      animate,
+      dispose() {
+        for (const item of livingDisposables) item.dispose();
+      },
+    };
+  }
+  /** What the living layer depends on, apart from the look of the tiles. */
+  const moodOf = () =>
+    [mode, livingOpts?.salmonHome, livingOpts?.wildlife, ...grid.flat().map((t) => t.impound ?? 0)].join();
+  let mood = moodOf();
+  let alive = premium ? enliven() : undefined;
+  if (alive) group.add(alive.group);
+
   const frustum = new T.Frustum();
   const projection = new T.Matrix4();
   return {
     group,
     water,
-    /** Shows another state of the same valley. Only tiles that look different and their neighbours are rebuilt. */
-    update(next: TileData[][], nextMode: GameStats['paperFactoryMode']) {
+    /**
+     * Shows another state of the same valley. Only tiles that look different and their neighbours are rebuilt.
+     * Returns the replaced living layer: dispose of it after the next picture, or its shaders get compiled again.
+     */
+    update(next: TileData[][], nextMode: GameStats['paperFactoryMode'], nextLife = livingOpts) {
       grid = next;
       mode = nextMode;
+      livingOpts = nextLife;
       const tiles = grid.flat();
       const looks = tiles.map(lookOf);
       const changed = new Set<number>();
@@ -846,9 +2069,20 @@ export function landscape(
         }
         plots[i] = plot;
       }
-      if (!changed.size) return;
-      fill(stale);
-      fieldMap?.paint(plots, areaOf(patches));
+      if (changed.size) {
+        fill(stale);
+        fieldMap?.paint(plots, areaOf(patches));
+      }
+      const past = alive;
+      if (!past || (!changed.size && mood === moodOf())) return;
+      mood = moodOf();
+      alive = enliven();
+      group.remove(past.group);
+      group.add(alive.group);
+      return past;
+    },
+    animate(seconds: number) {
+      alive?.animate(seconds);
     },
     cull(camera: T.Camera, shadows: boolean) {
       // Off-screen trees can cast visible shadows. Keep them for shadow refreshes.
@@ -857,15 +2091,19 @@ export function landscape(
         projection.multiplyMatrices(camera.projectionMatrix, camera.matrixWorldInverse);
         frustum.setFromProjectionMatrix(projection);
       }
-      for (const batch of group.children as T.InstancedMesh[]) {
+      for (const batch of group.children) {
+        if (!(batch instanceof T.InstancedMesh)) continue;
         batch.visible = shadows || frustum.intersectsBox(batch.boundingBox!);
       }
     },
     dispose() {
-      for (const child of group.children as T.InstancedMesh[]) {
-        child.geometry.dispose();
-        child.dispose();
+      for (const child of group.children) {
+        if (child instanceof T.InstancedMesh) {
+          child.geometry.dispose();
+          child.dispose();
+        }
       }
+      alive?.dispose();
       matte.dispose();
       ground.dispose();
       groundDepth.dispose();

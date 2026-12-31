@@ -15,7 +15,7 @@ export function measureShapes(smooth = false) {
 }
 
 // Local tile coordinates, shared by the instanced landscape, thumbnails and placement mesh.
-export function drawMeasure(id: string, add: Part, wet: boolean, winter = false) {
+export function drawMeasure(id: string, add: Part, wet: boolean, winter = false, animated = false) {
   const wood = '#865337',
     cream = '#fff2ca',
     water = '#37a7bc';
@@ -165,14 +165,30 @@ export function drawMeasure(id: string, add: Part, wet: boolean, winter = false)
         }
       break;
     case 'biber_station':
-      add('round', '#795135', 0, 0.086, 0, 0.45, 0.25, 0.42);
+      // Backed-up retention pond behind a timber dam ridge.
+      add('disk', water, -0.1, 0.018, -0.14, 0.56, 0.036, 0.46);
+      for (let i = 0; i < 6; i++)
+        add(
+          'stem',
+          i % 2 ? '#8d623c' : wood,
+          -0.32 + i * 0.125,
+          0.06,
+          0.22 - Math.abs(i - 2.5) * 0.03,
+          0.042,
+          0.24,
+          0.042,
+          0.3,
+          Math.PI / 2,
+          0.14 * (i - 2.5),
+        );
+      add('round', '#795135', 0.08, 0.086, -0.02, 0.42, 0.24, 0.39);
       for (let i = 0; i < 15; i++)
         add(
           'stem',
           i % 2 ? '#b57c42' : wood,
-          0.25 * Math.sin(i * 2.4),
+          0.08 + 0.24 * Math.sin(i * 2.4),
           0.18,
-          0.25 * Math.cos(i * 2.4),
+          -0.02 + 0.24 * Math.cos(i * 2.4),
           0.04,
           0.59,
           0.045,
@@ -181,6 +197,7 @@ export function drawMeasure(id: string, add: Part, wet: boolean, winter = false)
           -0.8,
         );
       reeds(0.46, -0.2);
+      reeds(-0.42, -0.26);
       break;
     case 'lachs_zucht':
     case 'klaerwerk_upgrade':
@@ -193,7 +210,7 @@ export function drawMeasure(id: string, add: Part, wet: boolean, winter = false)
         add('disk', water, x, 0.25, z, 0.235, 0.034, 0.235);
         if (id === 'lachs_zucht')
           for (let i = -1; i <= 1; i++) add('rock', '#ff8253', x + i * 0.09, 0.28, z, 0.027, 0.02, 0.105, i);
-        else {
+        else if (!animated) {
           // Scraper bridge with railing and drive.
           add('box', '#605e58', x, 0.285, z, 0.56, 0.022, 0.07, x * 3);
           for (const side of [-1, 1])
@@ -240,7 +257,7 @@ export function drawMeasure(id: string, add: Part, wet: boolean, winter = false)
         );
       add('box', '#be593a', 0, 0.59, 0, 0.74, 0.07, 0.42, 0, 0, 0.15);
       if (id === 'eisvogel_nist') {
-        add('round', '#008bd1', 0.14, 0.72, 0, 0.094, 0.12, 0.1);
+        if (!animated) add('round', '#008bd1', 0.14, 0.72, 0, 0.094, 0.12, 0.1);
         reeds(-0.45, 0.14);
       } else
         for (let i = -3; i <= 3; i++)
@@ -255,41 +272,44 @@ export function drawMeasure(id: string, add: Part, wet: boolean, winter = false)
         // Undershot wheel: hub, spokes, two rims and paddles.
         const [wx, wy, wz] = [0.4, 0.3, 0.1];
         add('disk', '#605e58', wx, wy, wz, 0.035, 0.32, 0.035, 0, Math.PI / 2);
-        for (let i = 0; i < 12; i++) {
-          const a = (i * Math.PI) / 6;
-          for (const side of [-0.085, 0.085]) {
-            if (i < 6) add('box', wood, wx + side, wy, wz, 0.02, 0.56, 0.026, 0, 0, a);
+        if (!animated) {
+          for (let i = 0; i < 12; i++) {
+            const a = (i * Math.PI) / 6;
+            for (const side of [-0.085, 0.085]) {
+              if (i < 6) add('box', wood, wx + side, wy, wz, 0.02, 0.56, 0.026, 0, 0, a);
+              add(
+                'box',
+                '#b57c42',
+                wx + side,
+                wy + 0.27 * Math.cos(a),
+                wz + 0.27 * Math.sin(a),
+                0.022,
+                0.03,
+                0.146,
+                0,
+                0,
+                a,
+              );
+            }
             add(
               'box',
-              '#b57c42',
-              wx + side,
-              wy + 0.27 * Math.cos(a),
-              wz + 0.27 * Math.sin(a),
-              0.022,
-              0.03,
-              0.146,
+              wood,
+              wx,
+              wy + 0.285 * Math.cos(a),
+              wz + 0.285 * Math.sin(a),
+              0.19,
+              0.085,
+              0.014,
               0,
               0,
               a,
             );
           }
-          add(
-            'box',
-            wood,
-            wx,
-            wy + 0.285 * Math.cos(a),
-            wz + 0.285 * Math.sin(a),
-            0.19,
-            0.085,
-            0.014,
-            0,
-            0,
-            a,
-          );
         }
         for (const side of [-1, 1]) add('box', '#beb39c', wx + side * 0.14, 0.17, wz, 0.045, 0.32, 0.11);
       } else
         ['#df4d25', '#ffbf21', '#175c99'].forEach((c, i) => {
+          if (animated && i === 2) return;
           const z = i * 0.21 + 0.05;
           add('round', c, 0.33, 0.085, z, 0.4, 0.075, 0.085, 0.25);
           add('round', '#43372f', 0.33, 0.128, z, 0.25, 0.036, 0.052, 0.25);
@@ -389,13 +409,15 @@ export function drawMeasure(id: string, add: Part, wet: boolean, winter = false)
       add('box', '#d74e27', 0, 0.77, 0, 0.092, 0.03, 0.092, 0.4);
       add('box', cream, 0, 1.01, -0.02, 0.1, 0.1, 0.24);
       add('box', '#b1b8bb', 0, 1.07, -0.09, 0.05, 0.03, 0.06);
-      for (let i = 0; i < 3; i++) {
-        const a = i * 2.094 + 0.3;
-        // Blades taper towards the tip.
-        add('stem', '#fff', -0.28 * Math.sin(a), 1 + 0.28 * Math.cos(a), 0.12, 0.042, 0.54, 0.014, 0, a);
-        add('box', '#d74e27', -0.5 * Math.sin(a), 1 + 0.5 * Math.cos(a), 0.12, 0.064, 0.05, 0.026, 0, a);
+      if (!animated) {
+        for (let i = 0; i < 3; i++) {
+          const a = i * 2.094 + 0.3;
+          // Blades taper towards the tip.
+          add('stem', '#fff', -0.28 * Math.sin(a), 1 + 0.28 * Math.cos(a), 0.12, 0.042, 0.54, 0.014, 0, a);
+          add('box', '#d74e27', -0.5 * Math.sin(a), 1 + 0.5 * Math.cos(a), 0.12, 0.064, 0.05, 0.026, 0, a);
+        }
+        add('round', '#d74e27', 0, 1, 0.12, 0.086, 0.086, 0.086);
       }
-      add('round', '#d74e27', 0, 1, 0.12, 0.086, 0.086, 0.086);
       break;
     case 'intensiv_farm':
       for (let i = -4; i <= 4; i++)
@@ -433,17 +455,18 @@ export function drawMeasure(id: string, add: Part, wet: boolean, winter = false)
       for (let i = -3; i <= 3; i++) add('box', wood, -0.06 + i * 0.085, 0.052, 0.47, 0.008, 0.006, 0.24);
       rail(-0.06, 0.585, 0.62, 'x', wood, 0.12, 0.05);
       add('stem', '#b1b8bb', 0.46, 0.38, 0.36, 0.014, 0.76, 0.014);
-      add(
-        'box',
-        id === 'oeko_tourismus' ? '#dc8b24' : id === 'natura_zentrum' ? '#267853' : '#175c99',
-        0.55,
-        0.66,
-        0.36,
-        0.17,
-        0.12,
-        0.01,
-        0.2,
-      );
+      if (!animated)
+        add(
+          'box',
+          id === 'oeko_tourismus' ? '#dc8b24' : id === 'natura_zentrum' ? '#267853' : '#175c99',
+          0.55,
+          0.66,
+          0.36,
+          0.17,
+          0.12,
+          0.01,
+          0.2,
+        );
       if (id === 'besucherzentrum') add('box', '#beb39c', 0.42, 0.012, 0.18, 0.14, 0.02, 0.5, 0.3);
       else tree(0.4, -0.24, id === 'natura_zentrum' ? 1.3 : 0.85);
       tree(-0.46, -0.27, 0.8);

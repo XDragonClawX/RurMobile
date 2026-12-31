@@ -129,6 +129,19 @@ test('Das Baumenü lässt sich am Handy aufziehen und wegziehen', async ({ page 
     ratio: 0.99,
   });
 });
+test('Die Eingabetaste zeigt erst die Vorschau und baut beim zweiten Druck', async ({ page }) => {
+  await page.goto('http://127.0.0.1:3000');
+  await enter(page);
+  await page.getByTitle('Missionen').click();
+  await page.locator('article').filter({ hasText: 'Mikroschadstoffe drosseln' }).getByRole('button').click();
+  const map = page.locator('canvas[tabindex]');
+  await map.press('Enter');
+  await expect(page.getByRole('dialog')).toContainText('25 € → 17 €');
+  await expect(page.getByTitle('Budget').locator('b')).toHaveText('25 €');
+  await map.press('Enter');
+  await expect(page.getByTitle('Budget').locator('b')).toHaveText('17 €');
+});
+
 test('Mission führt ins richtige Flusssegment, Bauen bleibt optional', async ({ page }) => {
   await page.setViewportSize({ width: 390, height: 844 });
   await page.goto('http://127.0.0.1:3000');

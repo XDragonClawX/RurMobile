@@ -251,7 +251,7 @@ for (const [width, height] of [
       /2040\s*offen/,
     ]);
     await expect(sheet.locator('.rur-stars')).toContainText('Nicht mehr möglich');
-    await expect(sheet.locator('.mission-link')).toHaveCount(4);
+    await expect(sheet.locator('article:not(.species-card) .mission-link')).toHaveCount(4);
     for (const el of [sheet.locator('section'), sheet.locator('.rur-stages')])
       expect(await el.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
     // Undo gives the quarter and the lost acceptance back.

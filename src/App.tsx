@@ -1,4 +1,4 @@
-﻿/**
+/**
  * @license
  * SPDX-License-Identifier: Apache-2.0
  */
@@ -39,6 +39,7 @@ import { clearSave, hasOldSave, loadGame, saveGame, type Rolls } from './save';
 import { reach, START } from './rurtal';
 import { seasonYear } from './seasons';
 import {
+  beaverFloodStats,
   choiceAvailable,
   continuityScore,
   createGrid,
@@ -98,6 +99,8 @@ export default function App() {
   const [activeOverlay, setActiveOverlay] = useState<'none' | 'wrrl' | 'ffh' | 'flood'>('none');
 
   const [series, setSeries] = useState(false);
+  const [instantBuild, setInstantBuild] = useState(false);
+  const [lastBuilt, setLastBuilt] = useState<{ gx: number; gy: number; at: number } | null>(null);
   const [selectedBuilding, setSelectedBuilding] = useState<BuildingType | null>(null);
 
   // Undo Cache Stack
@@ -169,6 +172,7 @@ export default function App() {
   const saveFailed = useRef(false);
   /** Undo keeps these. Otherwise it would be a way to get rid of bad events. */
   const rolls = useRef<Rolls>({});
+  const speciesMilestones = useRef<Record<string, number>>({});
   const started = ownsSave.current || stats.round > 1 || undoHistory.length > 0;
   const openMenu = () => {
     setSelectedBuilding(null);
@@ -193,6 +197,8 @@ export default function App() {
     setSelectedCardId(null);
     setSelectedBuilding(null);
     setSeries(false);
+    setLastBuilt(null);
+    speciesMilestones.current = {};
     setResearchNodes(RESEARCH_TECH_TREE);
     setSpeciesList(BIOTOP_SPECIES);
     setQuests(STAKEHOLDER_QUESTS_DATA);
@@ -330,6 +336,34 @@ export default function App() {
     });
 
     setSpeciesList(updatedSpecies);
+
+    // Celebrate strong species milestones once the player has started acting.
+    if (stats.round > 1 || undoHistory.length > 0) {
+      const gained: string[] = [];
+      for (const sp of updatedSpecies) {
+        if (sp.locked) continue;
+        const clean = sp.name.replace(' 🔒', '').split(' /')[0];
+        const tier = sp.pct >= 100 ? 100 : sp.pct >= 75 ? 75 : 0;
+        const prev = speciesMilestones.current[clean] ?? 0;
+        if (tier > prev) {
+          speciesMilestones.current[clean] = tier;
+          if (tier === 100) gained.push(`${clean} (100 %)`);
+          else if (tier === 75) gained.push(`${clean} (≥ 75 %)`);
+        }
+      }
+      if (gained.length && !pendingFeedback) {
+        setNotice('Artenbestand gestärkt: ' + gained.join(', '));
+      }
+    } else {
+      const seed: Record<string, number> = {};
+      for (const sp of updatedSpecies) {
+        if (!sp.locked) {
+          const clean = sp.name.replace(' 🔒', '').split(' /')[0];
+          seed[clean] = sp.pct >= 100 ? 100 : sp.pct >= 75 ? 75 : 0;
+        }
+      }
+      speciesMilestones.current = seed;
+    }
 
     // In the story she asked for this call.
     if (!stats.salmonHome && updatedSpecies.some((sp) => sp.name.includes('Lachs') && !sp.locked)) {
@@ -491,6 +525,35 @@ export default function App() {
       return false;
     }
     const { cost, refund, target, changes } = result;
+    if (instantBuild) {
+      recordUndo();
+      setGrid(result.next);
+      setStats((prev) => ({ ...prev, ...changes }));
+      const rotated = rotateActionCard(cards, activeBuildCard.id);
+      setCards(rotated);
+      const strength = rotated.find((c) => c.id === activeBuildCard.id)!.strength;
+      const { stats: projected } = settleQuests(quests, result.next, { ...stats, ...changes });
+      const repeat =
+        series &&
+        buildingPrice(building, strength, researchNodes, result.next).cost <= projected.budget;
+      setLastBuilt({ gx, gy, at: Date.now() });
+      const passBefore = stats.continuity;
+      const passAfter = continuityScore(result.next);
+      const summary = [
+        `${building.name} errichtet`,
+        `−${cost} €` + (refund ? ` (+${refund} € Rabatt)` : ''),
+        passAfter > passBefore ? `Durchgängigkeit +${passAfter - passBefore} %` : '',
+      ]
+        .filter(Boolean)
+        .join(' · ');
+      setNotice(summary);
+      if (!repeat) {
+        setSelectedBuilding(null);
+        setSelectedCardId(null);
+        setSeries(false);
+      }
+      return true;
+    }
     const { surcharge, strDiscount, researchDiscount } = buildingPrice(
       building, activeBuildCard.strength, researchNodes, grid,
     );
@@ -525,6 +588,19 @@ export default function App() {
       (t) => t.terrain === 'Water' && result.next[t.y][t.x].wrrl_quality < t.wrrl_quality,
     );
     if (improved.length) details.push({ label: 'Nachbarfelder mit besserer Güte', value: String(improved.length) });
+    if (building.id === 'biber_station') {
+      const riskOrder = ['Niedrig', 'Mittel', 'Hoch'];
+      const sheltered = result.next
+        .flat()
+        .filter((t) => riskOrder.indexOf(t.flood_risk) < riskOrder.indexOf(grid[t.y][t.x].flood_risk)).length;
+      delta('Rückstau vor Ort', cell.impound ?? 0, target.impound ?? 0);
+      delta('Feuchtigkeit vor Ort', cell.moisture, target.moisture);
+      details.push({
+        label: 'Lokal reduziertes Flutrisiko',
+        value: sheltered ? sheltered + (sheltered === 1 ? ' Feld sofort' : ' Felder sofort') : 'Wächst ab nächstem Quartal',
+        changeType: 'positive',
+      });
+    }
     const pass = continuityScore(result.next);
     delta('Durchgängigkeit', stats.continuity, pass);
     const goal = stageOf(stats).goals.continuity;
@@ -590,6 +666,7 @@ export default function App() {
       const { next, changes, target } = stagedAction.payload;
       setGrid(next);
       setStats((prev) => ({ ...prev, ...changes }));
+      setLastBuilt({ gx: target.x, gy: target.y, at: Date.now() });
       const rotated = rotateActionCard(cards, activeBuildCard.id);
       setCards(rotated);
       const strength = rotated.find((c) => c.id === activeBuildCard.id)!.strength;
@@ -728,6 +805,13 @@ export default function App() {
     });
     if (mode.researchPerRound)
       details.push({ label: 'Forschungspunkte', value: '+' + mode.researchPerRound, changeType: 'positive' });
+    const beaver = beaverFloodStats(turn.grid);
+    if (beaver.dams > 0 && beaver.protectedTiles > 0)
+      details.push({
+        label: 'Biber-Rückstau (Flutschutz)',
+        value: `${beaver.protectedTiles} Felder · Ø ${beaver.avgImpound} %`,
+        changeType: 'positive',
+      });
     // The report on a stage is long enough without these two.
     if (!stage) details.push(
       { label: 'CO₂-Ausstoß', value: co2Footprint + ' t', changeType: co2Footprint < 100 ? 'positive' : 'negative' },
@@ -785,6 +869,9 @@ export default function App() {
           confirming={pendingFeedback?.type === 'build'}
           series={series}
           toggleSeries={() => setSeries(!series)}
+          instantBuild={instantBuild}
+          toggleInstantBuild={() => setInstantBuild((v) => !v)}
+          lastBuilt={lastBuilt}
           building={selectedBuilding}
           activeCard={activeBuildCard}
           overlay={activeOverlay}

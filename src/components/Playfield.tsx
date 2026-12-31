@@ -30,10 +30,19 @@ import {
   ChevronDown,
   Flag,
   Repeat2,
+  Zap,
 } from 'lucide-react';
 import type { ActionCard, BuildingType, GameStats, Quest, ResearchNode, Species, TileData } from '../types';
 import { BALANCE, BUILDINGS_CATALOG, cardDiscount, getEffectiveCost } from '../gameData';
-import { inQuestArea, income, placementProblem, stageOf, terrainName, tileName } from '../rules';
+import {
+  beaverFloodStats,
+  inQuestArea,
+  income,
+  placementProblem,
+  stageOf,
+  terrainName,
+  tileName,
+} from '../rules';
 import { reach } from '../rurtal';
 import { SEASONS, seasonYear } from '../seasons';
 import { RurMap, type Flight } from './RurMap';
@@ -42,6 +51,7 @@ import { Brand } from './Brand';
 import { FishRamp, Flood } from './Icons';
 import { BuildCatalog, type Filter } from './BuildCatalog';
 import { Rules } from './Rules';
+import { SalmonCascade } from './SalmonCascade';
 import { useSheet } from './useSheet';
 import { Tour } from './Tour';
 import {
@@ -92,6 +102,9 @@ interface Props {
   confirming: boolean;
   series: boolean;
   toggleSeries: () => void;
+  instantBuild: boolean;
+  toggleInstantBuild: () => void;
+  lastBuilt: { gx: number; gy: number; at: number } | null;
   /** Identifies the running introduction to the first quarter, 0 without one. */
   tour: number;
   /** What the map shows while the story is told. */
@@ -411,6 +424,9 @@ export function Playfield(p: Props) {
           onNavigate={p.onNavigate}
           mode={s.paperFactoryMode}
           season={p.film?.season ?? s.season}
+          salmonHome={s.salmonHome}
+          wildlife={s.globalFfh}
+          lastBuilt={p.lastBuilt}
           activeOverlay={p.film ? 'none' : overlay}
           onSelectTile={(x, y) => {
             p.onSelect(x, y);
@@ -451,6 +467,12 @@ export function Playfield(p: Props) {
                 {k}
               </span>
             ))}
+            {overlay === 'flood' && (
+              <span>
+                <i style={{ background: '#42b6c8', border: '1px solid #d4fbff' }} />
+                Biber-Rückstau
+              </span>
+            )}
           </div>
         )}
         {building && !p.confirming && (
@@ -467,6 +489,9 @@ export function Playfield(p: Props) {
                 <small>{building.allowedTerrain?.map(terrainName).join(' · ')}</small>
               </span>
               <b>{cost(building)} €</b>
+            </button>
+            <button title="Direktbau" aria-pressed={p.instantBuild} onClick={p.toggleInstantBuild}>
+              <Zap />
             </button>
             <button title="Serienbau" aria-pressed={p.series} onClick={p.toggleSeries}>
               <Repeat2 />
@@ -527,8 +552,33 @@ export function Playfield(p: Props) {
                       {income[installed.id] && ' Einkommen nur einmal je Maßnahmentyp.'}
                     </p>
                   )}
+                  {installed &&
+                    ['fischpass', 'sohlgleite', 'altarm', 'lachs_zucht'].includes(installed.id) && (
+                      <SalmonCascade
+                        unlocked={s.salmonHome}
+                        continuity={s.continuity}
+                        variant="compact"
+                        caption={
+                          s.salmonHome
+                            ? 'Aktive Lachs-Passage über diese Stufe'
+                            : 'Fischaufstieg aktiv · Lachse folgen ab 60 % Durchgängigkeit'
+                        }
+                      />
+                    )}
                   <Bar label="Biotopwert" value={t.ffh_value} />
                   <Bar label="Feuchtigkeit" value={t.moisture} color="#72d7fa" />
+                  {(t.impound ?? 0) > 0 && (
+                    <>
+                      <Bar label="Biber-Rückstau" value={t.impound ?? 0} color="#42b6c8" />
+                      <p className="hint">
+                        {t.buildingId === 'biber_station'
+                          ? 'Aktiver Biberdamm: staut Wasser auf und puffert Hochwasserspitzen im Umfeld.'
+                          : (t.impound ?? 0) >= 35
+                            ? 'Vom nahen Biber-Rückstau lokal gegen Hochwasser geschützt.'
+                            : 'Beginnender Rückstau — wächst mit jedem Quartal weiter.'}
+                      </p>
+                    </>
+                  )}
                   <p>
                     Güteklasse {t.wrrl_quality.toFixed(1).replace('.', ',')} · Flutrisiko: {t.flood_risk}
                   </p>
@@ -555,7 +605,9 @@ export function Playfield(p: Props) {
                 </>
               )}
               {panel === 'stats' && <StatsPanel stats={s} openFactory={() => setPanel('factory')} />}
-              {panel === 'factory' && <FactoryPanel stats={s} nodes={nodes} onMode={p.onMode} />}
+              {panel === 'factory' && (
+                <FactoryPanel stats={s} grid={p.grid} nodes={nodes} onMode={p.onMode} />
+              )}
               {panel === 'metric' && (
                 <MetricPanel
                   metric={metric}
@@ -595,15 +647,114 @@ export function Playfield(p: Props) {
                   <h3>Sterne</h3>
                   <Stars quests={p.quests} grid={p.grid} stats={s} />
                   <h3>Artenmonitoring</h3>
-                  {p.species.map((sp) => (
-                    <article key={sp.name}>
-                      <Bar
-                        label={sp.name.replace(' 🔒', '') + (sp.locked ? ' · Gesperrt' : '')}
-                        value={sp.pct}
-                      />
-                      <p>{sp.requirementsText}</p>
-                    </article>
-                  ))}
+                  {p.species.map((sp) => {
+                    const cells = p.grid.flat();
+                    const countId = (id: string) => cells.filter((c) => c.buildingId === id).length;
+                    const upper = cells.filter((c) => reach(c.y) === 'Oberlauf' && c.terrain === 'Water');
+                    const upperAvg = upper.reduce((sum, c) => sum + c.wrrl_quality, 0) / (upper.length || 1);
+                    const forestCount = cells.filter((c) => c.terrain === 'Auwald').length;
+                    const salmonResearch = nodes.some((n) => n.id === 'lachs_nrw' && n.unlocked);
+                    const beaverResearch = nodes.some((n) => n.id === 'biber_management' && n.unlocked);
+                    const zuchtBuilt = countId('lachs_zucht') > 0;
+                    const factoryClean = s.paperFactoryMode !== 'Vollbetrieb';
+                    const openCat = (cat: Filter) => {
+                      p.onAction('act_build');
+                      setFilter(cat);
+                      setSite(null);
+                      setPanel('build');
+                    };
+                    let factors: [string, boolean][] = [];
+                    let cta: [string, () => void] | null = null;
+                    let note: string | null = null;
+                    if (sp.name.includes('Bachforelle')) {
+                      factors = [
+                        ['Oberlauf-Güte < 2,5', upperAvg < 2.5],
+                        [`Kieslaichbetten (${countId('kiesbett')})`, countId('kiesbett') > 0],
+                      ];
+                      cta = ['Kieslaichbett anlegen', () => openCat('ecology')];
+                    } else if (sp.name.includes('Biber')) {
+                      const flood = beaverFloodStats(p.grid);
+                      factors = [
+                        [`Auwald (${forestCount}/5)`, forestCount >= 5],
+                        [`Biber-Station (${countId('biber_station')})`, countId('biber_station') > 0],
+                        ['Forschung Biber-Management', beaverResearch],
+                      ];
+                      if (flood.dams > 0) {
+                        note = `Rückstau-Schutz: ${flood.protectedTiles} Felder lokal entlastet (Ø ${flood.avgImpound} %)`;
+                      }
+                      cta = beaverResearch
+                        ? ['Biber-Schutz bauen', () => openCat('fauna')]
+                        : ['Technologien ansehen', () => setPanel('research')];
+                    } else if (sp.name.includes('Feuerfalter')) {
+                      factors = [
+                        [`Insektenhotels (${countId('insektenhotel')})`, countId('insektenhotel') > 0],
+                        [`Extensive Weiden (${countId('extensive_weide')})`, countId('extensive_weide') > 0],
+                      ];
+                      cta = ['Blühflächen planen', () => openCat('fauna')];
+                    } else if (sp.name.includes('Eisvogel')) {
+                      factors = [
+                        [`Nisthilfen (${countId('eisvogel_nist')})`, countId('eisvogel_nist') > 0],
+                        [`Ufer-Entfesselung (${countId('ufer_entfesselung')})`, countId('ufer_entfesselung') > 0],
+                      ];
+                      cta = ['Nisthilfe bauen', () => openCat('fauna')];
+                    } else if (sp.name.includes('Lachs')) {
+                      factors = [
+                        [`Durchgängigkeit (${s.continuity}/60 %)`, s.continuity >= 60],
+                        ['Forschung Lachsprogramm', salmonResearch],
+                        ['Lachs-Zuchtstation', zuchtBuilt],
+                        ['Fabrik nicht im Vollbetrieb', factoryClean],
+                      ];
+                      if (!sp.locked) {
+                        note = 'Wanderung aktiv: Lachse ziehen flussaufwärts über deine Fischpässe.';
+                      }
+                      cta = !factoryClean
+                        ? ['Fabrik umstellen', () => setPanel('factory')]
+                        : !salmonResearch
+                          ? ['Technologien ansehen', () => setPanel('research')]
+                          : s.continuity < 60
+                            ? ['Fischpass bauen', () => openCat('goal:continuity')]
+                            : !zuchtBuilt
+                              ? ['Zuchtstation bauen', () => openCat('fauna')]
+                              : null;
+                    }
+                    return (
+                      <article key={sp.name} className="species-card">
+                        <Bar
+                          label={sp.name.replace(' 🔒', '') + (sp.locked ? ' · Gesperrt' : '')}
+                          value={sp.pct}
+                        />
+                        <p>{sp.requirementsText}</p>
+                        {sp.name.includes('Lachs') && (
+                          <SalmonCascade
+                            unlocked={!sp.locked}
+                            continuity={s.continuity}
+                            variant="compact"
+                            caption={
+                              sp.locked
+                                ? `Durchgängigkeit: ${s.continuity} % / 60 %`
+                                : 'Lachswanderung aktiv über deine Kaskaden'
+                            }
+                          />
+                        )}
+                        {note && <p className="hint">{note}</p>}
+                        {factors.length > 0 && (
+                          <ul className="species-factors">
+                            {factors.map(([label, ok]) => (
+                              <li key={label} data-ok={ok || undefined}>
+                                {ok ? <Check aria-hidden /> : <span className="dot" aria-hidden />}
+                                {label}
+                              </li>
+                            ))}
+                          </ul>
+                        )}
+                        {cta && (
+                          <button className="mission-link" onClick={cta[1]}>
+                            {cta[0]} <ChevronRight size={15} />
+                          </button>
+                        )}
+                      </article>
+                    );
+                  })}
                 </>
               )}
               {panel === 'research' && (

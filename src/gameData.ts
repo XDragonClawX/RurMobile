@@ -209,8 +209,8 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     cost: 5,
     category: 'fauna',
     icon: '🦫',
-    description: 'Schafft Ruhezonen für den eurasischen Baumeister.',
-    effect: 'Biberbestand +20 Punkte.',
+    description: 'Schafft Ruhezonen für den eurasischen Baumeister mit wachsenden Rückstau-Dämmen.',
+    effect: 'Biberbestand +20 Punkte. Staut Wasser lokal an und senkt das Hochwasserrisiko im Umfeld.',
     allowedTerrain: ['Auwald', 'Wiese', 'Water'] as TerrainType[]
   },
   {
@@ -389,7 +389,7 @@ export const RESEARCH_TECH_TREE: ResearchNode[] = [
     cost: 5,
     unlocked: false,
     requirements: [],
-    effect: 'Biberbestand +10 Punkte. Voraussetzung für die Auen-Vitalisierung.',
+    effect: 'Biberbestand +10 Punkte, schnellerer & stärkerer Biber-Rückstau für lokalen Hochwasserschutz. Voraussetzung für die Auen-Vitalisierung.',
     progress: 0
   },
   {
