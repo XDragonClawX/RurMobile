@@ -24,10 +24,13 @@ export interface SavedGame {
   quests: Quest[];
   /** An event still waiting for an answer. */
   event: ClimateEvent | null;
+  rolls: Rolls;
 }
+/** What fate held for each quarter: whether an event strikes and which. Ending a quarter again changes nothing. */
+export type Rolls = Record<number, [number, number]>;
 
 /** Returns false if the browser refuses to store data. */
-export function saveGame({ grid, stats, cards, researchNodes, quests, event }: SavedGame) {
+export function saveGame({ grid, stats, cards, researchNodes, quests, event, rolls }: SavedGame) {
   // Names, prices and texts stay in gameData.ts, so later changes there also reach saved games.
   const data = {
     version: VERSION,
@@ -37,6 +40,7 @@ export function saveGame({ grid, stats, cards, researchNodes, quests, event }: S
     research: researchNodes.filter((n) => n.unlocked).map((n) => n.id),
     quests: quests.filter((q) => q.status === 'completed').map((q) => q.id),
     event: event?.id ?? null,
+    rolls,
   };
   try {
     localStorage.setItem(KEY, JSON.stringify(data));
@@ -65,6 +69,9 @@ const validTile = (t: TileData, x: number, y: number) =>
   (t.buildingId === null ||
     t.buildingId === 'factory' ||
     BUILDINGS_CATALOG.some((b) => b.id === t.buildingId));
+
+const validRoll = (roll: unknown) =>
+  Array.isArray(roll) && roll.length === 2 && roll.every((r) => typeof r === 'number' && r >= 0 && r < 1);
 
 function validStats(stats: GameStats) {
   const numbers = Object.entries(initialStats()).filter(([, value]) => typeof value === 'number');
@@ -123,6 +130,8 @@ export function loadGame(): SavedGame | null {
         data.quests.includes(q.id) ? { ...q, status: 'completed' } : q,
       ),
       event: CLIMATE_EVENTS_DATA.find((e) => e.id === data.event) ?? null,
+      // Older games have none yet.
+      rolls: Object.fromEntries(Object.entries<any>(data.rolls ?? {}).filter(([, r]) => validRoll(r))),
     };
   } catch {
     return null;

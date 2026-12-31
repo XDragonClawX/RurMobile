@@ -481,10 +481,43 @@
 }
 @media (max-height: 560px) {
   .game .rur-sheet.build {
-    width: min(560px, 66%);
+    width: clamp(300px, 46%, 400px);
   }
   .game .build section {
-    grid-template-columns: repeat(auto-fill, minmax(104px, 1fr));
+    grid-template-columns: minmax(0, 1fr);
+    gap: 6px;
+  }
+  /* Flat entries, so that at least two fit below the filters: picture, name and gains, price, star. */
+  .game .blueprint .rur-row {
+    display: grid;
+    grid-template-columns: 52px minmax(0, 1fr) auto;
+    align-items: center;
+    gap: 1px 8px;
+    padding: 4px 42px 4px 6px;
+    text-align: left;
+  }
+  .game .blueprint .rur-row > :is(img, svg) {
+    grid-row: 1 / span 2;
+  }
+  .blueprint strong {
+    align-self: end;
+    text-wrap: wrap;
+  }
+  .blueprint .gains {
+    grid-area: 2 / 2;
+    align-self: start;
+    margin: 0;
+  }
+  .blueprint .price {
+    grid-area: 1 / 3 / span 2;
+  }
+  .game .blueprint .rur-row small {
+    grid-area: 3 / 2 / auto / span 2;
+  }
+  .game .blueprint .pin {
+    height: 100%;
+    align-items: center;
+    padding: 0 12px;
   }
   .game .rur-actions button {
     font-size: 0.75rem;

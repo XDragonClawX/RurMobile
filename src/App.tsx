@@ -35,7 +35,7 @@ import { MainMenu } from './components/MainMenu';
 import { Intro } from './components/Intro';
 import { remember, seen } from './seen';
 import { SALMON_CALL, SCENES, stageCall, valleys } from './story';
-import { clearSave, hasOldSave, loadGame, saveGame } from './save';
+import { clearSave, hasOldSave, loadGame, saveGame, type Rolls } from './save';
 import { reach, START } from './rurtal';
 import { seasonYear } from './seasons';
 import {
@@ -167,6 +167,8 @@ export default function App() {
   /** False until this game may replace the stored one. */
   const ownsSave = useRef(false);
   const saveFailed = useRef(false);
+  /** Undo keeps these. Otherwise it would be a way to get rid of bad events. */
+  const rolls = useRef<Rolls>({});
   const started = ownsSave.current || stats.round > 1 || undoHistory.length > 0;
   const openMenu = () => {
     setSelectedBuilding(null);
@@ -181,6 +183,7 @@ export default function App() {
   const newGame = (difficulty: Difficulty) => {
     setTour(0);
     ownsSave.current = false;
+    rolls.current = {};
     setGrid(createGrid());
     setSelectedCoord({ gx: START.x, gy: START.y });
     setActiveOverlay('none');
@@ -200,6 +203,7 @@ export default function App() {
     closeMenu();
     if (!offer) return;
     ownsSave.current = true;
+    rolls.current = offer.rolls;
     // Whoever left during the first quarter gets the introduction again.
     setTour(offer.stats.round === 1 && !tourSeen() ? Date.now() : 0);
     setGrid(offer.grid);
@@ -379,7 +383,15 @@ export default function App() {
     // Opening the game is not a move yet and must not replace an older save.
     if (!ownsSave.current && stats.round === 1 && !undoHistory.length) return;
     ownsSave.current = true;
-    const saved = saveGame({ grid, stats, cards, researchNodes, quests, event: activeEvent });
+    const saved = saveGame({
+      grid,
+      stats,
+      cards,
+      researchNodes,
+      quests,
+      event: activeEvent,
+      rolls: rolls.current,
+    });
     if (!saved && !saveFailed.current)
       setNotice('Dein Browser blockiert den Speicher. Die Partie wird nicht gespeichert.');
     saveFailed.current = !saved;
@@ -663,6 +675,8 @@ export default function App() {
     const { climateRisk, co2Footprint } = turn.stats;
     setSelectedBuilding(null);
     setSelectedCardId(null);
+    // The report would only pause a notice of the old quarter. New ones follow after this.
+    setNotice('');
     setGrid(turn.grid);
     setStats(turn.stats);
     if (turn.over) return;
@@ -733,8 +747,9 @@ export default function App() {
       flavorText: `${stage ? 'Neue Ziele' : 'Ziele'} bis Ende ${next.year}: ${next.goals.water} % Gewässergüte, ${next.goals.continuity} % Durchgängigkeit und ${next.goals.acceptance} % Akzeptanz.`,
     });
 
-    if (eventStrikes(climateRisk, Math.random())) {
-      const event = pickEvent(turn.grid, turn.stats, Math.random());
+    const [strike, pick] = (rolls.current[stats.round] ??= [Math.random(), Math.random()]);
+    if (eventStrikes(climateRisk, strike)) {
+      const event = pickEvent(turn.grid, turn.stats, pick);
       setStats(rememberEvent(turn.stats, event.id));
       setActiveEvent(event);
     }

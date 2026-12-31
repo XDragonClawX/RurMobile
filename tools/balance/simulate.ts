@@ -6,7 +6,7 @@
  *   npm run balance -- 1000    more games
  *   npm run balance -- 300 hard    another level (easy, normal, hard, expert)
  *
- * Not modelled: undoing a quarter to reroll its event, and species scores (no effect on winning).
+ * Not modelled: species scores (no effect on winning).
  */
 import { pathToFileURL } from 'node:url';
 import {

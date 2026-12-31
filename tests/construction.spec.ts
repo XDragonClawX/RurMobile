@@ -244,3 +244,41 @@ test.describe('Bauen per Touch', () => {
     });
   }
 });
+
+for (const [width, height] of [
+  [667, 375],
+  [740, 360],
+  [844, 390],
+])
+  test(
+    'Das Baumenü lässt im Querformat die halbe Karte frei und zeigt ganze Einträge ' + width,
+    async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await page.goto('http://127.0.0.1:3000/?design=premium');
+      await enter(page);
+      await page.locator('.rur-actions').getByRole('button', { name: 'Bauen' }).click();
+      const catalog = page.locator('aside.build');
+      await expect(catalog.locator('img')).toHaveCount(BUILDINGS_CATALOG.length, { timeout: 15000 });
+      const map = (await page.locator('.rur-world').boundingBox())!;
+      const menu = (await catalog.boundingBox())!;
+      expect((menu.width * menu.height) / (map.width * map.height)).toBeLessThan(0.5);
+      const list = (await catalog.locator('section').boundingBox())!;
+      for (const i of [0, 1]) {
+        const row = catalog.locator('.rur-row').nth(i);
+        const box = (await row.boundingBox())!;
+        expect(box.y + box.height).toBeLessThanOrEqual(list.y + list.height + 1);
+        expect(box.height).toBeGreaterThanOrEqual(44);
+        await expect(row.locator('.price b')).toBeInViewport({ ratio: 0.99 });
+        // Neither the text nor the price may run under the star.
+        const star = (await catalog.locator('.pin svg').nth(i).boundingBox())!;
+        for (const part of ['strong', '.gains', '.price']) {
+          const text = (await row.locator(part).boundingBox())!;
+          const apart = text.x + text.width <= star.x + 1 || text.y >= star.y + star.height - 1;
+          expect(apart, part).toBe(true);
+        }
+      }
+      expect(
+        await catalog.locator('section').evaluate((el) => el.scrollWidth - el.clientWidth),
+      ).toBeLessThanOrEqual(1);
+    },
+  );

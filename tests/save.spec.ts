@@ -253,3 +253,57 @@ test('Alte Spielstände ohne Stufe laufen auf Normal weiter, unbekannte Stufen n
   await expect(page.getByRole('button', { name: 'Spiel starten' })).toBeVisible();
   await expect(resume(page)).toBeHidden();
 });
+
+test('Rückgängig machen würfelt das Ereignis nicht neu aus, auch nicht nach Neuladen', async ({ page }) => {
+  await open(page);
+  const event = page.locator('.rur-dialog').filter({ has: page.locator('.rur-row') });
+  const undo = page.getByTitle('Rückgängig');
+  await luck(page, 0.01);
+  await endRound(page);
+  const title = await event.getByRole('heading').first().innerText();
+  await event.locator('.rur-row:enabled').last().click();
+  await expect(event).toBeHidden();
+
+  // A better roll must not help, neither at once nor after a detour through the menu.
+  await undo.click();
+  await luck(page, 0.99);
+  await endRound(page);
+  await expect(event.getByRole('heading').first()).toHaveText(title);
+  await event.locator('.rur-row:enabled').last().click();
+  await undo.click();
+  await page.reload();
+  await page.getByRole('button', { name: 'Fortsetzen' }).click();
+  await luck(page, 0.99);
+  await endRound(page);
+  await expect(event.getByRole('heading').first()).toHaveText(title);
+  await event.locator('.rur-row:enabled').last().click();
+
+  // The next quarter has a roll of its own.
+  await endRound(page);
+  await expect(round(page)).toHaveText('Runde 3 / 60');
+  await expect(event).toBeHidden();
+});
+
+test('Spielstände ohne gemerkte Würfe laufen weiter', async ({ page }) => {
+  await open(page);
+  await luck(page, 0.99);
+  await endRound(page);
+  await tamper(page, (save) => delete save.rolls);
+  await page.reload();
+  await page.getByRole('button', { name: 'Fortsetzen' }).click();
+  await luck(page, 0.99);
+  await endRound(page);
+  await expect(round(page)).toHaveText('Runde 3 / 60');
+});
+
+test('Eine Meldung aus der alten Runde erscheint nach dem Bericht nicht wieder', async ({ page }) => {
+  await open(page);
+  await luck(page, 0.99);
+  await page.locator('.rur-actions').getByRole('button', { name: 'Förderung' }).click();
+  await page.getByRole('dialog').getByRole('button').last().click();
+  await expect(page.getByRole('status')).toContainText('Förderung: +');
+  await endRound(page);
+  await expect(round(page)).toHaveText('Runde 2 / 60');
+  // Without waiting: after a few seconds the notice would leave by itself.
+  expect(await page.getByText('Förderung: +').count()).toBe(0);
+});
