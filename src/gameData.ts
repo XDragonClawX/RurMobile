@@ -601,6 +601,13 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
         effect: { wrrlChange: -1, ffhChange: -2, acceptanceChange: -5, riskChange: 6, waterLevelChange: 20 }
       },
       {
+        text: 'Starkregen in Obermaubach auffangen (kostenlos)',
+        cost: 0,
+        requiredStorageSpace: 30,
+        effectText: 'Speicher +30 Punkte, Rur-Pegel +10 Punkte. Keine Schäden an Ufern und Gewässern.',
+        effect: { reservoirChange: 30, waterLevelChange: 10 }
+      },
+      {
         text: 'Mobile Pumpwerke & Absperrungen (4 €)',
         cost: 4,
         effectText: 'Hält Straßen und Gewerbe weitgehend trocken. Akzeptanz +1, Risiko +1 (Pegel +15 %).',
@@ -1303,6 +1310,10 @@ export const TUTORIAL_STEPS = [
   {
     title: 'Der Fluss unter Druck',
     text: 'Flussfelder ohne Maßnahme verlieren jedes Quartal an Güte, umso schneller, je höher das Klimarisiko ist. Es steigt jedes Jahr und bringt häufiger Ereignisse. Polder und Auen-Vitalisierung senken es.'
+  },
+  {
+    title: 'Stausee Obermaubach',
+    text: 'Der See startet mit 70 % und gewinnt ohne Dürre je Quartal 10 Prozentpunkte. Ab 50 % schützt er seine Seefelder vor zusätzlichem Güteverlust durch Dürre. An der Staumauer ist eine Entscheidung je Quartal frei: Bei Dürre hebt eine Abgabe von 25 Speicherpunkten den Rur-Pegel um bis zu 12 Punkte und spart 1 € bei der Bewässerung. Sonst kannst du auf 60 % absenken. Mit 30 freien Punkten lässt sich eine Starkregen-Welle ohne Schäden auffangen.'
   },
   {
     title: 'Kosten und Einnahmen',

@@ -257,7 +257,7 @@ function mix(paint: string) {
 }
 
 /** What animals, plants and the water level react to besides the tiles. */
-export type Life = { salmonHome?: boolean; wildlife?: number; waterLevel?: number; drought?: boolean };
+export type Life = { salmonHome?: boolean; wildlife?: number; waterLevel?: number; reservoir?: number; drought?: boolean };
 
 export function landscape(
   grid: TileData[][],
@@ -275,6 +275,7 @@ export function landscape(
   const dropOf = () =>
     premium ? T.MathUtils.clamp((100 - (livingOpts?.waterLevel ?? 100)) / 100, 0, 0.5) * 0.16 : 0;
   let waterDrop = dropOf();
+  const lakeHeight = () => 0.018 + (livingOpts?.reservoir ?? 70) * 0.001 - waterDrop;
   const landmarkDisposables: { dispose(): void }[] = [];
   const fieldMap = premium ? riverField() : undefined;
   const palette = atlasSeasons[season];
@@ -619,7 +620,7 @@ export function landscape(
           : [field || town || industry || id ? 0 : theme.relief];
       }
     }
-    if (id && id !== 'factory') drawMeasure(id, add, wet, winter, premium);
+    if (id && id !== 'factory' && id !== 'dam') drawMeasure(id, add, wet, winter, premium);
     else if (forest && (!town || restored) && (!id || restored)) {
       const count = 8 + Math.floor(detail() * 4);
       for (let i = 0; i < count; i++) {
@@ -2487,19 +2488,19 @@ export function landscape(
     for (let i = 0; i < 7; i++) {
       const u = (i - 3) / 3;
       const bm = new T.Mesh(buoyGeo, buoyMat);
-      bm.position.set(damCX + u * 2.45, 0.12 - waterDrop, damZ + 0.55 + Math.abs(u) * 0.18);
+      bm.position.set(damCX + u * 2.45, lakeHeight() + 0.032, damZ + 0.55 + Math.abs(u) * 0.18);
       living.add(bm);
-      damBuoys.push({ mesh: bm, baseY: 0.12 - waterDrop, phase: i * 0.75 });
+      damBuoys.push({ mesh: bm, baseY: lakeHeight() + 0.032, phase: i * 0.75 });
     }
     const rowboat = new T.Group();
     const hull = new T.Mesh(boatHullGeo, boatHullMat);
     const bench = new T.Mesh(boatTrimGeo, boatTrimMat);
     bench.position.set(0, 0.032, 0.01);
     rowboat.add(hull, bench);
-    rowboat.position.set(damCX - 0.85, 0.13 - waterDrop, damZ + 1.55);
+    rowboat.position.set(damCX - 0.85, lakeHeight() + 0.042, damZ + 1.55);
     rowboat.rotation.y = 0.55;
     living.add(rowboat);
-    bobCanoes.push({ group: rowboat, baseY: 0.13 - waterDrop, phase: 2.1 });
+    bobCanoes.push({ group: rowboat, baseY: lakeHeight() + 0.042, phase: 2.1 });
 
     function animate(seconds: number) {
       for (const p of plumes) {
@@ -2900,6 +2901,7 @@ export function landscape(
       livingOpts?.salmonHome,
       livingOpts?.wildlife,
       livingOpts?.drought,
+      livingOpts?.reservoir,
       ...grid.flat().map((t) => t.impound ?? 0),
     ].join();
   let mood = moodOf();
@@ -3035,9 +3037,9 @@ export function landscape(
   lakeShape.quadraticCurveTo(-3.5, -1.9, -3.25, 0);
   const lakeGeo = track(new T.ShapeGeometry(lakeShape, 20).rotateX(-Math.PI / 2));
   const lakeMesh = new T.Mesh(lakeGeo, lakeMat);
-  lakeMesh.position.set(damCenter.x, 0.088 - waterDrop, damCenter.z + 0.08);
+  lakeMesh.position.set(damCenter.x, lakeHeight(), damCenter.z + 0.08);
   lakeMesh.receiveShadow = true;
-  damGroup.add(lakeMesh);
+  group.add(lakeMesh);
   group.add(damGroup);
 
   let alive = premium ? enliven() : undefined;
@@ -3048,6 +3050,7 @@ export function landscape(
   return {
     group,
     water,
+    damGroup,
     /**
      * Shows another state of the same valley. Only tiles that look different and their neighbours are rebuilt.
      * Returns the replaced living layer: dispose of it after the next picture, or its shaders get compiled again.
@@ -3057,7 +3060,7 @@ export function landscape(
       mode = nextMode;
       livingOpts = nextLife;
       waterDrop = dropOf();
-      lakeMesh.position.y = 0.088 - waterDrop;
+      lakeMesh.position.y = lakeHeight();
       const tiles = grid.flat();
       const looks = tiles.map(lookOf);
       const changed = new Set<number>();

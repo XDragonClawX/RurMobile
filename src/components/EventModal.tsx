@@ -10,6 +10,7 @@ import { ClimateEvent, ClimateEventChoice } from '../types';
 interface EventModalProps {
   event: ClimateEvent;
   budget: number;
+  storageSpace: number;
   researchPoints: number;
   available: (choice: ClimateEventChoice) => boolean;
   onChoice: (choice: ClimateEventChoice) => void;
@@ -17,7 +18,7 @@ interface EventModalProps {
   hint?: string;
 }
 
-export const EventModal: React.FC<EventModalProps> = ({ event, budget, researchPoints, available, onChoice, hint }) => {
+export const EventModal: React.FC<EventModalProps> = ({ event, budget, storageSpace, researchPoints, available, onChoice, hint }) => {
   const ref = React.useRef<HTMLDialogElement>(null);
   React.useEffect(() => {
     const dialog = ref.current!;
@@ -49,6 +50,9 @@ export const EventModal: React.FC<EventModalProps> = ({ event, budget, researchP
           <span>
             <strong>{c.text}</strong>
             <small>{c.effectText}</small>
+            {c.requiredStorageSpace && (
+              <small>Obermaubach: {storageSpace} % frei · benötigt {c.requiredStorageSpace} %</small>
+            )}
             {c.requiredBuildingId && !available(c) && (
               <small>Benötigt: {BUILDINGS_CATALOG.find((b) => b.id === c.requiredBuildingId)?.name}</small>
             )}

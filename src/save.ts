@@ -10,7 +10,7 @@ import {
   STAKEHOLDER_QUESTS_DATA,
 } from './gameData';
 import { initialStats } from './rules';
-import { COLS, ROWS } from './rurtal';
+import { COLS, DAM, isDam, LAKE, ROWS } from './rurtal';
 
 const KEY = 'rurnova-save';
 /** Raise this when older saves can no longer be read. They are then ignored. */
@@ -69,6 +69,7 @@ const validTile = (t: TileData, x: number, y: number) =>
   (t.impound === undefined || Number.isFinite(t.impound)) &&
   (t.buildingId === null ||
     t.buildingId === 'factory' ||
+    (t.buildingId === 'dam' && isDam(x, y)) ||
     BUILDINGS_CATALOG.some((b) => b.id === t.buildingId));
 
 const validRoll = (roll: unknown) =>
@@ -115,6 +116,10 @@ export function loadGame(): SavedGame | null {
     stats.waterLevel = Number.isFinite(data.stats.waterLevel)
       ? Math.max(50, Math.min(100, Math.round(data.stats.waterLevel)))
       : 100;
+    stats.reservoir = Number.isFinite(data.stats.reservoir)
+      ? Math.max(0, Math.min(100, Math.round(data.stats.reservoir)))
+      : 70;
+    stats.damAction = stats.damAction === 'release' || stats.damAction === 'reserve' ? stats.damAction : null;
     stats.history = Array.isArray(data.stats.history)
       ? data.stats.history
           .filter(
@@ -129,6 +134,11 @@ export function loadGame(): SavedGame | null {
       grid.length === ROWS &&
       grid.every((row, y) => row.length === COLS && row.every((t, x) => validTile(t, x, y)));
     if (!gridValid || !validStats(stats)) return null;
+    // Keep a measure built on the site before the dam became playable.
+    const dam = grid[DAM.y][DAM.x];
+    dam.buildingId ??= 'dam';
+    dam.cityName = DAM.name;
+    grid[LAKE.y][LAKE.x].cityName = LAKE.name;
 
     const cards = INITIAL_ACTION_CARDS.map((card) => {
       const saved = data.cards.find((c: ActionCard) => c.id === card.id);

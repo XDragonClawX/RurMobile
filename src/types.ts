@@ -100,6 +100,9 @@ export interface GameStats {
   droughtRounds?: number;
   /** Current Rur river water level in percent (100 = normal, lowered during Sommerdürre). */
   waterLevel?: number;
+  /** Obermaubach storage, independent of the downstream river gauge. */
+  reservoir: number;
+  damAction: 'release' | 'reserve' | null;
   /** Compact quarterly history for trend sparklines in Bilanz. */
   history?: HistoryPoint[];
   /** Current game phase — controls which UI layers are visible. */
@@ -112,6 +115,7 @@ export interface ClimateEventChoice {
   researchCost?: number;
   /** Only available once this building stands on the map. */
   requiredBuildingId?: string;
+  requiredStorageSpace?: number;
   effectText: string;
   effect: {
     budgetChange?: number;
@@ -124,6 +128,7 @@ export interface ClimateEventChoice {
     biosecurityChange?: number;
     droughtRounds?: number;
     waterLevelChange?: number;
+    reservoirChange?: number;
   };
 }
 

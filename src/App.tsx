@@ -57,6 +57,7 @@ import {
   pickEvent,
   preview,
   openQuests,
+  operateDam,
   questProgress,
   rememberEvent,
   resolveChoice,
@@ -862,6 +863,11 @@ export default function App() {
         value: `${beaver.protectedTiles} Felder · Ø ${beaver.avgImpound} %`,
         changeType: 'positive',
       });
+    if (stats.damAction)
+      details.push({
+        label: 'Stausee Obermaubach',
+        value: turn.stats.reservoir + ' %' + (stats.damAction === 'release' ? ' · 1 € gespart' : ''),
+      });
     if (waterLevel < 100 || (turn.stats.droughtRounds ?? 0) > 0)
       details.push({
         label: 'Rur-Pegel (Sommerdürre)',
@@ -939,6 +945,12 @@ export default function App() {
           setOverlay={setActiveOverlay}
           onUnlock={handleUnlockResearch}
           onMode={handleFactoryModeChange}
+          onDam={(action) => {
+            const next = operateDam(stats, action);
+            if (next === stats) return;
+            recordUndo();
+            setStats(next);
+          }}
           onAction={handlePlayCard}
           onBuild={(b) => {
             setSeries(false);
@@ -993,6 +1005,7 @@ export default function App() {
       {activeEvent && !pendingFeedback && (
         <EventModal
           event={activeEvent}
+          storageSpace={100 - stats.reservoir}
           budget={stats.budget}
           researchPoints={stats.researchPoints}
           available={(choice) => choiceAvailable(grid, stats, choice)}

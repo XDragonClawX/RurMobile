@@ -10,7 +10,7 @@ import { eifelLandscape } from '../eifel';
 import { SEASONS } from '../seasons';
 import { createWeather } from '../weather';
 import { placementProblem, tileForecast, tileName } from '../rules';
-import { center, COLS, FACTORY, placeAt, ROWS, START, W } from '../rurtal';
+import { center, COLS, DAM, FACTORY, placeAt, ROWS, START, W } from '../rurtal';
 const labelFont = '600 13px Vollkorn, Georgia, serif';
 const IsometricMap = React.lazy(() => import('./IsometricMap').then((m) => ({ default: m.IsometricMap })));
 import type { GameStats, ResearchNode, TileData } from '../types';
@@ -217,6 +217,8 @@ function createView(
     base.beginPath();
     base.arc((FACTORY.x + 0.5) * a, (FACTORY.y + 0.5) * c, 7, 0, 7);
     base.fill();
+    base.fillStyle = '#ffcb65';
+    base.fillRect((DAM.x - 0.5) * a, (DAM.y + 0.6) * c, 3 * a, 6);
   }
   let lastForecastKey = '';
   const fmtWrrl = (n: number) => n.toFixed(1).replace('.', ',');
@@ -364,7 +366,9 @@ function createView(
     fy = clamp(fy, margin, Math.max(margin, height - fh - margin));
     forecast.style.transform = `translate3d(${Math.round(fx)}px, ${Math.round(fy)}px, 0)`;
   }
+  let damLabel: { left: number; right: number; py: number } | undefined;
   function drawHUD() {
+    damLabel = undefined;
     const theme = designs[props.design];
     const premium = props.design === 'premium';
     ctx.clearRect(0, 0, width, height);
@@ -492,9 +496,12 @@ function createView(
     const bounds = (slider || controls.length) && hud.getBoundingClientRect();
     const rank = (l: (typeof labels)[number]) => (l.major ? 2 : l.tile.cityName ? 1 : 0);
     for (const { tile: t, px, py: base, major } of labels.sort((a, b) => rank(b) - rank(a))) {
-      const name =
-        t.cityName ?? BUILDINGS_CATALOG.find((b) => b.id === t.buildingId)?.name.split(' /')[0] ?? '';
-      const py = base + (t.cityName ? 0.49 : 0.36) * scale * sin + (scale < overviewScale ? 7 : 0);
+      const dam = t.x === DAM.x && t.y === DAM.y;
+      const name = dam
+        ? 'Staumauer'
+        : t.cityName ?? BUILDINGS_CATALOG.find((b) => b.id === t.buildingId)?.name.split(' /')[0] ?? '';
+      const offset = dam ? -0.75 : t.cityName ? 0.49 : 0.36;
+      const py = base + offset * scale * sin + (scale < overviewScale ? 7 : 0);
       const w = ctx.measureText(name).width + 18;
       const left = px - w / 2,
         right = px + w / 2;
@@ -534,6 +541,7 @@ function createView(
         continue;
       }
       used.push({ px, py, w });
+      if (dam) damLabel = { left, right, py };
       ctx.fillStyle = theme.panel;
       ctx.beginPath();
       ctx.roundRect(
@@ -796,11 +804,12 @@ function createView(
       previousView = undefined;
       hover = undefined;
     }
+    if (props.inspecting && !next.inspecting) hover = undefined;
     const flown = props.flight;
     if (next.focusSite && next.focusSite !== props.focusSite) {
       trip = undefined;
       [x, z] = center(next.focusSite.x, next.focusSite.y);
-      hover = next.grid[next.focusSite.y][next.focusSite.x];
+      hover = next.selectedBuilding ? next.grid[next.focusSite.y][next.focusSite.x] : undefined;
       zoom = targetZoom = 1.35;
     }
     const rebuild =
@@ -809,6 +818,9 @@ function createView(
       next.design !== props.design ||
       next.season !== props.season ||
       next.mode !== props.mode ||
+      next.waterLevel !== props.waterLevel ||
+      next.drought !== props.drought ||
+      next.stats?.reservoir !== props.stats?.reservoir ||
       next.salmonHome !== props.salmonHome ||
       next.wildlife !== props.wildlife;
     if (next.lastBuilt && next.lastBuilt.at !== lastBuildStamp) {
@@ -842,6 +854,7 @@ function createView(
       next.design,
       next.season,
       next.mode,
+      next.stats?.reservoir,
       // Only this design shows animals and the water level. The others need not be rebuilt for them.
       premium && [
         next.salmonHome ?? false,
@@ -869,6 +882,7 @@ function createView(
       salmonHome: next.salmonHome,
       wildlife: next.wildlife,
       waterLevel: next.waterLevel,
+      reservoir: next.stats?.reservoir,
       drought: next.drought,
     };
     let retired: { dispose(): void } | undefined;
@@ -949,7 +963,17 @@ function createView(
       move();
     }
   }
+  // Raycast the actual wall, gates and valve house only, never the lake or the entire valley.
+  const ray = new T.Raycaster();
+  const pointer = new T.Vector2();
   function hit(px: number, py: number) {
+    if (!props.selectedBuilding && damLabel && px >= damLabel.left && px <= damLabel.right &&
+        Math.abs(py - damLabel.py) <= 11) return props.grid[DAM.y][DAM.x];
+    if ('damGroup' in model && scale >= overviewScale) {
+      pointer.set((2 * px) / width - 1, 1 - (2 * py) / height);
+      ray.setFromCamera(pointer, camera);
+      if (ray.intersectObject(model.damGroup, true).length) return props.grid[DAM.y][DAM.x];
+    }
     // Front rows hide the tops and vertical faces of the rows behind them.
     for (let i = projected.length - 1; i >= 0; i--) {
       const entry = projected[i];

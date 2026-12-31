@@ -19,7 +19,7 @@ import {
   getEffectiveCost,
   type Goals,
 } from './gameData';
-import { center, COLS, FACTORY, PLACES, reach, riverAt, ROWS, terrainAt } from './rurtal';
+import { center, COLS, DAM, FACTORY, isDam, isLake, PLACES, reach, riverAt, ROWS, terrainAt } from './rurtal';
 
 export const LAST_YEAR = BALANCE.stages[BALANCE.stages.length - 1].year;
 /** What decides the game at the end of the last stage. */
@@ -55,6 +55,7 @@ export const terrainName = (s: string) => (s === 'Water' ? 'Gewässer' : s);
 export const tileName = (t: TileData) =>
   t.terrain === 'Auwald' && !t.hasRiverConnection ? 'Wald' : terrainName(t.terrain);
 export function placementProblem(tile: TileData, b: BuildingType) {
+  if (isDam(tile.x, tile.y)) return 'Die Staumauer ist ein festes Bauwerk.';
   if (tile.buildingId) return 'Dieses Feld ist bereits belegt.';
   if (b.allowedTerrain && !b.allowedTerrain.includes(tile.terrain))
     return 'Geeignet: ' + b.allowedTerrain.map(terrainName).join(', ');
@@ -175,6 +176,7 @@ export function createGrid(random: () => number = Math.random): TileData[][] {
   );
   for (const { x, y, name } of PLACES) grid[y][x].cityName = name;
   grid[FACTORY.y][FACTORY.x].buildingId = 'factory';
+  grid[DAM.y][DAM.x].buildingId = 'dam';
   for (const t of grid.flat())
     t.hasRiverConnection =
       t.terrain === 'Water' || neighbors(grid, t.x, t.y).some((n) => n.terrain === 'Water');
@@ -205,6 +207,8 @@ export const initialStats = (difficulty: Difficulty = 'normal'): GameStats => ({
   salmonHome: false,
   droughtRounds: 0,
   waterLevel: 100,
+  reservoir: 70,
+  damAction: null,
   history: [],
   gamePhase: 'playing',
 });
@@ -248,6 +252,7 @@ export const rememberEvent = (stats: GameStats, id: string): GameStats => ({
 });
 
 export const choiceAvailable = (grid: TileData[][], stats: GameStats, choice: ClimateEventChoice) =>
+  100 - stats.reservoir >= (choice.requiredStorageSpace ?? 0) &&
   stats.budget >= choice.cost &&
   stats.researchPoints >= (choice.researchCost || 0) &&
   (!choice.requiredBuildingId || count(grid, choice.requiredBuildingId) > 0);
@@ -337,8 +342,28 @@ function advanceBeaverBackwaters(grid: TileData[][], season: number, nodes: Rese
   return next;
 }
 
+export type DamAction = NonNullable<GameStats['damAction']>;
+
+/** A single release now, or space for a rain event after the next inflow. */
+export function operateDam(stats: GameStats, action: DamAction): GameStats {
+  if (stats.damAction) return stats;
+  if (action === 'release') {
+    if (!stats.droughtRounds || stats.reservoir < 25) return stats;
+    return {
+      ...stats,
+      reservoir: stats.reservoir - 25,
+      waterLevel: percent((stats.waterLevel ?? 100) + 12),
+      damAction: action,
+    };
+  }
+  if (stats.droughtRounds || stats.reservoir <= 60) return stats;
+  return { ...stats, reservoir: 60, damAction: action };
+}
+
+export const nextStorage = (s: GameStats) => percent(s.reservoir + (s.droughtRounds ? 0 : 10));
+
 /** Temporary quarterly irrigation surcharge during an active Sommerdürre event. */
-export function irrigationSurcharge(grid: TileData[][], stats: Pick<GameStats, 'droughtRounds'>) {
+export function irrigationSurcharge(grid: TileData[][], stats: Pick<GameStats, 'droughtRounds' | 'damAction'>) {
   if ((stats.droughtRounds ?? 0) <= 0) return 0;
   const cells = grid.flat();
   const intensive = cells.filter((t) => t.buildingId === 'intensiv_farm').length;
@@ -347,7 +372,7 @@ export function irrigationSurcharge(grid: TileData[][], stats: Pick<GameStats, '
     ['biber_station', 'polder', 'regenbecken'].includes(t.buildingId ?? ''),
   ).length;
   const raw = 1 + intensive * 2 + pastures;
-  return Math.max(1, raw - buffers);
+  return Math.max(1, raw - buffers) - Number(stats.damAction === 'release');
 }
 
 export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNode[]) {
@@ -375,10 +400,11 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
         const buffered = (t.impound ?? 0) >= 35;
         return { ...t, moisture: percent(t.moisture - (buffered ? 1 : 4)) };
       }
+      const lakeBuffer = isLake(t.x, t.y) && stats.reservoir >= 50;
       const droughtBuffer = (season === 1 || droughtActive) && (t.impound ?? 0) >= 50 ? 0.45 : 1;
-      const droughtExtra = droughtActive ? BALANCE.droughtWear * droughtBuffer : 0;
+      const droughtExtra = droughtActive && !lakeBuffer ? BALANCE.droughtWear * droughtBuffer : 0;
       const change =
-        (t.buildingId ? 0 : stress * droughtBuffer + droughtExtra) +
+        (t.buildingId && t.buildingId !== 'dam' ? 0 : stress * droughtBuffer + droughtExtra) +
         (dischargeAt(y) ? mode.wrrlEffectPerTurn : 0);
       return change ? { ...t, wrrl_quality: quality(t.wrrl_quality + change) } : t;
     }),
@@ -410,6 +436,8 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
     factoryCooldown: Math.max(0, stats.factoryCooldown - 1),
     droughtRounds: nextDroughtRounds,
     waterLevel: nextWaterLevel,
+    reservoir: nextStorage(stats),
+    damAction: null,
     history: nextHistory,
     gamePhase: !over ? stats.gamePhase : met ? 'end_win' : 'end_collapse',
   };
@@ -436,7 +464,7 @@ const questTiles = (q: Quest, grid: TileData[][]) => {
   const { task } = q;
   if (task.type === 'build')
     return grid.flat().filter((t) => task.ids.includes(t.buildingId ?? '') && inQuestArea(q, t));
-  return grid.flat().filter((t) => t.buildingId && t.buildingId !== 'factory');
+  return grid.flat().filter((t) => t.buildingId && t.buildingId !== 'factory' && t.buildingId !== 'dam');
 };
 export function questProgress(q: Quest, grid: TileData[][], stats: GameStats) {
   const { task } = q;
@@ -528,6 +556,7 @@ export function resolveChoice(grid: TileData[][], stats: GameStats, choice: Clim
       droughtRounds: e.droughtRounds
         ? Math.max(stats.droughtRounds ?? 0, e.droughtRounds)
         : stats.droughtRounds,
+      reservoir: percent(stats.reservoir + (e.reservoirChange ?? 0)),
       waterLevel: e.waterLevelChange
         ? Math.max(50, Math.min(100, (stats.waterLevel ?? 100) + e.waterLevelChange))
         : stats.waterLevel,

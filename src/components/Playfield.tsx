@@ -35,6 +35,7 @@ import {
 import type { ActionCard, BuildingType, GameStats, Quest, ResearchNode, Species, TileData } from '../types';
 import { BALANCE, BUILDINGS_CATALOG, cardDiscount, DIFFICULTIES, FACTORY_MODES, getEffectiveCost } from '../gameData';
 import {
+  type DamAction,
   beaverFloodStats,
   inQuestArea,
   income,
@@ -46,7 +47,7 @@ import {
   terrainName,
   tileName,
 } from '../rules';
-import { reach } from '../rurtal';
+import { DAM, isDam, isLake, reach } from '../rurtal';
 import { SEASONS, seasonYear } from '../seasons';
 import { RurMap, type Flight } from './RurMap';
 import { designs, type Design } from '../design';
@@ -59,6 +60,7 @@ import { useSheet } from './useSheet';
 import { Tour } from './Tour';
 import {
   Bar,
+  DamPanel,
   FactoryPanel,
   Goals,
   MetricPanel,
@@ -90,6 +92,7 @@ interface Props {
   setOverlay: (s: Overlay) => void;
   onUnlock: (s: string) => void;
   onMode: (m: Mode) => void;
+  onDam: (action: DamAction) => void;
   onAction: (s: string) => void;
   onBuild: (b: BuildingType | null) => void;
   /** Asks for confirmation right away, for a field chosen beforehand. */
@@ -133,6 +136,7 @@ const panels = {
   quests: [ScrollText, 'Missionen'],
   research: [FlaskConical, 'Technologien'],
   factory: [Factory, 'Schoellershammer'],
+  dam: [Waves, DAM.name],
   metric: [ChartNoAxesCombined, 'Kennzahl'],
   help: [CircleHelp, 'Spielregeln'],
   field: [MapPin, 'Felddetails'],
@@ -253,6 +257,11 @@ export function Playfield(p: Props) {
   const siteTile = site && p.grid[site.gy][site.gx];
   const [focusSite, setFocusSite] = useState<TileData | null>(null);
   const t = p.selected && p.grid[p.selected.gy][p.selected.gx];
+  const openDam = () => {
+    p.onNavigate(DAM.x, DAM.y);
+    setFocusSite({ ...p.grid[DAM.y][DAM.x] });
+    setPanel('dam');
+  };
   const installed = t?.buildingId && BUILDINGS_CATALOG.find((b) => b.id === t.buildingId);
   // Works wherever the focus is. Dialogs and the tilt slider handle the key themselves.
   React.useEffect(() => {
@@ -556,7 +565,7 @@ export function Playfield(p: Props) {
           selectedBuilding={p.film ? null : building}
           confirming={p.confirming}
           infoOpen={!!panel && panel !== 'build'}
-          inspecting={panel === 'field' || (panel === 'factory' && t?.buildingId === 'factory')}
+          inspecting={panel === 'field' || panel === 'dam' || (panel === 'factory' && t?.buildingId === 'factory')}
           focusSite={focusSite}
           onNavigate={p.onNavigate}
           mode={s.paperFactoryMode}
@@ -573,7 +582,7 @@ export function Playfield(p: Props) {
           onSelectTile={(x, y) => {
             p.onSelect(x, y);
             setSite(null);
-            if (!building) setPanel(p.grid[y][x].buildingId === 'factory' ? 'factory' : 'field');
+            if (!building) setPanel(isDam(x, y) ? 'dam' : p.grid[y][x].buildingId === 'factory' ? 'factory' : 'field');
           }}
         />
         <SeasonBanner season={s.season} year={s.year} calm={p.calm && !panel} />
@@ -720,6 +729,16 @@ export function Playfield(p: Props) {
                         }
                       />
                     )}
+                  {isLake(t.x, t.y) && (
+                    <button className="rur-row" onClick={openDam}>
+                      <Waves />
+                      <span>
+                        <strong>Staumauer Obermaubach</strong>
+                        <small>Stausee {s.reservoir} % · Dürreschutz {s.reservoir >= 50 ? 'aktiv' : 'inaktiv'}</small>
+                      </span>
+                      <ChevronRight />
+                    </button>
+                  )}
                   <Bar label="Biotopwert" value={t.ffh_value} />
                   <Bar label="Feuchtigkeit" value={t.moisture} color="#72d7fa" />
                   {(t.impound ?? 0) > 0 && (
@@ -759,7 +778,8 @@ export function Playfield(p: Props) {
                   </button>
                 </>
               )}
-              {panel === 'stats' && <StatsPanel stats={s} openFactory={() => setPanel('factory')} />}
+              {panel === 'dam' && <DamPanel stats={s} onOperate={p.onDam} />}
+              {panel === 'stats' && <StatsPanel stats={s} openFactory={() => setPanel('factory')} openDam={openDam} />}
               {panel === 'factory' && (
                 <FactoryPanel stats={s} grid={p.grid} nodes={nodes} onMode={p.onMode} />
               )}

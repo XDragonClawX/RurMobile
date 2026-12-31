@@ -71,6 +71,11 @@ export interface Place {
   /** Industrial landmarks. The Zerkall mill never reopened after the flood of 2021. */
   works?: 'mill' | 'closed' | 'power' | 'hydro' | 'science';
 }
+export const DAM = { x: 13, y: 23, name: 'Staumauer Obermaubach' };
+export const LAKE = { x: 13, y: 24, name: 'Stausee Obermaubach' };
+export const isDam = (x: number, y: number) => x === DAM.x && y === DAM.y;
+export const isLake = (x: number, y: number) =>
+  (y === 24 || y === 25) && terrainAt(x, y) === 'Water';
 export const PLACES: Place[] = [
   { x: 1, y: 2, name: 'Linnich', major: true },
   { x: 6, y: 3, name: 'Tetz' },
@@ -96,7 +101,8 @@ export const PLACES: Place[] = [
   { x: 17, y: 22, name: 'Niederauer Mühle', works: 'mill' },
   { x: 16, y: 23, name: 'Papierfabrik Kreuzau', works: 'mill' },
   { x: 11, y: 24, name: 'Obermaubach', major: true },
-  { x: 13, y: 24, name: 'Stausee Obermaubach' },
+  { ...DAM, major: true },
+  LAKE,
   { x: 12, y: 26, name: 'Papierfabrik Zerkall', works: 'closed' },
   { x: 16, y: 26, name: 'Nideggen', major: true },
   { x: 8, y: 26, name: 'Vossenack' },

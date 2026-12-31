@@ -89,6 +89,7 @@ test('Tiere, Rauch und Biberteiche folgen Bauten, Artenbestand, Lachs und Fabrik
     [pond, 'Renaturierung', { salmonHome: true, wildlife: 90 }],
     [pond, 'Renaturierung', { salmonHome: true, wildlife: 90, waterLevel: 65, drought: true }],
     [pond, 'Renaturierung', { salmonHome: true, wildlife: 90, waterLevel: 83, drought: false }],
+    [pond, 'Renaturierung', { salmonHome: true, wildlife: 90, waterLevel: 83, drought: false, reservoir: 45 }],
   ] as const) {
     const past = model.update(grid, mode, life);
     expect(past).toBeDefined();
@@ -97,7 +98,12 @@ test('Tiere, Rauch und Biberteiche folgen Bauten, Artenbestand, Lachs und Fabrik
     const now = content(model);
     expect(now).toEqual(content(fresh));
     expect(now.living).not.toEqual(last);
-    expect(model.group.children.filter((child) => !(child instanceof T.InstancedMesh))).toHaveLength(1);
+    expect(model.damGroup.parent).toBe(model.group);
+    expect(past!.group.parent).toBeNull();
+    const animationLayers = model.group.children.filter(
+      (child) => child instanceof T.Group && child !== model.damGroup,
+    );
+    expect(animationLayers).toHaveLength(1);
     last = now.living;
     fresh.dispose();
   }

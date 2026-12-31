@@ -2,7 +2,7 @@ import { test, expect } from '@playwright/test';
 import { enter, experienced } from './start';
 import { BUILDINGS_CATALOG } from '../src/gameData';
 import { createGrid, neighbors, placementProblem } from '../src/rules';
-import { center, COLS, FACTORY, PLACES, riverAt, ROWS } from '../src/rurtal';
+import { center, COLS, DAM, FACTORY, LAKE, PLACES, riverAt, ROWS } from '../src/rurtal';
 
 test.use({
   storageState: experienced,
@@ -54,7 +54,8 @@ test('Jeder Ort steht passend auf der Karte, die Fabrik direkt am Fluss', () => 
   expect(new Set(PLACES.map((p) => p.x + ',' + p.y)).size).toBe(PLACES.length);
   for (const p of PLACES) {
     const works = p.works || p.name === 'Schoellershammer';
-    expect(grid[p.y][p.x].terrain, p.name).toBe(p.name === 'Rursee' ? 'Water' : works ? 'Gewerbe' : 'Siedlung');
+    const water = [DAM.name, LAKE.name, 'Rursee'].includes(p.name);
+    expect(grid[p.y][p.x].terrain, p.name).toBe(water ? 'Water' : works ? 'Gewerbe' : 'Siedlung');
   }
   expect(grid[FACTORY.y][FACTORY.x]).toMatchObject({ cityName: 'Schoellershammer', hasRiverConnection: true });
 });

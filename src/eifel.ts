@@ -1143,7 +1143,7 @@ export function eifelLandscape(
       const h = wet ? 0 : outer ? base + Math.max(0, outer - 1) * (y < 0 ? 0.16 : 0.05) : base;
       origin(cx, h, cz, 170119 + (y + 20) * 37751 + (x + 20) * 977);
       if (wet) {
-        if (t?.buildingId) measure(t, true);
+        if (t?.buildingId && t.buildingId !== 'dam') measure(t, true);
         else if (rand() < 0.16) boulder((rand() - 0.5) * 0.9, (rand() - 0.5) * 0.9, 0.06 + rand() * 0.05);
         continue;
       }

@@ -3,6 +3,9 @@ import {
   Check,
   ChevronRight,
   Factory,
+  Waves,
+  ArrowDownToLine,
+  Droplets,
   FlaskConical,
   Shovel,
   LockKeyhole,
@@ -15,6 +18,9 @@ import type { ActionCard, BuildingType, GameStats, Quest, ResearchNode, TileData
 import { BALANCE, FACTORY_MODES } from '../gameData';
 import {
   endTurn,
+  type DamAction,
+  nextStorage,
+  operateDam,
   factoryDownstream,
   openQuests,
   questMeasures,
@@ -287,7 +293,7 @@ export function MetricPanel({ metric, stats: s, grid, nodes, openCatalog, openFa
           {s.globalWrrl} % → {next} %
         </Line>
         <Line label="Flussfelder mit Maßnahme">
-          {river.filter((t) => t.buildingId).length} von {river.length}
+          {river.filter((t) => t.buildingId && t.buildingId !== 'dam').length} von {river.length}
         </Line>
         {s.paperFactoryMode === 'Vollbetrieb' && (
           <p className="hint">Der Vollbetrieb der Papierfabrik belastet den Fluss bei Düren.</p>
@@ -405,7 +411,56 @@ function Sparkline({
   );
 }
 
-export function StatsPanel({ stats: s, openFactory }: { stats: GameStats; openFactory: () => void }) {
+export function DamPanel({ stats, onOperate }: { stats: GameStats; onOperate: (action: DamAction) => void }) {
+  const dry = !!stats.droughtRounds;
+  const action = dry ? 'release' : 'reserve';
+  const after = operateDam(stats, action);
+  const level = stats.waterLevel ?? 100;
+  const space = 100 - stats.reservoir;
+  const protectedLake = stats.reservoir >= 50;
+  return (
+    <>
+      <div className="dam-levels">
+        <Bar label="Stausee" value={stats.reservoir} color="#278da7" />
+        <Bar label="Rur-Pegel" value={level} color="#459882" />
+      </div>
+      {stats.damAction ? (
+        <p role="status">
+          {stats.damAction === 'release' ? 'Wasser abgegeben · 1 € weniger Bewässerung.' : 'Hochwasserraum geschaffen.'}
+          {' '}Neue Entscheidung im nächsten Quartal.
+        </p>
+      ) : (
+        <button className="rur-row dam-action" disabled={after === stats} onClick={() => onOperate(action)}>
+          {dry ? <Droplets /> : <ArrowDownToLine />}
+          <span>
+            <strong>{dry ? 'Wasser abgeben' : 'Hochwasserraum schaffen'}</strong>
+            <small>
+              {after === stats
+                ? dry ? 'Mindestens 25 % Füllstand nötig' : 'Bereits genug Platz für Starkregen'
+                : dry
+                  ? `See auf ${after.reservoir} % · Pegel +${(after.waterLevel ?? 100) - level} · 1 € gespart`
+                  : `See auf ${after.reservoir} % absenken · nach Zufluss ${nextStorage(after)} %`}
+            </small>
+            {protectedLake && after.reservoir < 50 && <small>Der Dürreschutz des Sees entfällt.</small>}
+          </span>
+          {after !== stats && <ChevronRight />}
+        </button>
+      )}
+      <Line label="Freier Speicher">{space} %</Line>
+      <Line label="Prognose zum Quartalsende">{nextStorage(stats)} %</Line>
+      <p>Bei Starkregen fangen 30 freie Speicherpunkte die Welle ohne Schäden auf.</p>
+      <p>{protectedLake ? 'Seefelder vor zusätzlichem Dürreschaden geschützt.' : 'Dürreschutz der Seefelder inaktiv.'}
+        {' '}Der Schutz gilt ab 50 % Füllstand.</p>
+      <p className="hint">Eine Entscheidung je Quartal. Ohne Dürre fließen 10 Speicherpunkte nach.</p>
+    </>
+  );
+}
+
+export function StatsPanel({ stats: s, openFactory, openDam }: {
+  stats: GameStats;
+  openFactory: () => void;
+  openDam: () => void;
+}) {
   const hist = s.history ?? [];
   const series = (key: 'water' | 'ffh' | 'budget', now: number) => {
     const base = hist.map((p) => p[key]);
@@ -435,6 +490,14 @@ export function StatsPanel({ stats: s, openFactory }: { stats: GameStats; openFa
       <p>
         {s.co2Footprint} t CO₂ · {s.naturePoints} Naturpunkte
       </p>
+      <button className="rur-row" onClick={openDam}>
+        <Waves />
+        <span>
+          <strong>Staumauer Obermaubach</strong>
+          <small>Stausee {s.reservoir} % · Rur-Pegel {s.waterLevel ?? 100} %</small>
+        </span>
+        <ChevronRight />
+      </button>
       <button className="rur-row" onClick={openFactory}>
         <Factory />
         <span>

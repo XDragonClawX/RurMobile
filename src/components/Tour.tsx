@@ -80,7 +80,7 @@ export function Tour(p: Props) {
   const card = (type: ActionCard['type']) => p.cards.find((c) => c.type === type)!;
   const open = (type: 'FUNDING' | 'RESEARCH', step: Step) =>
     card(type).usedInRound !== p.stats.round && !passed.includes(step);
-  const built = p.grid.some((row) => row.some((t) => t.buildingId && t.buildingId !== 'factory'));
+  const built = p.grid.some((row) => row.some((t) => t.buildingId && t.buildingId !== 'factory' && t.buildingId !== 'dam'));
   const step: Step =
     p.stats.round > 1
       ? 'done'
