@@ -89,6 +89,10 @@ export interface GameStats {
   recentEvents: string[];
   /** Whether the salmon has returned and Marlene Esser knows about it. */
   salmonHome: boolean;
+  /** Remaining quarters of active Sommerdürre surcharge & low water (0/undefined = normal). */
+  droughtRounds?: number;
+  /** Current Rur river water level in percent (100 = normal, lowered during Sommerdürre). */
+  waterLevel?: number;
   /** Current game phase — controls which UI layers are visible. */
   gamePhase: 'playing' | 'end_win' | 'end_collapse';
 }
@@ -109,6 +113,8 @@ export interface ClimateEventChoice {
     acceptanceChange?: number;
     riskChange?: number;
     biosecurityChange?: number;
+    droughtRounds?: number;
+    waterLevelChange?: number;
   };
 }
 

@@ -748,7 +748,7 @@ export default function App() {
     recordUndo();
 
     const turn = endTurn(grid, stats, researchNodes);
-    const { mode, baseIncome, measures, protest, net, stage } = turn.report;
+    const { mode, baseIncome, measures, protest, irrigationCost, waterLevel, net, stage } = turn.report;
     const { climateRisk, co2Footprint } = turn.stats;
     setSelectedBuilding(null);
     setSelectedCardId(null);
@@ -772,6 +772,7 @@ export default function App() {
     entry(`Schoellershammer (${mode.label})`, mode.roundIncome);
     entry('Einkünfte aus Maßnahmen', measures);
     entry('Protestgebühr', -protest);
+    entry('Bewässerungskosten (Sommerdürre)', -irrigationCost);
     const details: GameNotificationDetail[] = [];
     const reached = {
       water: waterScore(turn.grid),
@@ -811,6 +812,17 @@ export default function App() {
         label: 'Biber-Rückstau (Flutschutz)',
         value: `${beaver.protectedTiles} Felder · Ø ${beaver.avgImpound} %`,
         changeType: 'positive',
+      });
+    if (waterLevel < 100 || (turn.stats.droughtRounds ?? 0) > 0)
+      details.push({
+        label: 'Rur-Pegel (Sommerdürre)',
+        value:
+          waterLevel +
+          ' %' +
+          ((turn.stats.droughtRounds ?? 0) > 0
+            ? ` · noch ${turn.stats.droughtRounds} Quartal${turn.stats.droughtRounds === 1 ? '' : 'e'}`
+            : ' · erholt sich'),
+        changeType: 'negative',
       });
     // The report on a stage is long enough without these two.
     if (!stage) details.push(

@@ -1,41 +1,60 @@
 /* Above the map, header, footer and short messages, below all dialogs. */
+@keyframes tour-pulse {
+  0%,
+  100% {
+    box-shadow:
+      0 0 0 2px rgba(255, 224, 150, 0.55),
+      0 0 0 200vmax #0b1f1d66;
+  }
+  50% {
+    box-shadow:
+      0 0 0 6px rgba(255, 197, 97, 0.28),
+      0 0 0 200vmax #0b1f1d66;
+  }
+}
 .tour-ring {
   position: fixed;
   z-index: 5;
-  border: 3px solid #ffc561;
+  border: 3px solid #e6b355;
   border-radius: 10px;
   box-shadow: 0 0 0 200vmax #0b1f1d66;
+  animation: tour-pulse 2.4s ease-in-out infinite;
   pointer-events: none;
 }
 /* The map has to stay bright while a building site is chosen. */
 .tour-ring[data-step='place'] {
   border: 0;
   box-shadow: none;
+  animation: none;
 }
 .tour-box {
   position: fixed;
   top: 0;
   left: 0;
   z-index: 9;
-  width: min(300px, calc(100vw - 20px));
-  padding: 6px 16px 16px;
-  border: 1px solid var(--edge);
+  width: min(304px, calc(100vw - 20px));
+  padding: 8px 16px 15px;
+  border: 1px solid color-mix(in srgb, #a37b36 55%, var(--edge));
+  border-top: 3px solid #c9963a;
   border-radius: 10px;
   background: var(--surface);
   color: var(--text);
-  box-shadow: 0 10px 34px #0a1f1e73;
+  box-shadow:
+    0 12px 34px #0a1f1e66,
+    inset 0 1px 0 rgba(255, 255, 255, 0.5);
 }
 .tour-box > i {
   position: absolute;
-  width: 14px;
-  height: 14px;
+  width: 13px;
+  height: 13px;
   background: inherit;
-  border: solid var(--edge);
+  border: solid color-mix(in srgb, #a37b36 55%, var(--edge));
   border-width: 1px 0 0 1px;
 }
 .tour-box[data-side='bottom'] > i {
   top: -8px;
   left: calc(var(--at) - 7px);
+  border-color: #c9963a;
   transform: rotate(45deg);
 }
 .tour-box[data-side='right'] > i {
@@ -60,34 +79,151 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  margin-right: -10px;
+  gap: 8px;
+  margin: 0 -8px 4px 0;
+}
+.tour-step-meta {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: nowrap;
+}
+.tour-step-meta small {
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  white-space: nowrap;
+}
+.tour-steps {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+}
+.tour-steps i {
+  display: block;
+  width: 6px;
+  height: 5px;
+  border-radius: 3px;
+  background: color-mix(in srgb, var(--muted) 26%, transparent);
+  transition: width 0.18s ease, background-color 0.18s ease;
+}
+.tour-steps i[data-state='done'] {
+  background: color-mix(in srgb, #c9963a 68%, var(--mint));
+}
+.tour-steps i[data-state='now'] {
+  width: 14px;
+  background: #c9963a;
 }
 .tour-box strong {
   display: block;
-  font-size: 1.0625rem;
+  font-size: 1.03125rem;
   line-height: 1.25;
+  letter-spacing: -0.005em;
 }
 .tour-box p {
   margin: 5px 0 0;
   font-size: 0.875rem;
   line-height: 1.45;
+  color: color-mix(in srgb, var(--text) 88%, var(--muted));
 }
-.game .tour-box > button {
-  width: 100%;
+.tour-summary {
+  list-style: none;
+  margin: 8px 0 0;
+  padding: 6px 9px;
+  border-radius: 6px;
+  border: 1px solid color-mix(in srgb, var(--edge) 85%, transparent);
+  background: color-mix(in srgb, var(--raised) 82%, transparent);
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.78rem;
+}
+.tour-summary li {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--muted);
+}
+.tour-summary li b {
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+}
+.tour-summary li[data-reached] b {
+  color: var(--mint);
+}
+.tour-summary li[data-total] {
+  margin-top: 2px;
+  padding-top: 3px;
+  border-top: 1px dashed color-mix(in srgb, var(--edge) 80%, transparent);
+  color: var(--text);
+  font-weight: 600;
+}
+.tour-cue {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  margin-top: 8px;
+  padding: 3px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, #c9963a 62%, var(--edge));
+  background: color-mix(in srgb, #e6b355 16%, transparent);
+  color: var(--text);
+  font-size: 0.74rem;
+  font-weight: 600;
+}
+.tour-cue::before {
+  content: '▸';
+  color: #b58024;
+}
+.tour-foot {
+  display: flex;
+  align-items: center;
+  gap: 8px;
   margin-top: 12px;
-  padding-block: 8px;
 }
-.game .tour-box .tour-skip {
+.game .tour-foot > button {
+  flex: 1;
+  padding-block: 7px;
+  border-radius: 7px;
+  font-size: 0.875rem;
+}
+.game .tour-foot .tour-back {
+  flex: 0 0 auto;
+  padding-inline: 12px;
+  border: 1px solid var(--edge);
+  background: transparent;
+  color: var(--muted);
+  font-weight: 600;
+}
+.game .tour-foot .tour-back:hover {
+  color: var(--text);
+  background: color-mix(in srgb, var(--raised) 90%, transparent);
+}
+.game .tour-foot .tour-skip {
   border: 1px solid var(--edge);
   font-weight: 600;
 }
 .rur-dialog .tour-hint {
   margin: 0 0 14px;
-  padding: 10px 12px;
-  border-left: 4px solid #ffc561;
+  padding: 9px 12px;
+  border: 1px solid color-mix(in srgb, #c9963a 38%, var(--edge));
+  border-left: 4px solid #c9963a;
   border-radius: 0 7px 7px 0;
-  background: var(--raised);
+  background: color-mix(in srgb, #e6b355 13%, var(--raised));
   color: var(--text);
+  font-size: 0.84rem;
+  line-height: 1.42;
+}
+.rur-dialog .tour-hint::before {
+  content: 'HINWEIS';
+  display: block;
+  margin-bottom: 2px;
+  font-size: 0.66rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: #9e6e1d;
 }
 /* Marks the suggested building site for the tour, nothing to see or to click. */
 .rur-spot {
@@ -96,10 +232,18 @@
   left: 0;
   pointer-events: none;
 }
+@media (prefers-reduced-motion: reduce) {
+  .tour-ring {
+    animation: none;
+  }
+  .tour-steps i {
+    transition: none;
+  }
+}
 @media (max-height: 560px) {
   .tour-box {
-    width: 262px;
-    padding: 0 12px 10px;
+    width: 268px;
+    padding: 4px 12px 10px;
   }
   .tour-box strong {
     font-size: 0.9375rem;
@@ -109,7 +253,16 @@
     font-size: 0.8125rem;
     line-height: 1.35;
   }
-  .game .tour-box > button {
+  .tour-summary {
+    margin-top: 5px;
+    padding: 4px 7px;
+    font-size: 0.72rem;
+  }
+  .tour-cue {
+    margin-top: 5px;
+    font-size: 0.7rem;
+  }
+  .tour-foot {
     margin-top: 8px;
   }
   .rur-dialog .tour-hint {

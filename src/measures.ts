@@ -144,7 +144,8 @@ export function drawMeasure(id: string, add: Part, wet: boolean, winter = false,
       break;
     case 'polder':
     case 'regenbecken':
-      pond(0.62);
+      if (animated) add('disk', '#e1c98f', 0, 0.025, 0, 0.7, 0.06, 0.62);
+      else pond(0.62);
       if (id === 'polder') {
         reeds(0.44, 0.33);
         tree(-0.42, -0.33, 0.75);
@@ -208,9 +209,10 @@ export function drawMeasure(id: string, add: Part, wet: boolean, winter = false,
       ]) {
         add('disk', '#babab1', x, 0.12, z, 0.29, 0.26, 0.29);
         add('disk', water, x, 0.25, z, 0.235, 0.034, 0.235);
-        if (id === 'lachs_zucht')
-          for (let i = -1; i <= 1; i++) add('rock', '#ff8253', x + i * 0.09, 0.28, z, 0.027, 0.02, 0.105, i);
-        else if (!animated) {
+        if (id === 'lachs_zucht') {
+          if (!animated)
+            for (let i = -1; i <= 1; i++) add('rock', '#ff8253', x + i * 0.09, 0.28, z, 0.027, 0.02, 0.105, i);
+        } else if (!animated) {
           // Scraper bridge with railing and drive.
           add('box', '#605e58', x, 0.285, z, 0.56, 0.022, 0.07, x * 3);
           for (const side of [-1, 1])
@@ -358,25 +360,27 @@ export function drawMeasure(id: string, add: Part, wet: boolean, winter = false,
       for (let i = -5; i <= 5; i++) add('box', wood, i * 0.14, 0.018, 0.23, 0.06, 0.03, 0.36);
       for (const z of [0.13, 0.33]) add('box', '#656260', 0, 0.045, z, 1.5, 0.03, 0.022);
       // Railcar with bogies, window band, doors and roof gear.
-      for (const x of [-0.28, 0.38])
-        for (const k of [-0.07, 0.07])
-          add('disk', '#43372f', x + k, 0.085, 0.23, 0.036, 0.27, 0.036, 0, 0, Math.PI / 2);
-      add('box', '#43372f', 0.05, 0.1, 0.23, 0.9, 0.04, 0.26);
-      add('box', '#ce4030', 0.05, 0.165, 0.23, 1.01, 0.1, 0.33);
-      add('box', cream, 0.05, 0.275, 0.23, 0.99, 0.13, 0.32);
-      add('box', '#314e5b', 0.05, 0.28, 0.23, 0.96, 0.085, 0.332);
-      for (const i of [-3, -1, 1, 3]) add('box', cream, i * 0.12 + 0.05, 0.28, 0.23, 0.022, 0.09, 0.336);
-      for (const x of [-0.17, 0.27]) {
-        add('box', '#ce4030', x, 0.215, 0.23, 0.12, 0.2, 0.34);
-        add('box', '#314e5b', x, 0.265, 0.23, 0.085, 0.09, 0.346);
+      if (!animated) {
+        for (const x of [-0.28, 0.38])
+          for (const k of [-0.07, 0.07])
+            add('disk', '#43372f', x + k, 0.085, 0.23, 0.036, 0.27, 0.036, 0, 0, Math.PI / 2);
+        add('box', '#43372f', 0.05, 0.1, 0.23, 0.9, 0.04, 0.26);
+        add('box', '#ce4030', 0.05, 0.165, 0.23, 1.01, 0.1, 0.33);
+        add('box', cream, 0.05, 0.275, 0.23, 0.99, 0.13, 0.32);
+        add('box', '#314e5b', 0.05, 0.28, 0.23, 0.96, 0.085, 0.332);
+        for (const i of [-3, -1, 1, 3]) add('box', cream, i * 0.12 + 0.05, 0.28, 0.23, 0.022, 0.09, 0.336);
+        for (const x of [-0.17, 0.27]) {
+          add('box', '#ce4030', x, 0.215, 0.23, 0.12, 0.2, 0.34);
+          add('box', '#314e5b', x, 0.265, 0.23, 0.085, 0.09, 0.346);
+        }
+        for (const side of [-1, 1]) {
+          add('box', '#314e5b', 0.05 + side * 0.499, 0.285, 0.23, 0.012, 0.1, 0.25);
+          for (const z of [0.13, 0.33])
+            add('rock', '#fce06a', 0.05 + side * 0.507, 0.18, z, 0.012, 0.014, 0.018);
+        }
+        add('box', '#b1b8bb', 0.05, 0.35, 0.23, 0.97, 0.028, 0.29);
+        add('box', '#605e58', 0.05, 0.38, 0.23, 0.34, 0.036, 0.16);
       }
-      for (const side of [-1, 1]) {
-        add('box', '#314e5b', 0.05 + side * 0.499, 0.285, 0.23, 0.012, 0.1, 0.25);
-        for (const z of [0.13, 0.33])
-          add('rock', '#fce06a', 0.05 + side * 0.507, 0.18, z, 0.012, 0.014, 0.018);
-      }
-      add('box', '#b1b8bb', 0.05, 0.35, 0.23, 0.97, 0.028, 0.29);
-      add('box', '#605e58', 0.05, 0.38, 0.23, 0.34, 0.036, 0.16);
       // Platform with shelter, bench and sign.
       add('box', '#bec0ba', 0, 0.05, -0.23, 1.26, 0.1, 0.38);
       add('box', cream, 0, 0.103, -0.06, 1.26, 0.006, 0.025);
@@ -435,10 +439,11 @@ export function drawMeasure(id: string, add: Part, wet: boolean, winter = false,
       break;
     case 'extensive_weide':
       tree(-0.43, -0.25);
-      for (let i = -1; i <= 1; i++) {
-        add('box', i ? cream : wood, i * 0.35, 0.17, i ? 0.14 : -0.27, 0.31, 0.2, 0.17);
-        add('box', '#43372f', i * 0.35 + 0.15, 0.23, i ? 0.21 : -0.2, 0.12, 0.13, 0.12);
-      }
+      if (!animated)
+        for (let i = -1; i <= 1; i++) {
+          add('box', i ? cream : wood, i * 0.35, 0.17, i ? 0.14 : -0.27, 0.31, 0.2, 0.17);
+          add('box', '#43372f', i * 0.35 + 0.15, 0.23, i ? 0.21 : -0.2, 0.12, 0.13, 0.12);
+        }
       rail(0, 0.46, 1.1, 'x', wood, 0.24);
       break;
     case 'natura_zentrum':

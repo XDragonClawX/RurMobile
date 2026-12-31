@@ -19,10 +19,14 @@ export const rememberTour = () => remember(KEY);
 
 /** Notes inside the dialogs, because nothing outside an open dialog can be used. */
 export const tourHints = {
-  build: 'Vor jedem Bau siehst du hier, was er kostet und was er bringt. „Errichten“ baut wirklich.',
-  card: 'Danach fällt diese Aktion auf Stärke 1 zurück und wird mit jeder anderen Aktion wieder stärker.',
-  season: 'So endet jedes Quartal: Einnahmen kommen dazu, und manchmal trifft ein Klimaereignis das Tal.',
-  event: 'Jede Antwort hat ihren Preis und ihre Folgen. Blasse Antworten sind gerade nicht möglich.',
+  build:
+    'Vorschau vor dem Bau: Hier siehst du Preis und genaue Wirkung. Abbrechen kostet nichts – erst „Errichten“ baut.',
+  card:
+    'Stärke-Kreislauf: Diese Aktion startet danach wieder bei 1 Strich. Jede andere Aktion lädt sie wieder auf und verbessert Preis oder Ertrag.',
+  season:
+    'Quartalswechsel: Einnahmen und laufende Kosten werden verbucht, die Jahreszeit wechselt. Manchmal meldet sich ein Klimaereignis.',
+  event:
+    'Klimaereignis: Jede Antwort zeigt Preis und Folgen direkt darunter. Blasse Optionen sind erst mit genug Budget oder passender Maßnahme frei.',
 };
 
 /** Affordable on every level and good for two of the three goals. */
@@ -96,59 +100,93 @@ export function Tour(p: Props) {
                     ? 'research'
                     : 'turn';
 
-  const income =
-    DIFFICULTIES[p.stats.difficulty].baseIncome + FACTORY_MODES[p.stats.paperFactoryMode].roundIncome;
+  const stage0 = BALANCE.stages[0];
+  const stageGoalRows = [
+    { label: 'Gewässergüte', now: p.stats.globalWrrl, goal: stage0.goals.water },
+    { label: 'Durchgängigkeit', now: p.stats.continuity, goal: stage0.goals.continuity },
+    { label: 'Akzeptanz', now: p.stats.citizenAcceptance, goal: stage0.goals.acceptance },
+  ];
+  const openGoals = stageGoalRows.filter((g) => g.now < g.goal);
+  const baseInc = DIFFICULTIES[p.stats.difficulty].baseIncome;
+  const factoryInc = FACTORY_MODES[p.stats.paperFactoryMode].roundIncome;
+  const income = baseInc + factoryInc;
   const discount = cardDiscount(card('BUILD').strength);
   const price = getEffectiveCost(tip, p.activeCard.strength, p.nodes, p.grid);
   const tipFits = p.activeCard.type !== 'PLANT' && !(p.site && placementProblem(p.site, tip));
-  const notes: Record<Step, [title: string, text: string, button?: string]> = {
-    goals: [
-      'Deine drei Ziele',
-      `Das ist deine erste Etappe bis Ende ${BALANCE.stages[0].year}. Die Akzeptanz reicht schon, Gewässergüte und Durchgängigkeit musst du steigern. Alle vier Jahre steigen die Ziele, Ende 2040 entscheiden sie über den Sieg.`,
-      'Weiter',
-    ],
-    budget: [
-      'Dein Geld',
-      `Damit bezahlst du Maßnahmen an der Rur. Am Ende jedes Quartals kommt neues dazu, im Moment ${income} €.`,
-      'Weiter',
-    ],
-    build: [
-      'Aktion wählen',
-      'Unten liegen deine fünf Aktionen, die Striche zeigen ihre Stärke.' +
-        (discount ? ` Bauen ist gerade stark und deshalb ${discount} € günstiger.` : '') +
-        ' Öffne jetzt „Bauen“.',
-    ],
-    pick: [
-      'Maßnahme wählen',
-      tipFits
-        ? `Unser Tipp: die Sohlgleite für ${price} €. Fische kommen wieder flussaufwärts, das hilft der Durchgängigkeit. Jede andere geht auch.`
-        : 'Auf jeder Karte stehen Wirkung und Preis. Wähle eine Maßnahme, die dir gefällt.',
-    ],
-    place: [
-      'Bauplatz wählen',
-      'Hier passt die Maßnahme. Wähle dieses Feld oder ein anderes helles auf der Karte.',
-    ],
-    funding: [
-      'Förderung holen',
-      `Sie bringt sofort Geld, gerade ${fundingReward(card('FUNDING'))} €, aber nur einmal im Quartal. Wähle „Förderung“.`,
-      'Auslassen',
-    ],
-    research: [
-      'Forschen',
-      `Das geht auch einmal im Quartal und bringt gerade ${researchReward(card('RESEARCH'))} Punkte. Damit schaltest du später Technologien frei.`,
-      'Auslassen',
-    ],
-    turn: [
-      'Quartal abschließen',
-      'Solange Geld da ist, könntest du weiterbauen. Für den Anfang genügt das: Beende die Runde.',
-    ],
-    done: [
-      'Dein erster Zug ist geschafft',
-      'So geht es jedes Quartal weiter. Die Missionen zeigen dir lohnende Bauplätze, das Fragezeichen oben erklärt alle Regeln.',
-      'Weiterspielen',
-    ],
+  const fmtSigned = (n: number) => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)} €`;
+
+  type Note = {
+    title: string;
+    text: string;
+    button?: string;
+    cue?: string;
+    backTo?: Step;
   };
-  const [title, text, label] = notes[step];
+  const notes: Record<Step, Note> = {
+    goals: {
+      title: `Etappenziel bis ${stage0.year}`,
+      text:
+        openGoals.length === 0
+          ? 'Alle drei Werte liegen bereits über dem ersten Ziel. Alle vier Jahre steigen die Ansprüche – bis Ende 2040.'
+          : `Steigere vor allem ${openGoals.map((g) => g.label).join(' und ')}. Alle vier Jahre steigen die Ziele – Ende 2040 zählt das Gesamtergebnis.`,
+      button: 'Weiter',
+    },
+    budget: {
+      title: 'Budget & Live-Tooltips',
+      text: `Damit bezahlst du alle Maßnahmen. Fahre oben über einen Wert (oder tippe ihn an), um Trendpfeile und Aufschlüsselung zu sehen.`,
+      button: 'Weiter',
+      backTo: 'goals',
+    },
+    build: {
+      title: 'Erste Aktion wählen',
+      text:
+        'Unten liegen deine fünf Aktionen. Die Striche zeigen ihre Stärke' +
+        (discount ? ` – „Bauen“ ist gerade ${discount} € günstiger.` : '.') +
+        ' Öffne den Katalog, um eine Maßnahme auszusuchen.',
+      cue: 'Klicke auf „Bauen“',
+      backTo: 'budget',
+    },
+    pick: {
+      title: 'Maßnahme auswählen',
+      text: tipFits
+        ? `Empfehlung: die ${tip.name} für ${price} € (${tip.effect}). Jede andere freie Maßnahme funktioniert aber genauso.`
+        : 'Auf jeder Karte stehen Preis und Wirkung. Wähle eine verfügbare Maßnahme aus dem Katalog.',
+      cue: tipFits ? `Tipp: „${tip.name}“ wählen` : 'Freie Karte anklicken',
+    },
+    place: {
+      title: 'Bauplatz auf der Karte',
+      text: 'Ziehe die Karte oder zoome mit dem Mausrad. Erst nach einem Klick erscheint eine sichere Vorschau mit allen Auswirkungen.',
+      cue: 'Helles Feld anklicken',
+    },
+    funding: {
+      title: 'Förderung sichern (optional)',
+      text: `Einmal pro Quartal sofort ${fundingReward(card('FUNDING'))} € extra abholen. Danach lädt die Karte über andere Aktionen wieder auf.`,
+      button: 'Auslassen',
+      cue: '„Förderung“ wählen oder auslassen',
+    },
+    research: {
+      title: 'Forschungspunkte sammeln',
+      text: `Bringt einmal im Quartal ${researchReward(card('RESEARCH'))} Punkte für neue Technologien, die spätere Maßnahmen günstiger oder stärker machen.`,
+      button: 'Auslassen',
+      cue: '„Forschen“ wählen oder auslassen',
+    },
+    turn: {
+      title: 'Quartal abschließen',
+      text:
+        p.stats.budget >= price
+          ? `Du hast noch ${p.stats.budget} € übrig und könntest weiterbauen. Für die erste Runde reicht es – schließe das Quartal ab.`
+          : 'Für diese Runde ist alles erledigt. Beende das Quartal, damit Einnahmen und die nächste Jahreszeit kommen.',
+      cue: 'Klicke auf „Runde beenden“',
+    },
+    done: {
+      title: 'Erstes Quartal gemeistert!',
+      text: 'Missionen links oben weisen dir lohnende Bauplätze. Alle Details und Formeln findest du jederzeit hinter dem Fragezeichen oben rechts.',
+      button: 'Weiterspielen',
+    },
+  };
+  const { title, text, button: label, cue, backTo } = notes[step];
+  const currentIndex = steps.indexOf(step);
+  const goBack = (target: Step) => setPassed((prev) => prev.filter((id) => steps.indexOf(id) < steps.indexOf(target)));
 
   // A suggested site next to where the player already is.
   useEffect(() => {
@@ -271,25 +309,74 @@ export function Tour(p: Props) {
       <section ref={box} className="tour-box" aria-label="Einführung">
         <i ref={arrow} aria-hidden />
         <header>
-          <small>
-            Schritt {steps.indexOf(step) + 1} von {steps.length}
-          </small>
-          <button title="Einführung beenden" onClick={p.onEnd}>
+          <div className="tour-step-meta">
+            <small>
+              Schritt {currentIndex + 1} von {steps.length}
+            </small>
+            <div className="tour-steps" aria-hidden="true">
+              {steps.map((id, i) => {
+                const state = i < currentIndex ? 'done' : i === currentIndex ? 'now' : '';
+                return <i key={id} data-state={state || undefined} />;
+              })}
+            </div>
+          </div>
+          <button title="Einführung beenden" aria-label="Einführung beenden" onClick={p.onEnd}>
             <X />
           </button>
         </header>
         <div aria-live="polite">
           <strong>{title}</strong>
           <p>{text}</p>
+          {step === 'goals' && (
+            <ul className="tour-summary" aria-label="Erste Etappenziele">
+              {stageGoalRows.map((row) => {
+                const done = row.now >= row.goal;
+                return (
+                  <li key={row.label} data-reached={done || undefined}>
+                    <span>{row.label}</span>
+                    <b>
+                      {row.now} % / {row.goal} % {done ? '✓' : ''}
+                    </b>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {step === 'budget' && (
+            <ul className="tour-summary" aria-label="Quartalseinnahmen">
+              <li>
+                <span>Basis pro Quartal</span>
+                <b>{fmtSigned(baseInc)}</b>
+              </li>
+              <li>
+                <span>Schoellershammer</span>
+                <b>{fmtSigned(factoryInc)}</b>
+              </li>
+              <li data-total="true">
+                <span>Einkommen gesamt</span>
+                <b>{fmtSigned(income)} / Q</b>
+              </li>
+            </ul>
+          )}
+          {cue && <span className="tour-cue">{cue}</span>}
         </div>
-        {label && (
-          <button
-            ref={button}
-            className={label === 'Auslassen' ? 'tour-skip' : 'rur-primary'}
-            onClick={() => (step === 'done' ? p.onEnd() : setPassed([...passed, step]))}
-          >
-            {label}
-          </button>
+        {(label || backTo) && (
+          <footer className="tour-foot">
+            {backTo && (
+              <button className="tour-back" onClick={() => goBack(backTo)}>
+                Zurück
+              </button>
+            )}
+            {label && (
+              <button
+                ref={button}
+                className={label === 'Auslassen' ? 'tour-skip' : 'rur-primary'}
+                onClick={() => (step === 'done' ? p.onEnd() : setPassed([...passed, step]))}
+              >
+                {label}
+              </button>
+            )}
+          </footer>
         )}
       </section>
     </>

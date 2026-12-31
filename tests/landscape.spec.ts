@@ -87,6 +87,8 @@ test('Tiere, Rauch und Biberteiche folgen Bauten, Artenbestand, Lachs und Fabrik
     [dam, 'Renaturierung', { salmonHome: true, wildlife: 90 }],
     // The water rises although the tile itself looks the same.
     [pond, 'Renaturierung', { salmonHome: true, wildlife: 90 }],
+    [pond, 'Renaturierung', { salmonHome: true, wildlife: 90, waterLevel: 65, drought: true }],
+    [pond, 'Renaturierung', { salmonHome: true, wildlife: 90, waterLevel: 83, drought: false }],
   ] as const) {
     const past = model.update(grid, mode, life);
     expect(past).toBeDefined();

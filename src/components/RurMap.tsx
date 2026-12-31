@@ -32,6 +32,8 @@ type Props = React.ComponentProps<typeof IsometricMap> & {
   mode: GameStats['paperFactoryMode'];
   salmonHome?: boolean;
   wildlife?: number;
+  waterLevel?: number;
+  drought?: boolean;
   lastBuilt?: { gx: number; gy: number; at: number } | null;
 };
 // The morning valley is seen from higher up, so that river, village and building site read at a glance.
@@ -686,8 +688,13 @@ function createView(
       next.design,
       next.season,
       next.mode,
-      // Only this design shows animals. The others need not be rebuilt for them.
-      premium && [next.salmonHome ?? false, Math.round((next.wildlife ?? 55) / 10)],
+      // Only this design shows animals and the water level. The others need not be rebuilt for them.
+      premium && [
+        next.salmonHome ?? false,
+        Math.round((next.wildlife ?? 55) / 10),
+        Math.round((next.waterLevel ?? 100) / 5),
+        next.drought ?? false,
+      ],
       next.grid
         .flat()
         .map((t) =>
@@ -704,7 +711,12 @@ function createView(
     ]);
     const compact = canvas.clientWidth < 650;
     const style = [next.design, next.season, compact].join();
-    const life = { salmonHome: next.salmonHome, wildlife: next.wildlife };
+    const life = {
+      salmonHome: next.salmonHome,
+      wildlife: next.wildlife,
+      waterLevel: next.waterLevel,
+      drought: next.drought,
+    };
     let retired: { dispose(): void } | undefined;
     if (signature !== key && style === built && 'update' in model) {
       retired = model.update(next.grid, next.mode, life);

@@ -198,6 +198,8 @@ export const initialStats = (difficulty: Difficulty = 'normal'): GameStats => ({
   stages: [],
   recentEvents: [],
   salmonHome: false,
+  droughtRounds: 0,
+  waterLevel: 100,
   gamePhase: 'playing',
 });
 
@@ -329,6 +331,19 @@ function advanceBeaverBackwaters(grid: TileData[][], season: number, nodes: Rese
   return next;
 }
 
+/** Temporary quarterly irrigation surcharge during an active Sommerdürre event. */
+export function irrigationSurcharge(grid: TileData[][], stats: Pick<GameStats, 'droughtRounds'>) {
+  if ((stats.droughtRounds ?? 0) <= 0) return 0;
+  const cells = grid.flat();
+  const intensive = cells.filter((t) => t.buildingId === 'intensiv_farm').length;
+  const pastures = cells.filter((t) => t.buildingId === 'extensive_weide').length;
+  const buffers = cells.filter((t) =>
+    ['biber_station', 'polder', 'regenbecken'].includes(t.buildingId ?? ''),
+  ).length;
+  const raw = 1 + intensive * 2 + pastures;
+  return Math.max(1, raw - buffers);
+}
+
 export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNode[]) {
   const mode = FACTORY_MODES[stats.paperFactoryMode];
   const { baseIncome, pressure } = DIFFICULTIES[stats.difficulty];
@@ -336,15 +351,29 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
   const year = stats.year + Number(season === 0);
   const measures = measureIncome(grid);
   const protest = year > 2026 && stats.citizenAcceptance < 40 ? 2 : 0;
-  const net = baseIncome + mode.roundIncome + measures - protest;
+  const irrigationCost = irrigationSurcharge(grid, stats);
+  const droughtActive = (stats.droughtRounds ?? 0) > 0;
+  const nextDroughtRounds = Math.max(0, (stats.droughtRounds ?? 0) - 1);
+  const prevWaterLevel = stats.waterLevel ?? 100;
+  const nextWaterLevel = droughtActive
+    ? Math.min(100, prevWaterLevel + 6)
+    : Math.min(100, prevWaterLevel + 18);
+  const net = baseIncome + mode.roundIncome + measures - protest - irrigationCost;
   // Climate stress wears down river tiles without a measure. The factory discharges into the river at Düren.
   // Mature beaver backwaters buffer summer drought stress on impounded river tiles.
   const stress = stats.climateRisk * BALANCE.riverPressure * pressure;
   const weathered = grid.map((row, y) =>
     row.map((t) => {
-      if (t.terrain !== 'Water') return t;
-      const droughtBuffer = season === 1 && (t.impound ?? 0) >= 50 ? 0.45 : 1;
-      const change = (t.buildingId ? 0 : stress * droughtBuffer) + (dischargeAt(y) ? mode.wrrlEffectPerTurn : 0);
+      if (t.terrain !== 'Water') {
+        if (!droughtActive) return t;
+        const buffered = (t.impound ?? 0) >= 35;
+        return { ...t, moisture: percent(t.moisture - (buffered ? 1 : 4)) };
+      }
+      const droughtBuffer = (season === 1 || droughtActive) && (t.impound ?? 0) >= 50 ? 0.45 : 1;
+      const droughtExtra = droughtActive ? 0.08 * droughtBuffer : 0;
+      const change =
+        (t.buildingId ? 0 : stress * droughtBuffer + droughtExtra) +
+        (dischargeAt(y) ? mode.wrrlEffectPerTurn : 0);
       return change ? { ...t, wrrl_quality: quality(t.wrrl_quality + change) } : t;
     }),
   );
@@ -366,6 +395,8 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
     climateRisk,
     co2Footprint: emissions(grid, nodes),
     factoryCooldown: Math.max(0, stats.factoryCooldown - 1),
+    droughtRounds: nextDroughtRounds,
+    waterLevel: nextWaterLevel,
     gamePhase: !over ? stats.gamePhase : met ? 'end_win' : 'end_collapse',
   };
   if (settled && !over) {
@@ -374,7 +405,12 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
   }
   /** Only in the quarter that ends a stage. */
   const stage = settled ? { ...current, met } : null;
-  return { grid: next, stats: nextStats, over, report: { mode, baseIncome, measures, protest, net, stage } };
+  return {
+    grid: next,
+    stats: nextStats,
+    over,
+    report: { mode, baseIncome, measures, protest, irrigationCost, waterLevel: nextWaterLevel, net, stage },
+  };
 }
 
 const inArea = (t: TileData, area?: QuestArea) =>
@@ -475,6 +511,12 @@ export function resolveChoice(grid: TileData[][], stats: GameStats, choice: Clim
       citizenAcceptance: percent(stats.citizenAcceptance + (e.acceptanceChange || 0)),
       biosecurity: percent(stats.biosecurity + (e.biosecurityChange || 0)),
       climateRisk: percent(stats.climateRisk + (e.riskChange || 0)),
+      droughtRounds: e.droughtRounds
+        ? Math.max(stats.droughtRounds ?? 0, e.droughtRounds)
+        : stats.droughtRounds,
+      waterLevel: e.waterLevelChange
+        ? Math.max(50, Math.min(100, (stats.waterLevel ?? 100) + e.waterLevelChange))
+        : stats.waterLevel,
     },
   };
 }
