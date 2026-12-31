@@ -95,7 +95,7 @@ export const DIFFICULTIES: Record<
     note: 'Ohne frühe Einnahmen wird es sehr eng.',
     startBudget: 20,
     baseIncome: 0,
-    pressure: 5,
+    pressure: 6,
   },
 };
 
