@@ -138,7 +138,7 @@ export function riverField() {
 
 // Normal-only ripples keep the waterline aligned with banks and structures.
 // The river field estimates depth, not a second render of the scene.
-export const premiumWater = `
+export const premiumWater = (reservoirFragment: string) => `
   varying vec2 p;
   varying vec3 dA, dB, sight;
   uniform sampler2D uFlow, uField;
@@ -146,6 +146,7 @@ export const premiumWater = `
   uniform float time;
   uniform vec3 deep, shallow, canopy;
   #include <fog_pars_fragment>
+  ${reservoirFragment}
 
   vec2 slope(vec2 point, vec2 k, float speed, float amplitude) {
     float phase = dot(k,point) + speed*time;
@@ -201,7 +202,7 @@ export const premiumWater = `
     float foam=(1.-smoothstep(.02,.07,abs(edge-.074-.12*(lace-.5))))*smoothstep(.41,.69,eddy);
     float glint=smoothstep(.094,.169,wave.y)*smoothstep(.43,.66,lace);
     col+=vec3(.92,.92,.78)*(.21*foam+.31*glint);
-    gl_FragColor=vec4(col,1.);
+    gl_FragColor=vec4(reservoir(col,edge,eddy,lace),1.);
     #include <tonemapping_fragment>
     #include <colorspace_fragment>
     #include <fog_fragment>

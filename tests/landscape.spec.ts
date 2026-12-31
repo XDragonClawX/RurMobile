@@ -45,7 +45,13 @@ function content({ group, water, animate }: Valley) {
         if (!(part instanceof T.Mesh)) return;
         const { color, opacity } = part.material as T.MeshBasicMaterial;
         living.push(
-          [part.geometry.type, color.getHex(), opacity, part.visible, ...part.matrixWorld.elements].join(),
+          [
+            part.geometry.type,
+            color?.getHex() ?? part.material.type,
+            opacity,
+            part.visible,
+            ...part.matrixWorld.elements,
+          ].join(),
         );
       });
   return { meshes: meshes.sort(), living, field: field ? Buffer.from(field).toString('base64') : '' };
@@ -89,7 +95,6 @@ test('Tiere, Rauch und Biberteiche folgen Bauten, Artenbestand, Lachs und Fabrik
     [pond, 'Renaturierung', { salmonHome: true, wildlife: 90 }],
     [pond, 'Renaturierung', { salmonHome: true, wildlife: 90, waterLevel: 65, drought: true }],
     [pond, 'Renaturierung', { salmonHome: true, wildlife: 90, waterLevel: 83, drought: false }],
-    [pond, 'Renaturierung', { salmonHome: true, wildlife: 90, waterLevel: 83, drought: false, reservoir: 45 }],
   ] as const) {
     const past = model.update(grid, mode, life);
     expect(past).toBeDefined();
@@ -130,4 +135,30 @@ test('Ohne sichtbare Änderung bleibt das Tal unberührt', () => {
   model.update(change(start, 3, 3, { ffh_value: 99 }), 'Vollbetrieb');
   expect(model.group.children).toEqual(before);
   model.dispose();
+});
+
+test('Die Schleusen öffnen vor der Absenkung und schließen beim Zurücknehmen', () => {
+  const grid = createGrid(() => 0.5);
+  const model = valley(grid, 'premium', 'Vollbetrieb', { reservoir: 70 });
+  const dam = model.water.uniforms.uDam.value as T.Vector4;
+  const state = { reservoir: 45, damAction: 'release' } as const;
+  expect(model.update(grid, 'Vollbetrieb', state)).toBeUndefined();
+  model.animate(10);
+  expect([dam.z, dam.w]).toEqual([0.7, 0]);
+  model.animate(10.2);
+  expect(dam.w).toBeGreaterThan(0);
+  expect(dam.z).toBe(0.7);
+  model.animate(11);
+  expect(dam.w).toBe(1);
+  expect(dam.z).toBeLessThan(0.7);
+  expect(dam.z).toBeGreaterThan(0.45);
+  model.animate(13);
+  expect(dam.z).toBeCloseTo(0.45);
+  const fresh = valley(grid, 'premium', 'Vollbetrieb', state);
+  expect(content(model)).toEqual(content(fresh));
+  model.update(grid, 'Vollbetrieb', { reservoir: 70 });
+  model.animate(14);
+  expect([dam.z, dam.w]).toEqual([0.7, 0]);
+  model.dispose();
+  fresh.dispose();
 });

@@ -1,4 +1,5 @@
 import { areaOf, atlasSeasons, premiumWater, riverField, textureModels, type Patch } from './premium';
+import { damStructure, damX, damZ, reservoirFragment, reservoirVertex, spillway } from './reservoir';
 import { church, cottage, hall, mill, stoneBridge, tank } from './buildings';
 import { drawMeasure, measureShapes } from './measures';
 import { GROUND, reliefDisplace, reliefFragment, reliefMap, reliefVertex, type Ground } from './relief';
@@ -257,7 +258,7 @@ function mix(paint: string) {
 }
 
 /** What animals, plants and the water level react to besides the tiles. */
-export type Life = { salmonHome?: boolean; wildlife?: number; waterLevel?: number; reservoir?: number; drought?: boolean };
+export type Life = { salmonHome?: boolean; wildlife?: number; waterLevel?: number; reservoir?: number; damAction?: GameStats['damAction']; drought?: boolean };
 
 export function landscape(
   grid: TileData[][],
@@ -275,8 +276,9 @@ export function landscape(
   const dropOf = () =>
     premium ? T.MathUtils.clamp((100 - (livingOpts?.waterLevel ?? 100)) / 100, 0, 0.5) * 0.16 : 0;
   let waterDrop = dropOf();
-  const lakeHeight = () => 0.018 + (livingOpts?.reservoir ?? 70) * 0.001 - waterDrop;
-  const landmarkDisposables: { dispose(): void }[] = [];
+  const storage = () => (livingOpts?.reservoir ?? 70) / 100;
+  const dam = new T.Vector4(damX, damZ, storage(), livingOpts?.damAction ? 1 : 0);
+  const lakeHeight = () => 0.013 + dam.z * 0.13 - waterDrop;
   const fieldMap = premium ? riverField() : undefined;
   const palette = atlasSeasons[season];
   const ownSpring = season === 0 && design !== 'chronik';
@@ -338,6 +340,7 @@ export function landscape(
         canopy: { value: new T.Color(palette.canopy) },
       }),
       time: { value: 0 },
+      uDam: { value: dam },
       uFlow: { value: grain },
       deep: { value: new T.Color(theme.deep).lerp(new T.Color('#5d93b4'), season === 3 ? 0.4 : 0) },
       shallow: { value: new T.Color(theme.shallows).lerp(new T.Color('#e3f2fa'), season === 3 ? 0.7 : 0) },
@@ -345,6 +348,7 @@ export function landscape(
     },
     vertexShader: `
       #include <fog_pars_vertex>
+      ${reservoirVertex}
       varying vec2 p;
       attribute vec3 shoreA;
       attribute vec3 shoreB;
@@ -354,6 +358,7 @@ export function landscape(
       void main(){
         vec4 wp = modelMatrix * instanceMatrix * vec4(position,1.);
         p = wp.xz;
+        wp.y += lakeLift(p);
         // Perpendicular distances to the six edges. Internal edges have no foam.
         vec3 side = vec3(position.x, dot(position.xz,vec2(.5,.8660254)), dot(position.xz,vec2(-.5,.8660254)));
         dA = .8660254 - side + shoreA;
@@ -364,7 +369,7 @@ export function landscape(
         #include <fog_vertex>
       }`,
     fragmentShader: premium
-      ? premiumWater
+      ? premiumWater(reservoirFragment)
       : `
       varying vec2 p;
       varying vec3 dA;
@@ -373,6 +378,7 @@ export function landscape(
       uniform float time, sparkle;
       uniform vec3 deep, shallow;
       uniform sampler2D uFlow;
+      ${reservoirFragment}
       void main(){
         vec3 pair=min(dA,dB);
         float bank=min(pair.x,min(pair.y,pair.z));
@@ -390,7 +396,7 @@ export function landscape(
         float caustic=1.-smoothstep(.006,.065,abs(lace*.63+detail*.37-.52));
         vec3 col=mix(deep,shallow,clamp(.17+.22*a+.09*ripple+.64*shoal+.72*(detail-.35),0.,1.));
         col+=vec3(.16,.33,.32)*(shoal*.48*caustic+foam+fresnel*2.);
-        gl_FragColor=vec4(col+vec3(.46,.51,.51)*glint*sparkle,1.);
+        gl_FragColor=vec4(reservoir(col,bank,detail,lace)+vec3(.46,.51,.51)*glint*sparkle,1.);
         #include <colorspace_fragment>
       }`,
   });
@@ -1097,9 +1103,7 @@ export function landscape(
       speed: number;
     }[] = [];
     const cleanWashes: { mesh: T.Mesh; mat: T.MeshBasicMaterial; phase: number }[] = [];
-    const damCascades: { mesh: T.Mesh; mat: T.MeshBasicMaterial; baseY: number; baseZ: number; phase: number }[] = [];
-    const damSprays: { mesh: T.Mesh; mat: T.MeshBasicMaterial; phase: number; maxScale: number }[] = [];
-    const damBuoys: { mesh: T.Mesh; baseY: number; phase: number }[] = [];
+    const damBuoys: T.Mesh[] = [];
     const solarSeasonPeak = season === 1 ? 0.28 : season === 0 ? 0.22 : season === 2 ? 0.14 : 0.09;
     const drought = !!livingOpts?.drought;
     let routePoints: [number, number][] = [];
@@ -2438,69 +2442,30 @@ export function landscape(
       });
     }
 
-    // 6d. Animated spillway cascades, plunge-pool mist, warning buoys, and calm rowboat at Staumauer Obermaubach.
-    const damZ = 35.12;
-    const damCX = 23.15;
-    const cascadeGeo = new T.PlaneGeometry(0.42, 0.72);
-    const sprayGeo = new T.RingGeometry(0.14, 0.24, 18).rotateX(-Math.PI / 2);
+    // Floating markers and the rowboat follow the reservoir level.
     const buoyGeo = new T.SphereGeometry(0.055, 8, 8);
     const buoyMat = new T.MeshStandardMaterial({ color: '#f2b824', roughness: 0.45 });
     const boatHullGeo = new T.BoxGeometry(0.16, 0.06, 0.34);
     const boatTrimGeo = new T.BoxGeometry(0.12, 0.03, 0.06);
     const boatHullMat = new T.MeshStandardMaterial({ color: '#8f4d2e', roughness: 0.72 });
     const boatTrimMat = new T.MeshStandardMaterial({ color: '#efe6d0', roughness: 0.65 });
-    livingDisposables.push(cascadeGeo, sprayGeo, buoyGeo, buoyMat, boatHullGeo, boatTrimGeo, boatHullMat, boatTrimMat);
-    for (let i = 0; i < 3; i++) {
-      const bayX = damCX + (i - 1) * 0.62;
-      for (let k = 0; k < 2; k++) {
-        const cMat = new T.MeshBasicMaterial({
-          color: '#e8faff',
-          transparent: true,
-          opacity: 0.52,
-          depthWrite: false,
-          side: T.DoubleSide,
-        });
-        livingDisposables.push(cMat);
-        const cm = new T.Mesh(cascadeGeo, cMat);
-        cm.rotation.x = Math.PI / 2 - 0.58;
-        cm.position.set(bayX, 0.30 - waterDrop, damZ - 0.36);
-        living.add(cm);
-        damCascades.push({
-          mesh: cm,
-          mat: cMat,
-          baseY: 0.40 - waterDrop,
-          baseZ: damZ - 0.16,
-          phase: i * 0.27 + k * 0.5,
-        });
-      }
-      const sMat = new T.MeshBasicMaterial({
-        color: '#dff8ff',
-        transparent: true,
-        opacity: 0,
-        depthWrite: false,
-      });
-      livingDisposables.push(sMat);
-      const sm = new T.Mesh(sprayGeo, sMat);
-      sm.position.set(bayX, 0.028 - waterDrop, damZ - 0.72);
-      living.add(sm);
-      damSprays.push({ mesh: sm, mat: sMat, phase: i * 0.33, maxScale: 1.9 });
-    }
+    livingDisposables.push(buoyGeo, buoyMat, boatHullGeo, boatTrimGeo, boatHullMat, boatTrimMat);
     for (let i = 0; i < 7; i++) {
       const u = (i - 3) / 3;
       const bm = new T.Mesh(buoyGeo, buoyMat);
-      bm.position.set(damCX + u * 2.45, lakeHeight() + 0.032, damZ + 0.55 + Math.abs(u) * 0.18);
+      bm.position.z = damZ + 0.96 + Math.abs(u) * 0.19;
       living.add(bm);
-      damBuoys.push({ mesh: bm, baseY: lakeHeight() + 0.032, phase: i * 0.75 });
+      damBuoys.push(bm);
     }
     const rowboat = new T.Group();
     const hull = new T.Mesh(boatHullGeo, boatHullMat);
     const bench = new T.Mesh(boatTrimGeo, boatTrimMat);
     bench.position.set(0, 0.032, 0.01);
     rowboat.add(hull, bench);
-    rowboat.position.set(damCX - 0.85, lakeHeight() + 0.042, damZ + 1.55);
+    rowboat.position.set(damX - 0.25, lakeHeight() + 0.042, damZ + 1.55);
     rowboat.rotation.y = 0.55;
     living.add(rowboat);
-    bobCanoes.push({ group: rowboat, baseY: lakeHeight() + 0.042, phase: 2.1 });
+
 
     function animate(seconds: number) {
       for (const p of plumes) {
@@ -2870,20 +2835,12 @@ export function landscape(
           cg.mat.opacity = Math.sin(t * Math.PI) * (livingOpts?.salmonHome ? 0.42 : 0.28);
         }
       }
-      for (const dc of damCascades) {
-        const t = (seconds * 1.15 + dc.phase) % 1;
-        dc.mesh.position.y = dc.baseY - t * 0.28;
-        dc.mesh.position.z = dc.baseZ - t * 0.42;
-        dc.mesh.scale.set(0.92 + t * 0.18, 0.65 + Math.sin(t * Math.PI) * 0.45, 1);
-        dc.mat.opacity = Math.sin(t * Math.PI) * (drought ? 0.34 : 0.62);
-      }
-      for (const ds of damSprays) {
-        const t = (seconds * 0.65 + ds.phase) % 1;
-        ds.mesh.scale.setScalar(0.45 + t * ds.maxScale);
-        ds.mat.opacity = Math.sin(t * Math.PI) * (drought ? 0.26 : 0.52);
-      }
-      for (const db of damBuoys) {
-        db.mesh.position.y = db.baseY + Math.sin(seconds * 1.9 + db.phase) * 0.015;
+      rowboat.position.y = lakeHeight() + .04 + Math.sin(seconds * 1.9 + 2.1) * .013;
+      rowboat.rotation.z = Math.sin(seconds * 1.45) * .045;
+      for (let i = 0; i < damBuoys.length; i++) {
+        const buoy = damBuoys[i];
+        buoy.position.x = damX - .49 + (i - 3) / 3 * (1.07 + dam.z * .91);
+        buoy.position.y = lakeHeight() + .028 + Math.sin(seconds * 1.9 + i * .75) * .015;
       }
     }
     return {
@@ -2901,146 +2858,38 @@ export function landscape(
       livingOpts?.salmonHome,
       livingOpts?.wildlife,
       livingOpts?.drought,
-      livingOpts?.reservoir,
       ...grid.flat().map((t) => t.impound ?? 0),
     ].join();
   let mood = moodOf();
-  // --- Staumauer & Stausee Obermaubach landmark (visible in all designs) ---
-  const damGroup = new T.Group();
-  const track = <R extends { dispose(): void }>(r: R): R => {
-    landmarkDisposables.push(r);
-    return r;
-  };
-  const damConcrete = track(new T.MeshStandardMaterial({ color: '#a8a89f', roughness: 0.88 }));
-  const damDark = track(new T.MeshStandardMaterial({ color: '#5c6463', roughness: 0.92 }));
-  const damCrest = track(new T.MeshStandardMaterial({ color: '#4c5256', roughness: 0.82 }));
-  const damParapet = track(new T.MeshStandardMaterial({ color: '#ded8c9', roughness: 0.78 }));
-  const damSteel = track(new T.MeshStandardMaterial({ color: '#2f3d44', roughness: 0.55, metalness: 0.45 }));
-  const houseWall = track(new T.MeshStandardMaterial({ color: '#dfd7c5', roughness: 0.85 }));
-  const houseRoof = track(new T.MeshStandardMaterial({ color: '#3b454c', roughness: 0.75 }));
-  const houseGlass = track(new T.MeshStandardMaterial({ color: '#1f3640', roughness: 0.25 }));
-  const lampGlow = track(new T.MeshBasicMaterial({ color: '#ffe5a3' }));
-  const lakeMat = track(
-    new T.MeshStandardMaterial({
-      color: season === 3 ? '#5a8f9e' : '#1b738f',
-      roughness: season === 3 ? 0.42 : 0.16,
-      metalness: 0.08,
-      transparent: true,
-      opacity: season === 3 ? 0.88 : 0.78,
-      side: T.DoubleSide,
-    }),
-  );
-  const damCenter = { x: 23.15, z: 35.12 };
-  const segCount = 5;
-  const segWidth = 1.44;
-  const segWallGeo = track(new T.BoxGeometry(segWidth, 0.72, 0.42));
-  const segPlinthGeo = track(new T.BoxGeometry(segWidth, 0.28, 0.74));
-  const segRoadGeo = track(new T.BoxGeometry(segWidth, 0.055, 0.48));
-  const segParapetGeo = track(new T.BoxGeometry(segWidth, 0.11, 0.055));
-  const lampPoleGeo = track(new T.CylinderGeometry(0.015, 0.02, 0.24, 5));
-  const lampHeadGeo = track(new T.SphereGeometry(0.032, 6, 6));
-  for (let i = 0; i < segCount; i++) {
-    const u = i - (segCount - 1) / 2; // -2..2
-    const sx = damCenter.x + u * 1.38;
-    const sz = damCenter.z + u * u * 0.065;
-    const yaw = -u * 0.085;
-    const seg = new T.Group();
-    seg.position.set(sx, 0, sz);
-    seg.rotation.y = yaw;
-    const plinth = new T.Mesh(segPlinthGeo, damDark);
-    plinth.position.set(0, -0.04, -0.08);
-    const wall = new T.Mesh(segWallGeo, damConcrete);
-    wall.position.set(0, 0.28, 0);
-    wall.castShadow = true;
-    wall.receiveShadow = true;
-    const road = new T.Mesh(segRoadGeo, damCrest);
-    road.position.set(0, 0.655, 0);
-    road.receiveShadow = true;
-    const railN = new T.Mesh(segParapetGeo, damParapet);
-    railN.position.set(0, 0.72, -0.22);
-    const railS = new T.Mesh(segParapetGeo, damParapet);
-    railS.position.set(0, 0.72, 0.22);
-    seg.add(plinth, wall, road, railN, railS);
-    if (!compact || i % 2 === 0) {
-      const pole = new T.Mesh(lampPoleGeo, damSteel);
-      pole.position.set(0, 0.84, -0.19);
-      const bulb = new T.Mesh(lampHeadGeo, lampGlow);
-      bulb.position.set(0, 0.96, -0.19);
-      seg.add(pole, bulb);
-    }
-    damGroup.add(seg);
-  }
-  // Central 3-bay spillway & sluice gates (Hochwasserentlastung)
-  const pierGeo = track(new T.BoxGeometry(0.14, 0.76, 0.88));
-  const gateGeo = track(new T.BoxGeometry(0.5, 0.24, 0.09));
-  const chuteGeo = track(new T.BoxGeometry(0.52, 0.08, 0.94));
-  const apronGeo = track(new T.BoxGeometry(2.15, 0.14, 0.62));
-  const apron = new T.Mesh(apronGeo, damDark);
-  apron.position.set(damCenter.x, -0.08, damCenter.z - 0.72);
-  apron.receiveShadow = true;
-  damGroup.add(apron);
-  for (let p = 0; p < 4; p++) {
-    const pier = new T.Mesh(pierGeo, damConcrete);
-    pier.position.set(damCenter.x + (p - 1.5) * 0.62, 0.24, damCenter.z - 0.26);
-    pier.castShadow = true;
-    pier.receiveShadow = true;
-    damGroup.add(pier);
-  }
-  for (let b = 0; b < 3; b++) {
-    const bx = damCenter.x + (b - 1) * 0.62;
-    const gate = new T.Mesh(gateGeo, damSteel);
-    gate.position.set(bx, 0.34, damCenter.z - 0.19);
-    const chute = new T.Mesh(chuteGeo, damDark);
-    chute.position.set(bx, 0.16, damCenter.z - 0.42);
-    chute.rotation.x = -0.58;
-    chute.receiveShadow = true;
-    damGroup.add(gate, chute);
-  }
-  // Western valve house (Talsperren-Betriebsgebäude) anchored toward Obermaubach
-  const house = new T.Group();
-  house.position.set(damCenter.x - 3.35, 0.48, damCenter.z + 0.22);
-  house.rotation.y = 0.17;
-  const hBase = new T.Mesh(track(new T.BoxGeometry(0.88, 0.56, 0.72)), damDark);
-  hBase.position.y = -0.22;
-  const hBody = new T.Mesh(track(new T.BoxGeometry(0.76, 0.52, 0.58)), houseWall);
-  hBody.position.y = 0.32;
-  hBody.castShadow = true;
-  hBody.receiveShadow = true;
-  const hRoof = new T.Mesh(track(new T.ConeGeometry(0.62, 0.34, 4)), houseRoof);
-  hRoof.rotation.y = Math.PI / 4;
-  hRoof.scale.set(1.06, 1, 0.86);
-  hRoof.position.y = 0.73;
-  hRoof.castShadow = true;
-  const winGeo = track(new T.BoxGeometry(0.14, 0.16, 0.04));
-  for (const wx of [-0.18, 0.18]) {
-    const wN = new T.Mesh(winGeo, houseGlass);
-    wN.position.set(wx, 0.34, -0.295);
-    const wS = new T.Mesh(winGeo, houseGlass);
-    wS.position.set(wx, 0.34, 0.295);
-    house.add(wN, wS);
-  }
-  house.add(hBase, hBody, hRoof);
-  damGroup.add(house);
-  // Eastern rock/masonry abutment
-  const abutment = new T.Mesh(track(new T.BoxGeometry(0.95, 0.96, 0.95)), damDark);
-  abutment.position.set(damCenter.x + 3.45, 0.16, damCenter.z + 0.26);
-  abutment.rotation.y = -0.18;
-  abutment.castShadow = true;
-  abutment.receiveShadow = true;
-  damGroup.add(abutment);
-  // Calm elevated reservoir basin plane (Stausee Obermaubach) stretching south behind the dam
-  const lakeShape = new T.Shape();
-  lakeShape.moveTo(-3.25, 0);
-  lakeShape.lineTo(3.25, 0);
-  lakeShape.quadraticCurveTo(3.35, -1.6, 2.3, -2.95);
-  lakeShape.quadraticCurveTo(0.4, -3.55, -1.85, -3.05);
-  lakeShape.quadraticCurveTo(-3.5, -1.9, -3.25, 0);
-  const lakeGeo = track(new T.ShapeGeometry(lakeShape, 20).rotateX(-Math.PI / 2));
-  const lakeMesh = new T.Mesh(lakeGeo, lakeMat);
-  lakeMesh.position.set(damCenter.x, lakeHeight(), damCenter.z + 0.08);
-  lakeMesh.receiveShadow = true;
-  group.add(lakeMesh);
+  const structure = damStructure(grain);
+  const damGroup = structure.group;
   group.add(damGroup);
+  const channel = spillway(grain, water.uniforms.time, dam);
+  const jets = [-1, 0, 1].map((i) => {
+    const jet = i ? channel.clone() : channel;
+    jet.position.set(damX + i * .74, 0, damZ);
+    group.add(jet);
+    return jet;
+  });
+  let openingAt: number | undefined;
+  let previousFill = dam.z;
+  let starting = false;
+  function showDischarge(seconds: number) {
+    // A resumed game or reduced motion shows the fully open, steady state.
+    if (starting) {
+      openingAt = seconds;
+      starting = false;
+    }
+    const elapsed = seconds === 0 || openingAt === undefined ? Infinity : seconds - openingAt;
+    dam.w = livingOpts?.damAction ? T.MathUtils.smoothstep(elapsed, 0, .88) : 0;
+    dam.z = T.MathUtils.lerp(previousFill, storage(), T.MathUtils.smoothstep(elapsed, .23, 2.45));
+    if (elapsed >= 2.45) openingAt = undefined;
+    structure.gates.scale.y = 1 - .63 * dam.w;
+    structure.gates.position.y = .39 * dam.w;
+    channel.material.uniforms.drop.value = waterDrop;
+    for (const jet of jets) jet.visible = dam.w > 0;
+  }
+  showDischarge(0);
 
   let alive = premium ? enliven() : undefined;
   if (alive) group.add(alive.group);
@@ -3058,9 +2907,14 @@ export function landscape(
     update(next: TileData[][], nextMode: GameStats['paperFactoryMode'], nextLife = livingOpts) {
       grid = next;
       mode = nextMode;
+      if (nextLife?.damAction !== livingOpts?.damAction) {
+        previousFill = dam.z;
+        openingAt = undefined;
+        starting = !!nextLife?.damAction;
+      }
       livingOpts = nextLife;
       waterDrop = dropOf();
-      lakeMesh.position.y = lakeHeight();
+      if (!starting && openingAt === undefined) dam.z = storage();
       const tiles = grid.flat();
       const looks = tiles.map(lookOf);
       const changed = new Set<number>();
@@ -3093,6 +2947,7 @@ export function landscape(
       return past;
     },
     animate(seconds: number) {
+      showDischarge(seconds);
       alive?.animate(seconds);
     },
     cull(camera: T.Camera, shadows: boolean) {
@@ -3115,7 +2970,9 @@ export function landscape(
         }
       }
       alive?.dispose();
-      for (const item of landmarkDisposables) item.dispose();
+      structure.dispose();
+      channel.geometry.dispose();
+      channel.material.dispose();
       matte.dispose();
       ground.dispose();
       groundDepth.dispose();

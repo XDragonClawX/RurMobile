@@ -10,7 +10,7 @@ import { eifelLandscape } from '../eifel';
 import { SEASONS } from '../seasons';
 import { createWeather } from '../weather';
 import { placementProblem, tileForecast, tileName } from '../rules';
-import { center, COLS, DAM, FACTORY, placeAt, ROWS, START, W } from '../rurtal';
+import { center, COLS, DAM, FACTORY, isDam, placeAt, ROWS, START, W } from '../rurtal';
 const labelFont = '600 13px Vollkorn, Georgia, serif';
 const IsometricMap = React.lazy(() => import('./IsometricMap').then((m) => ({ default: m.IsometricMap })));
 import type { GameStats, ResearchNode, TileData } from '../types';
@@ -382,7 +382,7 @@ function createView(
       if (!props.confirming && (t.cityName || t.buildingId))
         labels.push({ ...entry, major: !!placeAt(t.x, t.y)?.major });
       const selected = sel?.gx === t.x && sel.gy === t.y;
-      const outline = !b && !('mark' in model) && (selected || hover === t);
+      const outline = !b && !('mark' in model) && (selected || hover === t) && !isDam(t.x, t.y);
       if (!b && ov === 'none' && !outline) continue;
       const path = (entry.path ??= hexPath(entry));
       if (b) {
@@ -496,11 +496,12 @@ function createView(
     const bounds = (slider || controls.length) && hud.getBoundingClientRect();
     const rank = (l: (typeof labels)[number]) => (l.major ? 2 : l.tile.cityName ? 1 : 0);
     for (const { tile: t, px, py: base, major } of labels.sort((a, b) => rank(b) - rank(a))) {
-      const dam = t.x === DAM.x && t.y === DAM.y;
+      const dam = isDam(t.x, t.y);
+      const fill = props.stats?.reservoir ?? 70;
       const name = dam
-        ? 'Staumauer'
+        ? scale < overviewScale ? 'See ' + fill + ' %' : 'Staumauer · ' + fill + ' %'
         : t.cityName ?? BUILDINGS_CATALOG.find((b) => b.id === t.buildingId)?.name.split(' /')[0] ?? '';
-      const offset = dam ? -0.75 : t.cityName ? 0.49 : 0.36;
+      const offset = dam ? (props.stats?.damAction ? -2.4 : -1.35) : t.cityName ? 0.49 : 0.36;
       const py = base + offset * scale * sin + (scale < overviewScale ? 7 : 0);
       const w = ctx.measureText(name).width + 18;
       const left = px - w / 2,
@@ -557,6 +558,12 @@ function createView(
       ctx.stroke();
       ctx.fillStyle = theme.ink;
       ctx.fillText(name, px, py);
+      if (dam && scale >= overviewScale) {
+        ctx.fillStyle = '#d1d9cc';
+        ctx.fillRect(left + 4, py + 7, w - 8, 3);
+        ctx.fillStyle = fill >= 50 ? '#0683a3' : '#c56122';
+        ctx.fillRect(left + 4, py + 7, (w - 8) * fill / 100, 3);
+      }
     }
     mc.drawImage(miniBase, 0, 0);
     mc.lineWidth = 3;
@@ -712,6 +719,12 @@ function createView(
     const right = side ? rect.left - bounds.left : width;
     const bottom = side ? height : rect.top - bounds.top;
     const margin = Math.min(scale + 6, right / 2, bottom / 2);
+    if (isDam(gx, gy) && !side) {
+      // Keep space above the crest for the outflow and below for the lake.
+      z += (py - bottom * .52) / (scale * sin);
+      x += (px - right / 2) / scale;
+      return;
+    }
     const tools = hud.parentElement!.querySelector('.rur-tools.zoom')!.getBoundingClientRect();
     const besideTools = py < tools.bottom - bounds.top + margin;
     const minX = margin + (side && besideTools ? tools.width + 10 : 0);
@@ -821,6 +834,7 @@ function createView(
       next.waterLevel !== props.waterLevel ||
       next.drought !== props.drought ||
       next.stats?.reservoir !== props.stats?.reservoir ||
+      next.stats?.damAction !== props.stats?.damAction ||
       next.salmonHome !== props.salmonHome ||
       next.wildlife !== props.wildlife;
     if (next.lastBuilt && next.lastBuilt.at !== lastBuildStamp) {
@@ -855,6 +869,7 @@ function createView(
       next.season,
       next.mode,
       next.stats?.reservoir,
+      next.stats?.damAction,
       // Only this design shows animals and the water level. The others need not be rebuilt for them.
       premium && [
         next.salmonHome ?? false,
@@ -883,6 +898,7 @@ function createView(
       wildlife: next.wildlife,
       waterLevel: next.waterLevel,
       reservoir: next.stats?.reservoir,
+      damAction: next.stats?.damAction,
       drought: next.drought,
     };
     let retired: { dispose(): void } | undefined;
