@@ -148,3 +148,99 @@ test('Mission führt ins richtige Flusssegment, Bauen bleibt optional', async ({
   await page.getByText('Budget im Detail').click();
   await expect(page.getByText('Einnahmen Basis')).toBeVisible();
 });
+
+test.describe('Bauen per Touch', () => {
+  test.use({ hasTouch: true, isMobile: true, deviceScaleFactor: 2 });
+
+  test('Oberste Flussreihe bleibt auf kleinen Handys erreichbar', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await page.goto('http://127.0.0.1:3000/?design=premium');
+    await enter(page);
+    await page.locator('.rur-actions').getByRole('button', { name: 'Bauen' }).tap();
+    await page.locator('aside.build .rur-row').filter({ hasText: 'Fischpass' }).tap();
+    const mini = page.locator('.rur-mini');
+    await mini.tap({ position: { x: 13, y: 6 } });
+    const map = page.locator('canvas[tabindex]');
+    const box = (await map.boundingBox())!;
+    await map.tap({ position: { x: box.width / 2, y: box.height / 2 } });
+    await expect(page.getByRole('dialog')).toContainText('Feld 2 / 0');
+    await page.getByTitle('Bauplatz zentrieren').tap();
+    await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toBeHidden();
+    await expect(page.locator('.placing')).toContainText('Fischpass');
+    await expect(page.getByTitle('Budget').locator('b')).toHaveText('25 €');
+  });
+
+  for (const [width, height] of [[390, 844], [740, 360]]) {
+    test('Karte bleibt in der Bauvorschau beweglich ' + width, async ({ page }, info) => {
+      await page.setViewportSize({ width, height });
+      await page.goto('http://127.0.0.1:3000/?design=premium');
+      await enter(page);
+      await page.locator('.rur-actions').getByRole('button', { name: 'Bauen' }).tap();
+      await page.locator('aside.build .rur-row').filter({ hasText: 'Fischpass' }).tap();
+      const map = page.locator('canvas[tabindex]');
+      const box = (await map.boundingBox())!;
+      const preview = page.getByRole('dialog');
+      const budget = page.getByTitle('Budget').locator('b');
+      const cdp = await page.context().newCDPSession(page);
+      const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', xs: number[], y: number) =>
+        cdp.send('Input.dispatchTouchEvent', {
+          type,
+          touchPoints: xs.map((x, id) => ({ id, x: Math.round(x), y: Math.round(y) })),
+        });
+      const drag = async (x: number, y: number, dx: number) => {
+        await touch('touchStart', [x], y);
+        for (let i = 1; i <= 8; i++) await touch('touchMove', [x + dx * i / 8], y);
+        await touch('touchEnd', [], y);
+      };
+      const mid = box.y + box.height / 2;
+      await drag(width / 2, mid, 34);
+      await expect(preview).toBeHidden();
+      await page.getByTitle('Karte zentrieren').tap();
+      await map.tap();
+      await expect(preview).toContainText('Feld 14 / 17');
+      await expect(page.locator('.rur-foot')).toHaveAttribute('inert', '');
+      const portrait = height > width;
+      if (portrait) {
+        await page.getByTitle('Details anzeigen').tap();
+        await expect(page.locator('#site-effects')).toBeVisible();
+        await page.screenshot({ path: info.outputPath('details.png'), scale: 'css' });
+        await page.getByTitle('Details ausblenden').tap();
+      }
+      // Track the viewport drawn on the minimap even when the controls are compact.
+      const viewport = () => page.locator('.rur-mini').evaluate((el: HTMLCanvasElement) => el.toDataURL());
+      const initial = await viewport();
+      const x = width * (portrait ? 0.5 : 0.27);
+      const y = box.y + box.height * (portrait ? 0.38 : 0.5);
+      await drag(x, y, -80);
+      await expect.poll(viewport).not.toBe(initial);
+      await expect(preview).toContainText('Feld 14 / 17');
+      const panned = await viewport();
+      await touch('touchStart', [x - 30, x + 30], y);
+      for (let d = 33; d <= 48; d += 3) await touch('touchMove', [x - d, x + d], y);
+      await touch('touchEnd', [], y);
+      await expect.poll(viewport).not.toBe(panned);
+      await expect(preview).toContainText('Feld 14 / 17');
+      await expect(budget).toHaveText('25 €');
+      await page.getByTitle('Bauplatz zentrieren').tap();
+      // The left neighbour is land. It must disarm the previous purchase.
+      await page.touchscreen.tap(x - 104, y);
+      await expect(preview).toBeHidden();
+      await expect(page.getByRole('status')).toContainText('Geeignet: Gewässer');
+      await expect(page.locator('.placing')).toContainText('Fischpass');
+      await page.getByTitle('Karte zentrieren').tap();
+      await map.tap();
+      await drag(x, y, -80);
+      await page.touchscreen.tap(x, y);
+      await expect(preview).toContainText('Feld 15 / 17');
+      await expect(budget).toHaveText('25 €');
+      await page.screenshot({ path: info.outputPath('changed.png'), scale: 'css' });
+      await preview.getByRole('button', { name: 'Errichten' }).tap();
+      await expect(budget).toHaveText('20 €');
+      await expect.poll(() => page.evaluate(() => {
+        const row = JSON.parse(localStorage.getItem('rurnova-save')!).grid[17];
+        return [row[14].buildingId ?? null, row[15].buildingId];
+      })).toEqual([null, 'fischpass']);
+    });
+  }
+});

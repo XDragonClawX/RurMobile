@@ -529,6 +529,7 @@ export default function App() {
       details.push(extraIncome(grid, building.id)
         ? { label: 'Einnahmen je Quartal', value: '+' + extraIncome(grid, building.id) + ' €' }
         : { label: 'Nur der erste Bau bringt Einnahmen', value: '+0 €' });
+    setNotice('');
     setStagedAction({ type: 'build_direct', payload: result, projectedBudget: projected.budget });
     setPendingFeedback({
       type: 'build',
@@ -788,7 +789,10 @@ export default function App() {
           onNavigate={(gx, gy) => setSelectedCoord({ gx, gy })}
           onSelect={(gx, gy) => {
             setSelectedCoord({ gx, gy });
-            if (selectedBuilding) handleBuildDirectly(gx, gy, selectedBuilding);
+            // An unsuitable replacement must never leave the old purchase armed.
+            if (selectedBuilding && !handleBuildDirectly(gx, gy, selectedBuilding)) {
+              handleCancelStagedAction();
+            }
           }}
           onTurn={handleEndTurn}
           onUndo={handleUndo}

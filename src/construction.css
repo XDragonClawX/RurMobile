@@ -233,13 +233,45 @@
   padding: 0 6px;
 }
 .game .rur-dialog[data-feedback='build'] {
+  position: fixed;
+  inset: 0;
+  z-index: 6;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   margin: auto 14px auto auto;
   width: min(396px, 44%);
   padding: 16px;
 }
-.game .rur-dialog[data-feedback='build']::backdrop {
-  backdrop-filter: none;
-  background: #071e241c;
+.game .site-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+.game .site-summary strong {
+  color: var(--mint);
+  white-space: nowrap;
+}
+.game .site-toggle {
+  display: none;
+}
+#site-effects {
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+.game .rur-head[inert], .game .rur-foot[inert] {
+  opacity: 0.72;
+}
+.rur-world[data-preview] .rur-tools.layers,
+.rur-world[data-preview] .rur-mini {
+  display: none;
+}
+.rur-world[data-preview] .rur-tools.zoom {
+  right: auto;
+  left: 8px;
+  bottom: 50%;
+  transform: translateY(50%);
 }
 .game .rur-dialog[data-feedback='build'] :is(h2, p) {
   margin: 0 0 6px !important;
@@ -249,11 +281,9 @@
   padding-top: 5px;
 }
 .game .rur-dialog[data-feedback='build'] footer {
-  position: sticky;
-  bottom: -16px;
-  background: var(--surface);
   margin-top: 0;
-  padding: 10px 0;
+  padding-top: 8px;
+  flex: none;
 }
 @media (max-width: 76.875em) {
   .rur-stats em,
@@ -357,8 +387,32 @@
     width: calc(100% - 12px);
     padding: 12px;
   }
-  .game .rur-dialog[data-feedback='build'] footer {
-    bottom: -12px;
+  .game .rur-foot[inert] {
+    visibility: hidden;
+  }
+  .game .site-summary h2 {
+    font-size: 1rem;
+    line-height: 1.15;
+  }
+  .game .site-summary .site-toggle {
+    display: flex;
+    color: var(--mint);
+    gap: 3px;
+    font-weight: 600;
+    padding: 0 4px;
+  }
+  .game .site-toggle svg {
+    width: 18px;
+  }
+  #site-effects[data-expanded='false'] {
+    display: none;
+  }
+  .rur-world[data-preview] .rur-tools.zoom {
+    bottom: auto;
+    top: 8px;
+    right: 8px;
+    left: auto;
+    transform: none;
   }
 }
 @media (max-width: 480px) {
@@ -379,8 +433,26 @@
     letter-spacing: -0.015em;
   }
   .game .placing {
-    max-width: calc(100% - 16px);
+    width: calc(100% - 16px);
+    max-width: none;
     bottom: 5px;
+    gap: 4px;
+  }
+  .game .placing button:first-child {
+    flex: 1;
+    flex-wrap: nowrap;
+    justify-content: space-between;
+    gap: 6px;
+  }
+  .rur-world[data-placing] .rur-tools.layers {
+    display: none;
+  }
+  .rur-world[data-placing]:not([data-preview]) .rur-tools.zoom {
+    bottom: 74px;
+  }
+  .rur-world[data-placing] .rur-mini {
+    right: auto;
+    left: 8px;
   }
 }
 @media (max-width: 22.8125em), (max-height: 560px) and (max-width: 710px) {

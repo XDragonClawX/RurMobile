@@ -273,7 +273,7 @@ export function Playfield(p: Props) {
   };
   return (
     <>
-      <header className="rur-head">
+      <header className="rur-head" inert={p.confirming}>
         <button
           className="rur-brand"
           title="Hauptmenü"
@@ -348,7 +348,7 @@ export function Playfield(p: Props) {
           </button>
         </div>
       </header>
-      <main className="rur-world">
+      <main className="rur-world" data-placing={!!building || undefined} data-preview={p.confirming || undefined}>
         <RurMap
           design={p.design}
           grid={p.film?.grid ?? p.grid}
@@ -375,7 +375,7 @@ export function Playfield(p: Props) {
             </strong>
           </button>
         )}
-        <div className="rur-tools layers">
+        <div className="rur-tools layers" hidden={p.confirming}>
           {layers.map(([id, Icon, label, short]) => (
             <button
               key={id}
@@ -571,7 +571,7 @@ export function Playfield(p: Props) {
           )
         )}
       </main>
-      <footer className="rur-foot">
+      <footer className="rur-foot" inert={p.confirming}>
         <nav>
           {nav('stats')}
           {nav('quests')}

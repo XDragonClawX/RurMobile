@@ -269,7 +269,12 @@ function createView(
     ctx.textBaseline = 'middle';
     const used: { px: number; py: number; w: number }[] = [];
     const slider = hud.parentElement?.querySelector('.rur-tilt')?.getBoundingClientRect();
-    const bounds = slider && hud.getBoundingClientRect();
+    const controls = b && !props.confirming
+      ? Array.from(hud.parentElement!.querySelectorAll('.rur-tools, .rur-mini, .placing'))
+          .map((el) => el.getBoundingClientRect())
+          .filter((rect) => rect.width > 0)
+      : [];
+    const bounds = (slider || controls.length) && hud.getBoundingClientRect();
     const rank = (l: (typeof labels)[number]) => (l.major ? 2 : l.tile.cityName ? 1 : 0);
     for (const { tile: t, px, py: base, major } of labels.sort((a, b) => rank(b) - rank(a))) {
       const name =
@@ -287,12 +292,20 @@ function createView(
       )
         continue;
       if (left < 3 || right > width - 3 || py < 14 || py > height - 14) continue;
-      if ((left < 76 || right > width - 76) && py > height - 220) continue;
-      if (
-        (right > width - mini.clientWidth - 24 && py < mini.clientHeight + 28) ||
-        (left < 260 && py < 155 && width > 890)
-      )
-        continue;
+      if (bounds && controls.length) {
+        const y = py + bounds.top;
+        if (controls.some((r) =>
+          right + bounds.left > r.left - 4 && left + bounds.left < r.right + 4 &&
+          y > r.top - 15 && y < r.bottom + 15
+        )) continue;
+      } else {
+        if ((left < 76 || right > width - 76) && py > height - 220) continue;
+        if (
+          (right > width - mini.clientWidth - 24 && py < mini.clientHeight + 28) ||
+          (left < 260 && py < 155 && width > 890)
+        )
+          continue;
+      }
       if (
         (!t.cityName && scale < 68) ||
         (!major && w > scale * 2.7) ||
@@ -411,23 +424,28 @@ function createView(
     sun.shadow.bias = -0.00022 / k;
     renderer.shadowMap.needsUpdate = true;
   }
-  function move() {
+  function move(focusBuild = false) {
     touchPending = false;
     zoom = clamp(zoom, Math.min(0.65, farZoom()), 2.7);
     scale = nearScale() * zoom;
-    const padX = Math.min(middle[0] - board.left, (width / scale) * 0.4),
-      padZ = Math.min(middle[1] - board.top, (height / scale / sin) * 0.4);
-    x = clamp(x, board.left + padX, board.right - padX);
-    // The morning valley ends in misty hills, so the view may reach a little beyond its northern edge.
-    z = clamp(z, board.top + padZ - (props.design === 'morgen' ? 3.5 : 0), board.bottom - padZ);
-    // Reserve the right or lower part of the view for the confirmation sheet.
-    if (props.confirming && props.selectedTile) {
+    // Even the last row and column must be reachable beside the construction sheet.
+    const side = width > 760 || window.innerHeight <= 560;
+    const shiftX = props.confirming && side ? Math.min(206, width * 0.23) / scale : 0;
+    const shiftZ = props.confirming && !side ? (0.12 * height) / (scale * sin) : 0;
+    const inset = props.selectedBuilding ? 0 : 0.4;
+    const padX = Math.min(middle[0] - board.left, (width / scale) * inset),
+      padZ = Math.min(middle[1] - board.top, (height / scale / sin) * inset);
+    // Frame the site once. Never lock the camera to it while browsing other tiles.
+    if (focusBuild && props.confirming && props.selectedTile) {
       const { gx, gy } = props.selectedTile;
       const [tx, tz] = center(gx, gy);
-      const side = width > 760 || window.innerHeight <= 560;
-      x = tx + (side ? Math.min(206, width * 0.23) / scale : 0);
-      z = tz + (((side ? -0.08 : 0.2) * height) / scale - level(props.grid[gy][gx]) * cos) / sin;
+      x = tx + shiftX;
+      z = tz + shiftZ - (level(props.grid[gy][gx]) * cos) / sin;
     }
+    x = clamp(x, board.left + padX, board.right - padX + shiftX);
+    // The morning valley ends in misty hills, so the view may reach a little beyond its northern edge.
+    const top = board.top + padZ - (props.design === 'morgen' ? 3.5 : 0);
+    z = clamp(z, top, board.bottom - padZ + shiftZ);
     light();
     weather.follow(x, z, width / scale, height / scale / sin, scale * renderer.getPixelRatio());
     camera.position.set(x, 40 * sin, z + 40 * cos);
@@ -475,12 +493,12 @@ function createView(
       trip = undefined;
       [x, z, zoom] = aim(props.flight);
     }
-    move();
+    move(props.confirming);
   }
   function update(next: Props) {
-    if (next.confirming && !props.confirming) {
+    const opening = next.confirming && !props.confirming;
+    if (opening) {
       previousView = { x, z, zoom };
-      zoom = Math.max(zoom, Math.min(116, height / 3.2, width / 4) / nearScale());
     } else if (!next.confirming && previousView) {
       ({ x, z, zoom } = previousView);
       previousView = undefined;
@@ -568,10 +586,11 @@ function createView(
       if (next.flight) flyTo(aim(next.flight));
       else if (parked) flyTo(parked);
     }
-    if (width && height) move();
+    if (width && height) move(opening);
   }
   function magnify(factor: number, dx = 0, dy = 0, touch = false) {
     trip = undefined;
+    previousView = undefined;
     const before = zoom;
     zoom = clamp(zoom * factor, Math.min(0.65, farZoom()), 2.7);
     x += (dx / scale) * (1 - before / zoom);
@@ -626,7 +645,8 @@ function createView(
         if (hover !== t) point(t);
         return;
       }
-      if (!moved && Math.hypot(startX - e.offsetX, startY - e.offsetY) < 5) return;
+      const threshold = e.pointerType === 'touch' ? 8 : 5;
+      if (!moved && Math.hypot(startX - e.offsetX, startY - e.offsetY) < threshold) return;
       moved = true;
       hover = undefined;
       const [a, b, d] = gesture();
@@ -644,6 +664,7 @@ function createView(
       if (!pointers.delete(e.pointerId) || moved) return;
       const t = hit(e.offsetX, e.offsetY);
       if (!t) return;
+      if (props.confirming) previousView = undefined;
       if (scale >= overviewScale) return props.onSelectTile(t.x, t.y);
       trip = undefined;
       [x, z] = center(t.x, t.y);
@@ -668,6 +689,7 @@ function createView(
     'pointerdown',
     (e) => {
       trip = undefined;
+      previousView = undefined;
       // The map is drawn inside the padding of the frame.
       const frame = parseFloat(getComputedStyle(mini).paddingLeft);
       x = (((e.offsetX - frame) / (mini.clientWidth - 2 * frame)) * (COLS + 0.5) - 0.5) * W;
@@ -691,10 +713,11 @@ function createView(
       trip = undefined;
       const tx = clamp(t.gx + Number(e.key === 'ArrowRight') - Number(e.key === 'ArrowLeft'), 0, COLS - 1);
       const ty = clamp(t.gy + Number(e.key === 'ArrowDown') - Number(e.key === 'ArrowUp'), 0, ROWS - 1);
+      previousView = undefined;
       [x, z] = center(tx, ty);
       hover = props.grid[ty][tx];
       move();
-      if (props.selectedBuilding) props.onNavigate(tx, ty);
+      if (props.selectedBuilding && !props.confirming) props.onNavigate(tx, ty);
       else props.onSelectTile(tx, ty);
     },
     opts,
@@ -723,6 +746,11 @@ function createView(
     },
     reset() {
       trip = undefined;
+      if (props.confirming) {
+        zoom = Math.max(1, zoom);
+        move(true);
+        return;
+      }
       zoom = 1;
       [x, z] = home;
       move();
@@ -815,11 +843,14 @@ export function RurMap(props: Props) {
       <i ref={spot} className="rur-spot" hidden />
       <canvas ref={mini} width={mapWidth} height={mapHeight} className="rur-mini" aria-label="Minikarte" />
       <div className="rur-tools zoom">
-        <button title="Ganzes Tal zeigen" onClick={() => view.current?.overview()}>
-          <MapIcon />
-          Tal
-        </button>
+        {!props.confirming && (
+          <button title="Ganzes Tal zeigen" onClick={() => view.current?.overview()}>
+            <MapIcon />
+            Tal
+          </button>
+        )}
         <div
+          hidden={props.confirming}
           ref={tiltTools}
           onKeyDown={(e) => {
             if (e.key !== 'Escape' || !tiltOpen) return;
@@ -851,14 +882,14 @@ export function RurMap(props: Props) {
           <Plus />
         </button>
         <button
-          title="Karte zentrieren"
+          title={props.confirming ? 'Bauplatz zentrieren' : 'Karte zentrieren'}
           onClick={() => {
-            changeAngle(homeAngle(props.design));
+            if (!props.confirming) changeAngle(homeAngle(props.design));
             view.current?.reset();
           }}
         >
           <LocateFixed />
-          Mitte
+          {props.confirming ? 'Bauplatz' : 'Mitte'}
         </button>
         <button title="Verkleinern" onClick={() => view.current?.magnify(1 / 1.22)}>
           <Minus />

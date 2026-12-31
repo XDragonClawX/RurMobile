@@ -4,6 +4,7 @@
  */
 
 import React from 'react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { Marlene } from './Marlene';
 
 export interface GameNotificationDetail {
@@ -44,13 +45,29 @@ export const GameFeedbackOverlay: React.FC<GameFeedbackOverlayProps> = ({
   hint,
 }) => {
   const ref = React.useRef<HTMLDialogElement>(null);
+  const building = notification?.type === 'build';
+  const [expanded, setExpanded] = React.useState(false);
   React.useEffect(() => {
+    if (!building) return;
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === 'Escape') {
+        event.preventDefault();
+        onCancel?.();
+      }
+    };
+    document.addEventListener('keydown', escape);
+    return () => document.removeEventListener('keydown', escape);
+  }, [building, onCancel]);
+  React.useEffect(() => {
+    // The map stays interactive while comparing sites. Other decisions remain modal.
+    if (building) return;
+    setExpanded(false);
     const dialog = ref.current;
     if (notification) dialog?.showModal();
     // Opening focuses the first control and would scroll a long report down to it.
     dialog?.scrollTo(0, 0);
     return () => dialog?.close();
-  }, [notification]);
+  }, [building, notification]);
   if (!notification) return null;
   const n = notification;
   const renderLine = (d: GameNotificationDetail) => (
@@ -61,23 +78,51 @@ export const GameFeedbackOverlay: React.FC<GameFeedbackOverlayProps> = ({
   );
   return (
     <dialog
+      key={n.type}
       ref={ref}
-      className="rur-dialog" data-feedback={n.type}
+      open={building || undefined}
+      className="rur-dialog"
+      data-feedback={n.type}
       aria-labelledby="feedback-title"
       onCancel={n.requiresConfirmation ? onCancel : onClose}
     >
-      <h2 id="feedback-title">{n.title}</h2>
-      <p>{n.subtitle}</p>
+      {building ? (
+        <div className="site-summary">
+          <div aria-live="polite" aria-atomic="true">
+            <h2 id="feedback-title">{n.title}</h2>
+            <p>{n.subtitle} · <strong>{n.details[0].value}</strong></p>
+          </div>
+          <button
+            className="site-toggle"
+            title={expanded ? 'Details ausblenden' : 'Details anzeigen'}
+            aria-expanded={expanded}
+            aria-controls="site-effects"
+            onClick={() => setExpanded(!expanded)}
+          >
+            Details {expanded ? <ChevronDown /> : <ChevronUp />}
+          </button>
+        </div>
+      ) : (
+        <>
+          <h2 id="feedback-title">{n.title}</h2>
+          <p>{n.subtitle}</p>
+        </>
+      )}
       {hint && <p className="tour-hint">{hint}</p>}
       {n.call && <Marlene text={n.call} />}
-      {n.details.map(renderLine)}
+      {building ? (
+        <div id="site-effects" key={n.subtitle} data-expanded={expanded}>
+          {n.details.map(renderLine)}
+          {n.flavorText && <p>{n.flavorText}</p>}
+        </div>
+      ) : n.details.map(renderLine)}
       {n.breakdown && (
         <details>
           <summary>Budget im Detail</summary>
           {n.breakdown.map(renderLine)}
         </details>
       )}
-      {n.flavorText && <p style={{ marginTop: 18 }}>{n.flavorText}</p>}
+      {!building && n.flavorText && <p style={{ marginTop: 18 }}>{n.flavorText}</p>}
       <footer>
         {n.requiresConfirmation && <button onClick={onCancel}>Abbrechen</button>}
         <button className="rur-primary" onClick={n.requiresConfirmation ? onConfirm : onClose}>
