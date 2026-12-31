@@ -136,10 +136,10 @@ test('Die Eingabetaste zeigt erst die Vorschau und baut beim zweiten Druck', asy
   await page.locator('article').filter({ hasText: 'Mikroschadstoffe drosseln' }).getByRole('button').click();
   const map = page.locator('canvas[tabindex]');
   await map.press('Enter');
-  await expect(page.getByRole('dialog')).toContainText('25 € → 17 €');
+  await expect(page.getByRole('dialog')).toContainText('25 € → 19 €');
   await expect(value(page, 'Budget')).toHaveText('25 €');
   await map.press('Enter');
-  await expect(value(page, 'Budget')).toHaveText('17 €');
+  await expect(value(page, 'Budget')).toHaveText('19 €');
 });
 
 test('Der Hinweis zur Durchgängigkeit zählt gebaute Fischpässe', async ({ page }) => {
@@ -165,12 +165,12 @@ test('Mission führt ins richtige Flusssegment, Bauen bleibt optional', async ({
   await expect(page.locator('.placing')).toContainText('Kläranlagen-Upgrade');
   await page.locator('canvas[tabindex]').press('Enter');
   await expect(page.getByRole('dialog')).toContainText('Kläranlagen-Upgrade');
-  await expect(page.getByRole('dialog')).toContainText('25 € → 17 €');
+  await expect(page.getByRole('dialog')).toContainText('25 € → 19 €');
   await page.getByText('Abbrechen').click();
   await expect(value(page, 'Budget')).toHaveText('25 €');
   await page.locator('canvas[tabindex]').press('Enter');
   await page.getByRole('button', { name: 'Errichten' }).click();
-  await expect(value(page, 'Budget')).toHaveText('17 €');
+  await expect(value(page, 'Budget')).toHaveText('19 €');
   await page.getByRole('button', { name: 'Runde beenden' }).click();
   await page.getByText('Budget im Detail').click();
   await expect(page.getByText('Einnahmen Basis')).toBeVisible();

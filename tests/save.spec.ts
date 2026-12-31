@@ -148,6 +148,8 @@ test('Escape setzt fort und Eingabetaste startet nicht versehentlich neu', async
 });
 
 test('Beschädigte Spielstände werden ignoriert', async ({ page }) => {
+  // The game starts ten times.
+  test.setTimeout(60000);
   const errors: string[] = [];
   page.on('pageerror', (e) => errors.push(e.message));
   await open(page);

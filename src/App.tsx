@@ -982,25 +982,25 @@ export default function App() {
         </div>
       )}
       {speciesToast && !pendingFeedback && !activeEvent && (
-        <button
-          key={speciesToast.id}
-          type="button"
-          className="rur-species-toast"
-          role="status"
-          aria-live="polite"
-          style={{ '--species-color': speciesToast.color } as React.CSSProperties}
-          onClick={() => setSpeciesToast(null)}
-          title="Klicken zum Schließen"
-        >
-          <span className="rur-species-dot" aria-hidden="true" />
-          <span className="rur-species-copy">
-            <strong>
-              {speciesToast.name} <em>{speciesToast.badge}</em>
-            </strong>
-            <small>{speciesToast.note}</small>
-          </span>
-          <b>{speciesToast.pct} %</b>
-        </button>
+        <div role="status">
+          <button
+            key={speciesToast.id}
+            type="button"
+            className="rur-species-toast"
+            style={{ '--species-color': speciesToast.color } as React.CSSProperties}
+            onClick={() => setSpeciesToast(null)}
+            title="Meldung ausblenden"
+          >
+            <span className="rur-species-dot" aria-hidden="true" />
+            <span className="rur-species-copy">
+              <strong>
+                {speciesToast.name} <em>{speciesToast.badge}</em>
+              </strong>
+              <small>{speciesToast.note}</small>
+            </span>
+            <b>{speciesToast.pct} %</b>
+          </button>
+        </div>
       )}
       {activeEvent && !pendingFeedback && (
         <EventModal

@@ -348,7 +348,14 @@ test('Die Zuchtstation löst den Anruf aus, danach erscheint die erfüllte Missi
   // Longer than a notice usually stays: it waits behind the call.
   await page.waitForTimeout(6000);
   await page.getByRole('button', { name: 'Weiter', exact: true }).click();
-  await expect(page.getByRole('status')).toContainText('Der Lachs kehrt heim');
+  const notice = page.locator('.notice');
+  await expect(notice).toContainText('Der Lachs kehrt heim');
+  // The message about the salmon stock stands above it and does not cover it.
+  for (const width of [800, 320]) {
+    await page.setViewportSize({ width, height: 640 });
+    const toast = (await page.locator('.rur-species-toast').boundingBox())!;
+    expect(toast.y + toast.height).toBeLessThan((await notice.boundingBox())!.y);
+  }
 });
 
 for (const salmon of [true, false])

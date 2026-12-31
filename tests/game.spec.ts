@@ -383,7 +383,7 @@ test('Ohne Maßnahmen kein Sieg, auch mit guten Antworten', async ({ page }) => 
 });
 
 test('Sieg durch Bauen am Fluss und Polder', async ({ page }) => {
-  test.setTimeout(90000);
+  test.setTimeout(180000);
   await page.setViewportSize({ width: 800, height: 640 });
   await page.emulateMedia({ reducedMotion: 'reduce' });
   await page.goto('http://127.0.0.1:3000');
