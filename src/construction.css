@@ -1068,4 +1068,44 @@
   }
 }
 
-
+.rur-goal-stack {
+  position: absolute;
+  top: 18px;
+  left: 18px;
+  z-index: 3;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 6px;
+  pointer-events: none;
+}
+.rur-goal-stack > * {
+  pointer-events: auto;
+}
+.game .rur-goal-stack button.rur-goal {
+  position: static;
+  top: auto;
+  left: auto;
+}
+.rur-drought {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border-radius: 6px;
+  border: 1px solid #c98632;
+  background: linear-gradient(180deg, rgba(255, 244, 218, 0.94), rgba(242, 217, 168, 0.94));
+  color: #5c330c;
+  font-size: 0.78rem;
+  box-shadow: 0 3px 10px rgba(48, 28, 10, 0.18);
+}
+.rur-drought svg {
+  color: #b86214;
+  flex-shrink: 0;
+}
+@media (max-width: 720px) {
+  .rur-goal-stack {
+    top: 8px;
+    left: 8px;
+  }
+}

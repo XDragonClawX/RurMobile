@@ -102,6 +102,12 @@ export function loadGame(): SavedGame | null {
       data.stats.recentEvents?.includes(id),
     );
     stats.salmonHome = data.stats.salmonHome === true;
+    stats.droughtRounds = Number.isFinite(data.stats.droughtRounds)
+      ? Math.max(0, Math.round(data.stats.droughtRounds))
+      : 0;
+    stats.waterLevel = Number.isFinite(data.stats.waterLevel)
+      ? Math.max(50, Math.min(100, Math.round(data.stats.waterLevel)))
+      : 100;
     const gridValid =
       grid.length === ROWS &&
       grid.every((row, y) => row.length === COLS && row.every((t, x) => validTile(t, x, y)));

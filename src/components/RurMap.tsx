@@ -30,6 +30,8 @@ type Props = React.ComponentProps<typeof IsometricMap> & {
   mode: GameStats['paperFactoryMode'];
   salmonHome?: boolean;
   wildlife?: number;
+  waterLevel?: number;
+  drought?: boolean;
   lastBuilt?: { gx: number; gy: number; at: number } | null;
 };
 // The morning valley is seen from higher up, so that river, village and building site read at a glance.
@@ -654,6 +656,8 @@ function createView(
       next.mode,
       next.salmonHome ?? false,
       Math.round((next.wildlife ?? 55) / 10),
+      Math.round((next.waterLevel ?? 100) / 5),
+      next.drought ?? false,
       next.grid
         .flat()
         .map((t) =>
@@ -699,6 +703,8 @@ function createView(
         : landscape(next.grid, next.season, next.mode, grain, next.design, compact, {
             salmonHome: next.salmonHome,
             wildlife: next.wildlife,
+            waterLevel: next.waterLevel,
+            drought: next.drought,
           });
       key = signature;
       paintMini();

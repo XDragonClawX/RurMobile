@@ -255,11 +255,15 @@ export function landscape(
   grain: T.Texture,
   design: Design,
   compact: boolean,
-  livingOpts?: { salmonHome?: boolean; wildlife?: number },
+  livingOpts?: { salmonHome?: boolean; wildlife?: number; waterLevel?: number; drought?: boolean },
 ) {
   const theme = designs[design];
   const climate = SEASONS[season];
   const premium = design === 'premium';
+  const waterDrop = premium
+    ? T.MathUtils.clamp((100 - (livingOpts?.waterLevel ?? 100)) / 100, 0, 0.5) * 0.16
+    : 0;
+  const drought = premium && !!livingOpts?.drought;
   const fieldMap = premium ? riverField(grid) : undefined;
   const palette = atlasSeasons[season];
   const ownSpring = season === 0 && design !== 'chronik';
@@ -537,8 +541,8 @@ export function landscape(
         const other = grid[row]?.[col];
         shores.push(!other || other.terrain === 'Water' ? 2 : 0);
       }
-      add('river', '#fff', 0, 0, 0, 1, 1, 1);
-      add('hex', '#1d7994', 0, -0.256, 0, 1, 0.5, 1);
+      add('river', '#fff', 0, -waterDrop, 0, 1, 1, 1);
+      add('hex', '#1d7994', 0, -0.256 - waterDrop, 0, 1, 0.5, 1);
       // Place a historic stone arch bridge beside key towns on empty river hexes (Flussatlas Premium only).
       if (premium && !id) {
         const bridges = [
@@ -934,6 +938,107 @@ export function landscape(
     phase: number;
   }[] = [];
   const bobCanoes: { group: T.Group; baseY: number; phase: number }[] = [];
+  const grazingCows: { head: T.Group; body: T.Group; phase: number; speed: number }[] = [];
+  const sprinklers: {
+    mesh: T.Mesh;
+    mat: T.MeshBasicMaterial;
+    bx: number;
+    by: number;
+    bz: number;
+    angle: number;
+    phase: number;
+  }[] = [];
+  const runoffDrops: {
+    mesh: T.Mesh;
+    mat: T.MeshBasicMaterial;
+    ax: number;
+    ay: number;
+    az: number;
+    bx: number;
+    by: number;
+    bz: number;
+    phase: number;
+  }[] = [];
+  const seasonMotes: {
+    mesh: T.Mesh;
+    mat: T.MeshBasicMaterial;
+    bx: number;
+    by: number;
+    bz: number;
+    phase: number;
+    speed: number;
+    fall: number;
+    drift: number;
+    maxOpacity: number;
+    baseScale: number;
+  }[] = [];
+  const hatcheryBubbles: {
+    mesh: T.Mesh;
+    mat: T.MeshBasicMaterial;
+    baseY: number;
+    phase: number;
+  }[] = [];
+  const hatcherySmolts: {
+    mesh: T.Mesh;
+    cx: number;
+    cy: number;
+    cz: number;
+    r: number;
+    phase: number;
+    speed: number;
+  }[] = [];
+  const basinWaters: { mesh: T.Mesh; baseY: number; baseScale: number; phase: number }[] = [];
+  const riverEddies: {
+    mesh: T.Mesh;
+    mat: T.MeshBasicMaterial;
+    phase: number;
+    speed: number;
+    maxScale: number;
+    peakOpacity: number;
+  }[] = [];
+  const dragonflies: {
+    group: T.Group;
+    left: T.Mesh;
+    right: T.Mesh;
+    cx: number;
+    cy: number;
+    cz: number;
+    phase: number;
+  }[] = [];
+  const swayingReeds: { mesh: T.Mesh; phase: number; baseTilt: number }[] = [];
+  const railcars: {
+    group: T.Group;
+    bx: number;
+    by: number;
+    bz: number;
+    phase: number;
+    headMat: T.MeshBasicMaterial;
+    coneMat: T.MeshBasicMaterial;
+  }[] = [];
+  const tourCanoes: {
+    group: T.Group;
+    startIdx: number;
+    span: number;
+    phase: number;
+    speed: number;
+  }[] = [];
+  const visitors: {
+    mesh: T.Mesh;
+    bx: number;
+    by: number;
+    bz: number;
+    span: number;
+    phase: number;
+    speed: number;
+  }[] = [];
+  const corridorGlints: {
+    mesh: T.Mesh;
+    mat: T.MeshBasicMaterial;
+    offset: number;
+    speed: number;
+  }[] = [];
+  const cleanWashes: { mesh: T.Mesh; mat: T.MeshBasicMaterial; phase: number }[] = [];
+  const solarSeasonPeak = season === 1 ? 0.28 : season === 0 ? 0.22 : season === 2 ? 0.14 : 0.09;
   let routePoints: [number, number][] = [];
 
   if (premium) {
@@ -1446,6 +1551,74 @@ export function landscape(
       return mat;
     };
 
+    const windSeasonMul = season === 2 ? 1.55 : season === 3 ? 1.25 : season === 0 ? 1.1 : 0.68;
+    const cowBodyGeo = new T.BoxGeometry(0.28, 0.17, 0.15);
+    const cowHeadGeo = new T.BoxGeometry(0.11, 0.11, 0.11);
+    const smoltGeo = new T.CapsuleGeometry(0.013, 0.048, 3, 6);
+    smoltGeo.rotateX(Math.PI / 2);
+    const dropGeo = new T.SphereGeometry(0.022, 5, 5);
+    const leafGeo = new T.PlaneGeometry(0.068, 0.048);
+    const eddyGeo = new T.RingGeometry(0.06, 0.11, 14).rotateX(-Math.PI / 2);
+    const basinGeo = new T.CircleGeometry(0.62, 18).rotateX(-Math.PI / 2);
+    const reedGeo = new T.CylinderGeometry(0.008, 0.022, 0.34, 5);
+    reedGeo.translate(0, 0.17, 0);
+    const visitorGeo = new T.CapsuleGeometry(0.022, 0.045, 3, 6);
+    const railConeGeo = new T.ConeGeometry(0.13, 0.36, 8, 1, true);
+    railConeGeo.rotateZ(Math.PI / 2);
+    const dragonBodyGeo = new T.BoxGeometry(0.016, 0.016, 0.095);
+    const dragonWingGeo = new T.BoxGeometry(0.095, 0.006, 0.022);
+    const cowCreamMat = new T.MeshStandardMaterial({ color: '#f3e7c2', roughness: 0.85 });
+    const cowBrownMat = new T.MeshStandardMaterial({ color: '#845236', roughness: 0.85 });
+    const cowSpotMat = new T.MeshStandardMaterial({ color: '#43372f', roughness: 0.9 });
+    const smoltMat = new T.MeshStandardMaterial({ color: '#ff8a5c', roughness: 0.35 });
+    const railRedMat = new T.MeshStandardMaterial({ color: '#ce4030', roughness: 0.45 });
+    const railGlassMat = new T.MeshStandardMaterial({ color: '#314e5b', roughness: 0.25, metalness: 0.3 });
+    const reedGreenMat = new T.MeshStandardMaterial({ color: '#5b8a42', roughness: 0.85 });
+    const reedGoldMat = new T.MeshStandardMaterial({ color: '#a5b74a', roughness: 0.85 });
+    const dragonMat = new T.MeshBasicMaterial({ color: '#2bd4e0' });
+    const basinMat = new T.MeshBasicMaterial({
+      color: '#349db3',
+      transparent: true,
+      opacity: 0.72,
+      depthWrite: false,
+    });
+    const leafColors = ['#d97b29', '#e8a838', '#bf5126'];
+    const visitorColors = ['#e05a3a', '#2c7ea1', '#f0b842', '#3a8c5f'];
+    const leafMats = leafColors.map(
+      (c) => new T.MeshBasicMaterial({ color: c, side: T.DoubleSide, transparent: true, opacity: 0.9 }),
+    );
+    const visitorMats = visitorColors.map((c) => new T.MeshStandardMaterial({ color: c, roughness: 0.7 }));
+    livingDisposables.push(
+      cowBodyGeo,
+      cowHeadGeo,
+      smoltGeo,
+      dropGeo,
+      leafGeo,
+      eddyGeo,
+      basinGeo,
+      reedGeo,
+      visitorGeo,
+      railConeGeo,
+      dragonBodyGeo,
+      dragonWingGeo,
+      cowCreamMat,
+      cowBrownMat,
+      cowSpotMat,
+      smoltMat,
+      railRedMat,
+      railGlassMat,
+      reedGreenMat,
+      reedGoldMat,
+      dragonMat,
+      basinMat,
+      ...leafMats,
+      ...visitorMats,
+    );
+
+    const poolPadGeo = new T.CircleGeometry(0.075, 9).rotateX(-Math.PI / 2);
+    const poolPadMat = new T.MeshStandardMaterial({ color: '#589643', roughness: 0.8 });
+    livingDisposables.push(poolPadGeo, poolPadMat);
+
     builtTiles.forEach((t, idx) => {
       const [bx, bz] = center(t.x, t.y);
       const bh = level(t);
@@ -1471,7 +1644,7 @@ export function landscape(
         hub.scale.setScalar(0.086);
         rotor.add(hub);
         living.add(rotor);
-        turbines.push({ rotor, speed: 1.35 + (idx % 3) * 0.22, phase: seed });
+        turbines.push({ rotor, speed: (1.3 + (idx % 3) * 0.2) * windSeasonMul, phase: seed });
       } else if (bid === 'wasserkraft') {
         const [wx, wy, wz] = [0.4, 0.3, 0.1];
         const wheel = new T.Group();
@@ -1548,6 +1721,31 @@ export function landscape(
             phase: seed + ox * 3,
           });
         });
+        // Downstream purification ribbon clearing nearby river tiles.
+        const downstream = allTiles
+          .filter(
+            (n) =>
+              n.terrain === 'Water' &&
+              n.y <= t.y &&
+              t.y - n.y <= 3 &&
+              Math.hypot(n.x - t.x, n.y - t.y) <= 3.5,
+          )
+          .slice(0, compact ? 2 : 4);
+        downstream.forEach((dt, k) => {
+          const [dx, dz] = center(dt.x, dt.y);
+          const wMat = new T.MeshBasicMaterial({
+            color: '#63e3ea',
+            transparent: true,
+            opacity: 0.24,
+            depthWrite: false,
+          });
+          livingDisposables.push(wMat);
+          const wMesh = new T.Mesh(basinGeo, wMat);
+          wMesh.position.set(dx, level(dt) + 0.026, dz);
+          wMesh.scale.setScalar(0.92 - k * 0.08);
+          living.add(wMesh);
+          cleanWashes.push({ mesh: wMesh, mat: wMat, phase: seed + k * 0.7 });
+        });
       } else if (bid === 'natura_zentrum' || bid === 'oeko_tourismus' || bid === 'besucherzentrum') {
         const hex = bid === 'oeko_tourismus' ? '#dc8b24' : bid === 'natura_zentrum' ? '#267853' : '#175c99';
         const geo = flagGeoBase.clone();
@@ -1557,6 +1755,49 @@ export function landscape(
         const base = new Float32Array(geo.attributes.position.array as Float32Array);
         living.add(mesh);
         flags.push({ mesh, base, phase: seed, speed: 3.1 + (idx % 3) * 0.35 });
+        // Strolling visitors on the terrace in sunny seasons, chimney smoke in winter.
+        if (season < 3) {
+          const count = compact ? 1 : 2;
+          for (let k = 0; k < count; k++) {
+            const vMat = visitorMats[(idx + k) % visitorMats.length];
+            const vm = new T.Mesh(visitorGeo, vMat);
+            vm.position.set(bx - 0.06, bh + 0.095, bz + 0.45 + k * 0.06);
+            living.add(vm);
+            visitors.push({
+              mesh: vm,
+              bx: bx - 0.06,
+              by: bh + 0.095,
+              bz: bz + 0.45 + k * 0.055,
+              span: 0.22 - k * 0.04,
+              phase: seed + k * 1.9,
+              speed: 0.55 + k * 0.14,
+            });
+          }
+        } else {
+          const smat = new T.MeshBasicMaterial({
+            color: '#f5f9fc',
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+          });
+          livingDisposables.push(smat);
+          const smesh = new T.Mesh(puffTinyGeo, smat);
+          living.add(smesh);
+          smokePuffs.push({
+            mesh: smesh,
+            mat: smat,
+            bx: bx - 0.2,
+            by: bh + 0.68,
+            bz: bz - 0.06,
+            phase: seed % 1,
+            speed: 0.22,
+            rise: 0.62,
+            spread: 1.5,
+            driftX: 0.25,
+            baseScale: 0.55,
+            maxOpacity: 0.42,
+          });
+        }
       } else if (bid === 'campingplatz') {
         const outer = new T.Mesh(flameGeo, outerFlameMat);
         outer.position.set(bx + 0.02, bh + 0.1, bz + 0.02);
@@ -1591,11 +1832,18 @@ export function landscape(
           });
         }
       } else if (bid === 'rurtalbahn_halt') {
-        const mat = new T.MeshBasicMaterial({
+        const headMat = new T.MeshBasicMaterial({
           color: '#ffe985',
           transparent: true,
-          opacity: 0.85,
+          opacity: 0.9,
           depthWrite: false,
+        });
+        const coneMat = new T.MeshBasicMaterial({
+          color: '#fff4ba',
+          transparent: true,
+          opacity: 0.22,
+          depthWrite: false,
+          side: T.DoubleSide,
         });
         const lanternMat = new T.MeshBasicMaterial({
           color: '#ffefc2',
@@ -1603,19 +1851,55 @@ export function landscape(
           opacity: 0.72,
           depthWrite: false,
         });
-        livingDisposables.push(mat, lanternMat);
-        for (const side of [-1, 1]) {
-          for (const zOff of [0.13, 0.33]) {
-            const bulb = new T.Mesh(headLightGeo, mat);
-            bulb.position.set(bx + 0.05 + side * 0.514, bh + 0.18, bz + zOff);
-            living.add(bulb);
-          }
-        }
+        livingDisposables.push(headMat, coneMat, lanternMat);
+        // Platform shelter lantern stays fixed at the station.
         const lantern = new T.Mesh(headLightGeo, lanternMat);
         lantern.position.set(bx, bh + 0.43, bz - 0.25);
         lantern.scale.setScalar(1.2);
         living.add(lantern);
-        railLights.push({ mat, lanternMat, phase: seed });
+        railLights.push({ mat: headMat, lanternMat, phase: seed });
+
+        // Complete red-and-cream railcar gliding in, stopping at platform, and departing.
+        const rc = new T.Group();
+        const chassis = new T.Mesh(boxGeo, cockpitMat);
+        chassis.position.set(0, 0.1, 0);
+        chassis.scale.set(0.9, 0.04, 0.26);
+        const skirt = new T.Mesh(boxGeo, railRedMat);
+        skirt.position.set(0, 0.165, 0);
+        skirt.scale.set(1.01, 0.1, 0.33);
+        const upper = new T.Mesh(boxGeo, creamMat);
+        upper.position.set(0, 0.275, 0);
+        upper.scale.set(0.99, 0.13, 0.32);
+        const winBand = new T.Mesh(boxGeo, railGlassMat);
+        winBand.position.set(0, 0.28, 0);
+        winBand.scale.set(0.96, 0.085, 0.332);
+        const roof = new T.Mesh(boxGeo, steelLightMat);
+        roof.position.set(0, 0.35, 0);
+        roof.scale.set(0.97, 0.028, 0.29);
+        const roofUnit = new T.Mesh(boxGeo, steelDarkMat);
+        roofUnit.position.set(0, 0.38, 0);
+        roofUnit.scale.set(0.34, 0.036, 0.16);
+        rc.add(chassis, skirt, upper, winBand, roof, roofUnit);
+        for (const dx of [-0.22, 0.22]) {
+          const door = new T.Mesh(boxGeo, railRedMat);
+          door.position.set(dx, 0.215, 0);
+          door.scale.set(0.12, 0.2, 0.34);
+          rc.add(door);
+        }
+        for (const side of [-1, 1]) {
+          for (const dz of [-0.1, 0.1]) {
+            const bulb = new T.Mesh(headLightGeo, headMat);
+            bulb.position.set(side * 0.51, 0.18, dz);
+            rc.add(bulb);
+          }
+          const cone = new T.Mesh(railConeGeo, coneMat);
+          cone.position.set(side * 0.69, 0.17, 0);
+          if (side < 0) cone.rotation.y = Math.PI;
+          rc.add(cone);
+        }
+        rc.position.set(bx + 0.05, bh, bz + 0.23);
+        living.add(rc);
+        railcars.push({ group: rc, bx: bx + 0.05, by: bh, bz: bz + 0.23, phase: seed, headMat, coneMat });
       } else if (bid === 'solarpark') {
         const g = new T.Group();
         const mat = new T.MeshBasicMaterial({
@@ -1690,8 +1974,370 @@ export function landscape(
         c.position.set(bx + 0.33, bh + 0.085, bz + 0.47);
         living.add(c);
         bobCanoes.push({ group: c, baseY: bh + 0.085, phase: seed });
+
+        // Launch a paddling tour canoe drifting calmly along nearby river tiles.
+        if (routePoints.length > 8) {
+          let bestIdx = 0;
+          let bestDist = Infinity;
+          routePoints.forEach(([rx, rz], ri) => {
+            const d = Math.hypot(rx - bx, rz - bz);
+            if (d < bestDist) {
+              bestDist = d;
+              bestIdx = ri;
+            }
+          });
+          if (bestDist < 5) {
+            const tc = c.clone();
+            tc.scale.setScalar(0.88);
+            living.add(tc);
+            tourCanoes.push({
+              group: tc,
+              startIdx: bestIdx,
+              span: Math.min(8, routePoints.length - 2),
+              phase: seed * 0.37,
+              speed: 0.045,
+            });
+          }
+        }
+      } else if (bid === 'extensive_weide') {
+        const offsets: [number, number, boolean][] = [
+          [-0.35, -0.27, true],
+          [0, 0.14, false],
+          [0.35, 0.14, false],
+        ];
+        offsets.forEach(([ox, oz, brown], k) => {
+          const body = new T.Group();
+          body.position.set(bx + ox, bh + 0.17, bz + oz);
+          const torso = new T.Mesh(cowBodyGeo, brown ? cowBrownMat : cowCreamMat);
+          body.add(torso);
+          if (!brown) {
+            const spot = new T.Mesh(boxGeo, cowSpotMat);
+            spot.position.set(-0.04, 0.03, 0.01);
+            spot.scale.set(0.11, 0.12, 0.156);
+            body.add(spot);
+          }
+          const headPivot = new T.Group();
+          headPivot.position.set(0.15, 0.05, 0.03);
+          const headMesh = new T.Mesh(cowHeadGeo, cowSpotMat);
+          headMesh.position.set(0.02, -0.01, 0);
+          headPivot.add(headMesh);
+          body.add(headPivot);
+          body.rotation.y = k * 0.8 - 0.5;
+          living.add(body);
+          grazingCows.push({ head: headPivot, body, phase: seed + k * 2.3, speed: 0.72 + k * 0.18 });
+        });
+      } else if (bid === 'intensiv_farm') {
+        if (season === 1) {
+          // Summer irrigation sprinkler jets curving out over the crops.
+          for (let k = 0; k < (compact ? 4 : 6); k++) {
+            const smat = new T.MeshBasicMaterial({
+              color: '#dcf5ff',
+              transparent: true,
+              opacity: 0,
+              depthWrite: false,
+            });
+            livingDisposables.push(smat);
+            const drop = new T.Mesh(dropGeo, smat);
+            living.add(drop);
+            sprinklers.push({
+              mesh: drop,
+              mat: smat,
+              bx: bx - 0.25,
+              by: bh + 0.14,
+              bz: bz + 0.1,
+              angle: (k * Math.PI * 2) / (compact ? 4 : 6),
+              phase: (seed + k * 0.19) % 1,
+            });
+          }
+        } else if (season === 0 || season === 2) {
+          // Subtle brownish nutrient runoff streak drifting toward nearest water neighbor in wet seasons.
+          const wetNb = neighbors(grid, t.x, t.y).find((nb) => nb.terrain === 'Water');
+          if (wetNb) {
+            const [nx, nz] = center(wetNb.x, wetNb.y);
+            for (let k = 0; k < 2; k++) {
+              const rmat = new T.MeshBasicMaterial({
+                color: '#9c7d4d',
+                transparent: true,
+                opacity: 0,
+                depthWrite: false,
+              });
+              livingDisposables.push(rmat);
+              const dm = new T.Mesh(dropGeo, rmat);
+              dm.scale.set(1.8, 0.5, 1.8);
+              living.add(dm);
+              runoffDrops.push({
+                mesh: dm,
+                mat: rmat,
+                ax: bx,
+                ay: bh + 0.06,
+                az: bz,
+                bx: nx,
+                by: level(wetNb) + 0.04,
+                bz: nz,
+                phase: (seed + k * 0.5) % 1,
+              });
+            }
+          }
+        }
+      } else if (bid === 'auenwald') {
+        const count = compact ? 2 : 4;
+        for (let k = 0; k < count; k++) {
+          const isLeaf = season === 2;
+          const mat = isLeaf
+            ? leafMats[(idx + k) % leafMats.length]
+            : new T.MeshBasicMaterial({
+                color: season === 3 ? '#f5fbff' : '#e6f5ee',
+                transparent: true,
+                opacity: 0,
+                depthWrite: false,
+              });
+          if (!isLeaf) livingDisposables.push(mat);
+          const mesh = new T.Mesh(isLeaf ? leafGeo : puffTinyGeo, mat);
+          living.add(mesh);
+          seasonMotes.push({
+            mesh,
+            mat,
+            bx: bx + Math.sin(seed + k * 2.1) * 0.42,
+            by: bh + (season === 0 ? 0.25 : 0.72 + (k % 2) * 0.16),
+            bz: bz + Math.cos(seed + k * 2.1) * 0.36,
+            phase: (seed + k / count) % 1,
+            speed: isLeaf ? 0.26 : season === 3 ? 0.22 : 0.14,
+            fall: season === 0 ? -0.32 : 0.62,
+            drift: 0.26,
+            maxOpacity: isLeaf ? 0.9 : season === 3 ? 0.7 : 0.3,
+            baseScale: isLeaf ? 1.0 : season === 3 ? 0.42 : 1.4,
+          });
+        }
+      } else if (bid === 'lachs_zucht') {
+        [
+          [-0.31, -0.23],
+          [0.31, -0.23],
+          [0, 0.32],
+        ].forEach(([ox, oz], k) => {
+          const bMat = new T.MeshBasicMaterial({
+            color: '#e8fcff',
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+          });
+          livingDisposables.push(bMat);
+          const ring = new T.Mesh(eddyGeo, bMat);
+          ring.position.set(bx + ox, bh + 0.275, bz + oz);
+          living.add(ring);
+          hatcheryBubbles.push({ mesh: ring, mat: bMat, baseY: bh + 0.275, phase: seed + k * 0.33 });
+          for (let f = 0; f < 2; f++) {
+            const sm = new T.Mesh(smoltGeo, smoltMat);
+            living.add(sm);
+            hatcherySmolts.push({
+              mesh: sm,
+              cx: bx + ox,
+              cy: bh + 0.276,
+              cz: bz + oz,
+              r: 0.12 + f * 0.045,
+              phase: seed + k * 1.3 + f * Math.PI,
+              speed: (1.5 + f * 0.4) * (k === 1 ? -1 : 1),
+            });
+          }
+        });
+      } else if (bid === 'polder' || bid === 'regenbecken') {
+        const droughtDip = drought ? 0.022 : 0;
+        const wetLevel = Math.max(
+          0.024,
+          (season === 0 || season === 2 ? 0.072 : season === 3 ? 0.058 : 0.036) - droughtDip,
+        );
+        const wScale = Math.max(
+          0.56,
+          (season === 0 || season === 2 ? 0.99 : season === 3 ? 0.92 : 0.78) - (drought ? 0.18 : 0),
+        );
+        const waterDisk = new T.Mesh(basinGeo, basinMat);
+        waterDisk.position.set(bx, bh + wetLevel, bz);
+        waterDisk.scale.setScalar(wScale);
+        living.add(waterDisk);
+        basinWaters.push({ mesh: waterDisk, baseY: bh + wetLevel, baseScale: wScale, phase: seed });
+        // Flood attenuation wave rings inside retention basins.
+        const wMat = new T.MeshBasicMaterial({
+          color: '#b8f8ff',
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+        });
+        livingDisposables.push(wMat);
+        const wMesh = new T.Mesh(eddyGeo, wMat);
+        wMesh.position.set(bx, bh + wetLevel + 0.008, bz);
+        living.add(wMesh);
+        riverEddies.push({
+          mesh: wMesh,
+          mat: wMat,
+          phase: seed % 1,
+          speed: 0.34,
+          maxScale: 5.2,
+          peakOpacity: 0.48,
+        });
+        // Overflow foam plume on regenbecken in wet seasons.
+        if (bid === 'regenbecken' && (season === 0 || season === 2)) {
+          const smat = new T.MeshBasicMaterial({
+            color: '#e8fbff',
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+          });
+          livingDisposables.push(smat);
+          const smesh = new T.Mesh(puffTinyGeo, smat);
+          living.add(smesh);
+          wheelSprays.push({
+            mesh: smesh,
+            mat: smat,
+            bx: bx + 0.56,
+            by: bh + 0.09,
+            bz: bz + 0.1,
+            phase: seed % 1,
+            speed: 0.65,
+          });
+        }
+      } else if (bid === 'totholz' || bid === 'kiesbett' || bid === 'ufer_entfesselung') {
+        const count = compact ? 1 : 2;
+        for (let k = 0; k < count; k++) {
+          const eMat = new T.MeshBasicMaterial({
+            color: bid === 'totholz' ? '#e8fbff' : '#fff7dc',
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+          });
+          livingDisposables.push(eMat);
+          const eMesh = new T.Mesh(eddyGeo, eMat);
+          eMesh.position.set(bx + (k ? 0.28 : -0.22), bh + 0.095, bz + (k ? -0.18 : 0.2));
+          living.add(eMesh);
+          riverEddies.push({
+            mesh: eMesh,
+            mat: eMat,
+            phase: (seed + k * 0.5) % 1,
+            speed: bid === 'totholz' ? 0.48 : 0.38,
+            maxScale: bid === 'totholz' ? 2.4 : 1.9,
+            peakOpacity: bid === 'totholz' ? 0.62 : 0.45,
+          });
+        }
+      } else if (bid === 'altarm') {
+        for (let p = 0; p < 2; p++) {
+          const pad = new T.Mesh(poolPadGeo, poolPadMat);
+          pad.position.set(bx + 0.24 - p * 0.26, bh + 0.082, bz + 0.18 - p * 0.28);
+          pad.scale.setScalar(0.9 + p * 0.22);
+          living.add(pad);
+          lilyPads.push({ mesh: pad, baseY: bh + 0.082, phase: seed + p * 1.4 });
+        }
+        const df = new T.Group();
+        const db = new T.Mesh(dragonBodyGeo, dragonMat);
+        const dl = new T.Mesh(dragonWingGeo, whiteMat);
+        dl.position.set(-0.048, 0.006, 0.01);
+        const dr = new T.Mesh(dragonWingGeo, whiteMat);
+        dr.position.set(0.048, 0.006, 0.01);
+        df.add(db, dl, dr);
+        living.add(df);
+        dragonflies.push({ group: df, left: dl, right: dr, cx: bx + 0.1, cy: bh + 0.36, cz: bz + 0.06, phase: seed });
+      } else if (bid === 'deichrueck') {
+        for (let r = -2; r <= 2; r++) {
+          const reed = new T.Mesh(reedGeo, r % 2 ? reedGoldMat : reedGreenMat);
+          reed.position.set(bx - 0.18 + r * 0.11, bh + 0.03, bz + 0.44 + (r % 2) * 0.06);
+          reed.rotation.z = r * 0.08;
+          living.add(reed);
+          swayingReeds.push({ mesh: reed, phase: seed + r * 0.7, baseTilt: r * 0.08 });
+        }
+        const wMat = new T.MeshBasicMaterial({
+          color: '#b4f0f7',
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+        });
+        livingDisposables.push(wMat);
+        const puddle = new T.Mesh(eddyGeo, wMat);
+        puddle.position.set(bx + 0.16, bh + 0.04, bz - 0.1);
+        living.add(puddle);
+        riverEddies.push({ mesh: puddle, mat: wMat, phase: seed % 1, speed: 0.25, maxScale: 3.4, peakOpacity: 0.38 });
       }
     });
+
+    // 6d. Ecosystem synergies: connected alluvial/beaver mist + summer field moisture, and salmon corridor shimmer.
+    const greenHubs = builtTiles.filter((t) => t.buildingId === 'auenwald' || t.buildingId === 'biber_station');
+    if (greenHubs.length >= 2 && season === 1) {
+      const lushMat = new T.MeshBasicMaterial({
+        color: '#67be5b',
+        transparent: true,
+        opacity: 0.16,
+        depthWrite: false,
+      });
+      livingDisposables.push(lushMat);
+      const seenFields = new Set<string>();
+      greenHubs.forEach((gh) => {
+        neighbors(grid, gh.x, gh.y).forEach((nb) => {
+          if (nb.terrain !== 'Acker' || nb.buildingId) return;
+          const key = `${nb.x},${nb.y}`;
+          if (seenFields.has(key)) return;
+          seenFields.add(key);
+          const [fx, fz] = center(nb.x, nb.y);
+          const aura = new T.Mesh(basinGeo, lushMat);
+          aura.position.set(fx, level(nb) + 0.055, fz);
+          aura.scale.setScalar(1.06);
+          living.add(aura);
+        });
+      });
+    }
+
+    if (drought) {
+      // Subtle warm dust & heat-shimmer motes drifting above unbuffered farmland during Sommerdürre.
+      const dryFields = allTiles
+        .filter((t) => t.terrain === 'Acker' && !t.buildingId && (t.impound ?? 0) < 35)
+        .slice(0, compact ? 5 : 10);
+      dryFields.forEach((f, i) => {
+        const [fx, fz] = center(f.x, f.y);
+        const fh = level(f);
+        const dmMat = new T.MeshBasicMaterial({
+          color: '#e8cfa0',
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+        });
+        livingDisposables.push(dmMat);
+        const dm = new T.Mesh(puffTinyGeo, dmMat);
+        living.add(dm);
+        seasonMotes.push({
+          mesh: dm,
+          mat: dmMat,
+          bx: fx,
+          by: fh + 0.18,
+          bz: fz,
+          phase: (i * 0.37) % 1,
+          speed: 0.21,
+          fall: -0.34,
+          drift: 0.32,
+          maxOpacity: 0.34,
+          baseScale: 1.15,
+        });
+      });
+    }
+
+    const passageChainCount = builtTiles.filter((t) =>
+      ['fischpass', 'sohlgleite', 'lachs_zucht'].includes(t.buildingId ?? ''),
+    ).length;
+    if (passageChainCount >= 2 && routePoints.length > 6) {
+      const glintCount = compact ? 6 : 12;
+      for (let i = 0; i < glintCount; i++) {
+        const gMat = new T.MeshBasicMaterial({
+          color: livingOpts?.salmonHome ? '#d4fff5' : '#9be8f2',
+          transparent: true,
+          opacity: 0,
+          depthWrite: false,
+        });
+        livingDisposables.push(gMat);
+        const gm = new T.Mesh(eddyGeo, gMat);
+        gm.scale.setScalar(1.6);
+        living.add(gm);
+        corridorGlints.push({
+          mesh: gm,
+          mat: gMat,
+          offset: i / glintCount,
+          speed: livingOpts?.salmonHome ? 0.036 : 0.025,
+        });
+      }
+    }
 
     // 6c. Cozy hearth smoke rising from town chimneys in autumn and winter.
     if (season >= 2) {
@@ -1935,7 +2581,7 @@ export function landscape(
       }
       for (const sg of solarGlints) {
         const sweep = (seconds * 0.22 + sg.phase * 0.31) % 1;
-        sg.mat.opacity = Math.max(0, Math.sin(sweep * Math.PI * 2 - 1.1)) * 0.22;
+        sg.mat.opacity = Math.max(0, Math.sin(sweep * Math.PI * 2 - 1.1)) * solarSeasonPeak;
       }
       for (const po of pollinators) {
         const a = seconds * po.speed + po.phase;
@@ -1974,6 +2620,138 @@ export function landscape(
         bc.group.position.y = bc.baseY + Math.sin(seconds * 1.9 + bc.phase) * 0.014;
         bc.group.rotation.z = Math.sin(seconds * 1.45 + bc.phase * 1.3) * 0.045;
         bc.group.rotation.x = Math.cos(seconds * 1.15 + bc.phase) * 0.025;
+      }
+      for (const cw of grazingCows) {
+        cw.head.rotation.z = -0.42 + Math.sin(seconds * cw.speed + cw.phase) * 0.26;
+      }
+      for (const sp of sprinklers) {
+        const t = (seconds * 0.85 + sp.phase) % 1;
+        const dist = t * 0.48;
+        sp.mesh.position.set(
+          sp.bx + Math.cos(sp.angle + seconds * 0.5) * dist,
+          sp.by + Math.sin(t * Math.PI) * 0.26,
+          sp.bz + Math.sin(sp.angle + seconds * 0.5) * dist,
+        );
+        sp.mat.opacity = Math.sin(t * Math.PI) * 0.78;
+      }
+      for (const rd of runoffDrops) {
+        const t = (seconds * 0.25 + rd.phase) % 1;
+        rd.mesh.position.set(
+          rd.ax + (rd.bx - rd.ax) * t,
+          rd.ay + (rd.by - rd.ay) * t,
+          rd.az + (rd.bz - rd.az) * t,
+        );
+        rd.mat.opacity = Math.sin(t * Math.PI) * 0.42;
+      }
+      for (const mt of seasonMotes) {
+        const t = (seconds * mt.speed + mt.phase) % 1;
+        mt.mesh.position.set(
+          mt.bx + Math.sin(seconds * 1.8 + mt.phase * 7) * mt.drift * t,
+          mt.by - t * mt.fall,
+          mt.bz + Math.cos(seconds * 1.4 + mt.phase * 5) * mt.drift * 0.6 * t,
+        );
+        mt.mesh.scale.setScalar(mt.baseScale * (season === 0 ? 0.8 + t * 0.7 : 1));
+        mt.mesh.rotation.z = seconds * 2 + mt.phase * 4;
+        mt.mat.opacity = Math.sin(t * Math.PI) * mt.maxOpacity;
+      }
+      for (const hb of hatcheryBubbles) {
+        const t = (seconds * 0.85 + hb.phase) % 1;
+        hb.mesh.position.y = hb.baseY + t * 0.015;
+        hb.mesh.scale.setScalar(0.35 + t * 1.8);
+        hb.mat.opacity = Math.sin(t * Math.PI) * 0.62;
+      }
+      for (const hs of hatcherySmolts) {
+        const a = seconds * hs.speed + hs.phase;
+        hs.mesh.position.set(hs.cx + Math.cos(a) * hs.r, hs.cy, hs.cz + Math.sin(a) * hs.r);
+        hs.mesh.rotation.y = Math.atan2(-Math.sin(a) * hs.speed, Math.cos(a) * hs.speed);
+      }
+      for (const bw of basinWaters) {
+        const wave = Math.sin(seconds * 1.4 + bw.phase);
+        bw.mesh.position.y = bw.baseY + wave * 0.008;
+        bw.mesh.scale.setScalar(bw.baseScale * (1 + wave * 0.025));
+      }
+      for (const ed of riverEddies) {
+        const t = (seconds * ed.speed + ed.phase) % 1;
+        ed.mesh.scale.setScalar(0.4 + t * ed.maxScale);
+        ed.mat.opacity = Math.sin(t * Math.PI) * ed.peakOpacity;
+      }
+      for (const df of dragonflies) {
+        const a = seconds * 2.2 + df.phase;
+        df.group.position.set(
+          df.cx + Math.sin(a) * 0.28,
+          df.cy + Math.sin(a * 3.1) * 0.06,
+          df.cz + Math.sin(a * 2) * 0.16,
+        );
+        df.group.rotation.y = Math.atan2(Math.cos(a) * 0.28, Math.cos(a * 2) * 0.32);
+        const flap = Math.sin(seconds * 34 + df.phase) * 0.55;
+        df.left.rotation.z = flap;
+        df.right.rotation.z = -flap;
+      }
+      for (const sr of swayingReeds) {
+        sr.mesh.rotation.z = sr.baseTilt + Math.sin(seconds * 1.9 + sr.phase) * 0.13;
+      }
+      for (const rc of railcars) {
+        // Keep railcar centered at platform when seconds === 0 (reduced-motion / initial frame).
+        const cycle = seconds === 0 ? 0 : (seconds * 0.095 + rc.phase * 0.03) % 1;
+        let offset = 0;
+        let moving = false;
+        if (cycle < 0.36) {
+          offset = 0; // Stopped at platform.
+        } else if (cycle < 0.66) {
+          const u = (cycle - 0.36) / 0.3;
+          offset = u * u * 1.95; // Accelerating departure.
+          moving = true;
+        } else {
+          const u = (cycle - 0.66) / 0.34;
+          const ease = 1 - (1 - u) * (1 - u);
+          offset = -1.95 + ease * 1.95; // Smooth arrival.
+          moving = true;
+        }
+        rc.group.position.set(rc.bx + offset, rc.by, rc.bz);
+        rc.group.visible = Math.abs(offset) < 1.55;
+        rc.coneMat.opacity = rc.group.visible ? (moving ? 0.26 : 0.16) : 0;
+      }
+      if (tourCanoes.length && routePoints.length > 4) {
+        for (const tc of tourCanoes) {
+          const progress = (seconds * tc.speed + tc.phase) % 1;
+          const back = Math.sin(progress * Math.PI);
+          const idxF = Math.max(0, Math.min(routePoints.length - 2, tc.startIdx - back * tc.span));
+          const i0 = Math.floor(idxF);
+          const frac = idxF - i0;
+          const [ax, az] = routePoints[i0];
+          const [bx, bz] = routePoints[i0 + 1];
+          tc.group.position.set(
+            ax + (bx - ax) * frac,
+            0.038 + Math.sin(seconds * 2.4 + tc.phase) * 0.009,
+            az + (bz - az) * frac,
+          );
+          tc.group.rotation.y = Math.atan2(bx - ax, bz - az) + Math.PI / 2;
+          tc.group.rotation.z = Math.sin(seconds * 2.1 + tc.phase) * 0.04;
+        }
+      }
+      for (const vs of visitors) {
+        const stroll = Math.sin(seconds * vs.speed + vs.phase) * vs.span;
+        vs.mesh.position.set(
+          vs.bx + stroll,
+          vs.by + Math.abs(Math.sin(seconds * 6 + vs.phase)) * 0.012,
+          vs.bz,
+        );
+      }
+      for (const cw of cleanWashes) {
+        cw.mat.opacity = 0.18 + Math.sin(seconds * 1.4 + cw.phase) * 0.08;
+      }
+      if (corridorGlints.length && routePoints.length > 4) {
+        const maxIdx = routePoints.length - 1;
+        for (const cg of corridorGlints) {
+          const t = (seconds * cg.speed + cg.offset) % 1;
+          const idxF = maxIdx * (1 - t);
+          const i0 = Math.max(0, Math.min(maxIdx - 1, Math.floor(idxF)));
+          const frac = idxF - i0;
+          const [ax, az] = routePoints[i0 + 1];
+          const [bx, bz] = routePoints[i0];
+          cg.mesh.position.set(ax + (bx - ax) * frac, 0.032, az + (bz - az) * frac);
+          cg.mat.opacity = Math.sin(t * Math.PI) * (livingOpts?.salmonHome ? 0.42 : 0.28);
+        }
       }
     },
     cull(camera: T.Camera, shadows: boolean) {

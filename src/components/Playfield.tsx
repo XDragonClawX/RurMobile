@@ -35,6 +35,7 @@ import {
   beaverFloodStats,
   inQuestArea,
   income,
+  irrigationSurcharge,
   placementProblem,
   stageOf,
   terrainName,
@@ -375,6 +376,8 @@ export function Playfield(p: Props) {
           season={p.film?.season ?? s.season}
           salmonHome={s.salmonHome}
           wildlife={s.globalFfh}
+          waterLevel={s.waterLevel ?? 100}
+          drought={(s.droughtRounds ?? 0) > 0}
           lastBuilt={p.lastBuilt}
           activeOverlay={p.film ? 'none' : overlay}
           onSelectTile={(x, y) => {
@@ -385,11 +388,24 @@ export function Playfield(p: Props) {
         />
         <SeasonBanner season={s.season} year={s.year} calm={p.calm && !panel} />
         {!panel && !building && (
-          <button className="rur-goal" onClick={() => open('quests')}>
-            <strong>
-              <Flag size={18} /> {stageTitle(s)} <ChevronRight size={16} />
-            </strong>
-          </button>
+          <div className="rur-goal-stack">
+            <button className="rur-goal" onClick={() => open('quests')}>
+              <strong>
+                <Flag size={18} /> {stageTitle(s)} <ChevronRight size={16} />
+              </strong>
+            </button>
+            {((s.droughtRounds ?? 0) > 0 || (s.waterLevel ?? 100) < 100) && (
+              <div className="rur-drought" role="status">
+                <Sun size={15} />
+                <span>
+                  <strong>Sommerdürre</strong> · Pegel {s.waterLevel ?? 100} %
+                  {(s.droughtRounds ?? 0) > 0
+                    ? ` · +${irrigationSurcharge(p.grid, s)} € Bewässerung (${s.droughtRounds} Q)`
+                    : ' · Pegel steigt'}
+                </span>
+              </div>
+            )}
+          </div>
         )}
         <div className="rur-tools layers" hidden={p.confirming}>
           {layers.map(([id, Icon, label, short]) => (

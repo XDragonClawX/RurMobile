@@ -558,6 +558,34 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
     ]
   },
   {
+    id: 'sommerduerre',
+    seasons: [1],
+    title: 'Sommerdürre',
+    type: 'Klimaspezialereignis',
+    description: 'Anhaltende Hitze und fehlender Regen lassen den Rur-Pegel spürbar absinken. Äcker und Wiesen trocknen aus – die Bewässerungskosten steigen vorübergehend deutlich an.',
+    choices: [
+      {
+        text: 'Hitze aussitzen (kostenlos)',
+        cost: 0,
+        effectText: 'Pegel −35 %, erhöhte Bewässerungskosten für 3 Quartale. Akzeptanz −4 Punkte, Risiko +6.',
+        effect: { acceptanceChange: -4, riskChange: 6, droughtRounds: 3, waterLevelChange: -35 }
+      },
+      {
+        text: 'Not-Bewässerung & Wasserlogistik (4 €)',
+        cost: 4,
+        effectText: 'Pegel −20 %, erhöhte Bewässerungskosten nur für 2 Quartale.',
+        effect: { budgetChange: -4, droughtRounds: 2, waterLevelChange: -20 }
+      },
+      {
+        text: 'Biber-Rückstau & Talsperren nutzen (2 €)',
+        cost: 2,
+        requiredBuildingId: 'biber_station',
+        effectText: 'Gespeicherte Rückstaus federn die Dürre ab: Pegel −10 %, nur 1 Quartal Aufpreis, Akzeptanz +3, FFH +1.',
+        effect: { budgetChange: -2, acceptanceChange: 3, ffhChange: 1, droughtRounds: 1, waterLevelChange: -10 }
+      }
+    ]
+  },
+  {
     id: 'biber_schaden',
     title: 'Biber-Konflikt auf Weidenfeld',
     type: 'Bürgerdialog',
