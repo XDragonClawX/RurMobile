@@ -11,7 +11,7 @@ interface EventModalProps {
   event: ClimateEvent;
   budget: number;
   storageSpace: number;
-  floodCount: (choice: ClimateEventChoice) => number;
+  floodImpact: (choice: ClimateEventChoice) => string;
   researchPoints: number;
   available: (choice: ClimateEventChoice) => boolean;
   onChoice: (choice: ClimateEventChoice) => void;
@@ -19,10 +19,8 @@ interface EventModalProps {
   hint?: string;
 }
 
-export const EventModal: React.FC<EventModalProps> = ({ event, budget, storageSpace, floodCount, researchPoints, available, onChoice, hint }) => {
+export const EventModal: React.FC<EventModalProps> = ({ event, budget, storageSpace, floodImpact, researchPoints, available, onChoice, hint }) => {
   const ref = React.useRef<HTMLDialogElement>(null);
-  const floodImpact = (count: number) =>
-    count ? `Überflutete Felder: ${count} · je −2 Biotoppunkte am Quartalsende` : 'Keine überfluteten Felder';
   React.useEffect(() => {
     const dialog = ref.current!;
     dialog.showModal();
@@ -54,13 +52,14 @@ export const EventModal: React.FC<EventModalProps> = ({ event, budget, storageSp
             <strong>{c.text}</strong>
             <small>{c.effectText}</small>
             {c.effect.surge !== undefined && available(c) && (
-              <small>{floodImpact(floodCount(c))}</small>
+              <small>{floodImpact(c)}</small>
             )}
             {c.requiredStorageSpace && (
               <small>Obermaubach: {storageSpace} % frei · benötigt {c.requiredStorageSpace} %</small>
             )}
             {c.requiredBuildingId && !available(c) && (
-              <small>Benötigt: {BUILDINGS_CATALOG.find((b) => b.id === c.requiredBuildingId)?.name}</small>
+              <small>Benötigt: {BUILDINGS_CATALOG.find((b) => b.id === c.requiredBuildingId)?.name}
+                {c.effect.surge ? ' mit freiem Speicher' : ''}</small>
             )}
           </span>
         </button>

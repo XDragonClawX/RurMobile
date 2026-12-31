@@ -275,8 +275,11 @@ export function MetricPanel({ metric, stats: s, grid, nodes, openCatalog, openFa
         <Line label="Maßnahmen">{signed(turn!.report.measures)} €</Line>
         {turn!.report.protest > 0 && <Line label="Protestgebühr">−{turn!.report.protest} €</Line>}
         {turn!.report.irrigationCost > 0 && (
-          <Line label="Bewässerung (Sommerdürre)">−{turn!.report.irrigationCost} €</Line>
+          <Line label="Bewässerung (Dürre)">−{turn!.report.irrigationCost} €</Line>
         )}
+        {turn!.report.losses.repairs > 0 && <Line label="Reparaturen">−{turn!.report.losses.repairs} €</Line>}
+        {turn!.report.losses.production > 0 && <Line label="Flutausfälle">−{turn!.report.losses.production} €</Line>}
+        {turn!.report.losses.shortage > 0 && <Line label="Ernteausfall bei Niedrigwasser">−{turn!.report.losses.shortage} €</Line>}
         <Line label="Zusammen">{signed(turn!.report.net)} €</Line>
         <p className="hint">Jede Art von Maßnahme bringt nur einmal Einnahmen.</p>
         {factory}
@@ -454,7 +457,7 @@ export function DamPanel({ stats, onOperate }: { stats: GameStats; onOperate: (a
       <p>Bei Starkregen fangen 30 freie Speicherpunkte die Welle ohne Schäden auf.</p>
       <p>{protectedLake ? 'Seefelder vor zusätzlichem Dürreschaden geschützt.' : 'Dürreschutz der Seefelder inaktiv.'}
         {' '}Der Schutz gilt ab 50 % Füllstand.</p>
-      <p className="hint">Eine Entscheidung je Quartal. Ohne Dürre fließen 10 Speicherpunkte nach.</p>
+      <p className="hint">Eine Entscheidung je Quartal. Abgaben stützen Mittel- und Unterlauf nur im laufenden Quartal. Ohne Dürre fließen 10 Speicherpunkte nach.</p>
     </>
   );
 }
@@ -499,7 +502,7 @@ export function RiverPanel({ stats, grid, nodes, river, openDam }: {
               <tr key={r}>
                 <th scope="row">{r}</th>
                 <td>{f.volume} %</td><td>{f.speed} %</td>
-                <td>{f.stored + f.captured - f.discharge} / {f.capacity}</td>
+                <td>{f.stored + f.captured - f.discharge - f.evaporation} / {f.capacity}</td>
               </tr>
             );
           })}
@@ -513,6 +516,9 @@ export function RiverPanel({ stats, grid, nodes, river, openDam }: {
           f.demand && 'Entnahme −' + f.demand,
           f.captured && 'Rückhalt −' + f.captured,
           f.discharge && 'Abgabe +' + f.discharge,
+          f.evaporation && 'Verdunstung −' + f.evaporation,
+          f.polder && 'Polder frei: ' + f.polder,
+          f.regenbecken && 'Becken frei: ' + f.regenbecken,
         ].filter(Boolean);
         return effects.length ? <p key={r}><b>{r}:</b> {effects.join(' · ')}</p> : null;
       })}

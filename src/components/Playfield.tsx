@@ -41,6 +41,7 @@ import {
   income,
   irrigationSurcharge,
   measureIncome,
+  riverLosses,
   passages,
   placementProblem,
   stageOf,
@@ -48,7 +49,7 @@ import {
   tileName,
 } from '../rules';
 import { DAM, isDam, isLake, reach } from '../rurtal';
-import { riverFlow } from '../river';
+import { floodEffect, floodLabels, riverFlow } from '../river';
 import { SEASONS, seasonYear } from '../seasons';
 import { RurMap, type Flight } from './RurMap';
 import { designs, type Design } from '../design';
@@ -316,11 +317,12 @@ export function Playfield(p: Props) {
   const mode = FACTORY_MODES[s.paperFactoryMode];
   const baseIncome = DIFFICULTIES[s.difficulty].baseIncome;
   const measuresInc = measureIncome(p.grid);
-  const protestCost = s.year > 2026 && s.citizenAcceptance < 40 ? 2 : 0;
+  const protestCost = (s.year > 2026 || s.season === 3) && s.citizenAcceptance < 40 ? 2 : 0;
   const irrigationCost = irrigationSurcharge(p.grid, s);
-  const netIncome = baseIncome + mode.roundIncome + measuresInc - protestCost - irrigationCost;
   const floodStats = beaverFloodStats(p.grid);
   const river = React.useMemo(() => riverFlow(p.grid, s), [p.grid, s]);
+  const loss = React.useMemo(() => riverLosses(p.grid, s, river), [p.grid, s, river]);
+  const netIncome = baseIncome + mode.roundIncome + measuresInc - protestCost - irrigationCost - loss.cost;
   const flooded = React.useMemo(() => p.grid.flat().filter(cell => cell.flooded), [p.grid]);
   const fishPassages = p.grid.flat().filter((tile) => passages.includes(tile.buildingId ?? '')).length;
   const droughtActive = (s.droughtRounds ?? 0) > 0;
@@ -359,6 +361,7 @@ export function Playfield(p: Props) {
         ...(measuresInc ? ([['Maßnahmen', fmtSigned(measuresInc, ' €')]] as TipRow[]) : []),
         ...(protestCost ? ([['Bürgerprotest', `−${protestCost} €`]] as TipRow[]) : []),
         ...(irrigationCost ? ([['Bewässerung (Dürre)', `−${irrigationCost} €`]] as TipRow[]) : []),
+        ...(loss.cost ? ([['Reparaturen und Ausfälle', `−${loss.cost} €`]] as TipRow[]) : []),
       ],
       tipNote: `Netto pro Quartal: ${fmtSigned(netIncome, ' €')}`,
     },
@@ -414,7 +417,7 @@ export function Playfield(p: Props) {
               : 'neutral',
         ],
         ...(waterLevel < 100 ? ([['Rur-Pegel', `${waterLevel} %`]] as TipRow[]) : []),
-        ...(droughtActive ? ([['Sommerdürre', `${s.droughtRounds} Q aktiv`]] as TipRow[]) : []),
+        ...(droughtActive ? ([['Dürre', `${s.droughtRounds} Q aktiv`]] as TipRow[]) : []),
       ],
       tipNote: gapNote(s.globalWrrl, goals.water),
     },
@@ -614,9 +617,9 @@ export function Playfield(p: Props) {
               <div className="rur-drought" role="status">
                 <Sun size={15} />
                 <span>
-                  <strong>Sommerdürre</strong> · Pegel {s.waterLevel ?? 100} %
+                  <strong>{droughtActive ? 'Dürre' : 'Niedrigwasser'}</strong> · Pegel {s.waterLevel ?? 100} %
                   {(s.droughtRounds ?? 0) > 0
-                    ? ` · +${irrigationSurcharge(p.grid, s)} € Bewässerung (${s.droughtRounds} Q)`
+                    ? ` · +${irrigationCost} € Bewässerung (${s.droughtRounds} Q)`
                     : ' · Pegel steigt'}
                 </span>
               </div>
@@ -667,7 +670,7 @@ export function Playfield(p: Props) {
               <Shovel />
               <span>
                 {building.name}
-                <small>{building.allowedTerrain?.map(terrainName).join(' · ')}</small>
+                <small>{building.id === 'polder' ? 'Nur am Ufer · ' : ''}{building.allowedTerrain?.map(terrainName).join(' · ')}</small>
               </span>
               <b>{cost(building)} €</b>
             </button>
@@ -793,7 +796,7 @@ export function Playfield(p: Props) {
                         : 'Passende Maßnahmen'}
                     <ChevronRight />
                   </button>
-                  {t.flooded && <p role="status">Hochwasser am Quartalsende: −2 Biotoppunkte, Feuchtigkeit 100 %.</p>}
+                  {t.flooded && <p role="status">{floodLabels[floodEffect(t)]} · Feuchtigkeit 100 % am Quartalsende.</p>}
                   {(t.terrain === 'Water' || t.hasRiverConnection) && (
                     <button className="rur-row" onClick={() => setPanel('river')}>
                       <Waves />

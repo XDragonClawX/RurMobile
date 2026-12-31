@@ -5,6 +5,7 @@
  *   npm run balance            300 games per strategy
  *   npm run balance -- 1000    more games
  *   npm run balance -- 300 hard    another level (easy, normal, hard, expert)
+ *   npm run balance -- --river 100    paired weather trials on all four levels, JSON lines
  *
  * Not modelled: species scores (no effect on winning).
  */
@@ -32,6 +33,8 @@ import {
   initialStats,
   inQuestArea,
   openQuests,
+  forecast,
+  operateDam,
   pickEvent,
   placementProblem,
   preview,
@@ -73,9 +76,22 @@ class Game {
   seen: string[] = [];
   /** Rounds of the second half in which something was built. */
   busy = new Set<number>();
+  river = {
+    floods: 0,
+    tiles: 0,
+    dry: 0,
+    low: 0,
+    damage: 0,
+    shortage: 0,
+    release: 0,
+    caught: 0,
+    stored: 0,
+    reused: 0,
+  };
   constructor(
     public random: () => number,
     difficulty: Difficulty,
+    private weather?: () => number,
   ) {
     this.stats = initialStats(difficulty);
     this.grid = createGrid(random);
@@ -144,19 +160,37 @@ class Game {
   /** Ends the quarter. Returns false once the game is over. */
   next(choose: (options: ClimateEventChoice[]) => ClimateEventChoice) {
     const turn = endTurn(this.grid, this.stats, this.nodes);
+    const { river, losses } = turn.report;
+    const m = this.river;
+    m.floods += Number(losses.flooded > 0);
+    m.tiles += losses.flooded;
+    m.dry += Number(!!this.stats.droughtRounds);
+    m.low += Number(river.Unterlauf.volume < 80);
+    m.damage += losses.repairs + losses.production;
+    m.shortage += losses.shortage;
+    m.release += Number(this.stats.damAction === 'release');
+    for (const f of Object.values(river)) {
+      m.stored += f.captured;
+      m.reused += f.discharge;
+    }
     this.grid = turn.grid;
     this.stats = turn.stats;
     if (this.stats.budget < 0) throw new Error('Negatives Budget');
     if (turn.over) return false;
     this.settle();
-    if (eventStrikes(this.stats.climateRisk, this.random())) {
+    // Paired trials consume both weather rolls every quarter, even without an event.
+    const strike = this.weather?.() ?? this.random();
+    const roll = this.weather?.();
+    if (eventStrikes(this.stats.climateRisk, strike)) {
       this.events++;
-      const event = pickEvent(this.grid, this.stats, this.random());
+      const event = pickEvent(this.grid, this.stats, roll ?? this.random());
       this.seen.push(event.id);
       this.stats = rememberEvent(this.stats, event.id);
       const options = event.choices.filter((c) => choiceAvailable(this.grid, this.stats, c));
       if (!options.length) throw new Error('Keine bezahlbare Antwort: ' + event.id);
-      Object.assign(this, resolveChoice(this.grid, this.stats, choose(options)));
+      const choice = choose(options);
+      if (choice.requiredStorageSpace) m.caught++;
+      Object.assign(this, resolveChoice(this.grid, this.stats, choice));
     }
     return true;
   }
@@ -225,7 +259,7 @@ function missions(g: Game) {
     (id) => g.unlock(id),
   );
   if (!goalsMet(g.grid, g.acceptance, stageOf(g.stats).goals)) return;
-  for (let progress = true; progress;) {
+  for (let progress = true; progress; ) {
     progress = false;
     for (const q of openQuests(g.quests, g.stats.year)) {
       if (q.task.type === 'factory') {
@@ -340,7 +374,7 @@ export const strategies = {
     label: 'Erst Einnahmen, dann Natur',
     turn: (g) => {
       careful(g);
-      for (; g.stats.round <= 20;) {
+      for (; g.stats.round <= 20; ) {
         const best = earners
           .filter((b) => extraIncome(g.grid, b.id))
           .map((b) => {
@@ -360,16 +394,31 @@ export const strategies = {
   },
 } satisfies Record<string, Strategy>;
 
-export function simulate(name: keyof typeof strategies, games = 300, difficulty: Difficulty = 'normal') {
+export function simulate(
+  name: keyof typeof strategies,
+  games = 300,
+  difficulty: Difficulty = 'normal',
+  trial?: 'paired' | 'dam',
+) {
   const { label, turn, choose }: Strategy = strategies[name];
   const runs = Array.from({ length: games }, (_, i) => {
-    const g = new Game(seeded(i * 7919 + 1), difficulty);
+    const g = new Game(seeded(i * 7919 + 1), difficulty, trial ? seeded(9981 + i * 3137) : undefined);
     let first = 0;
     do {
       turn(g);
+      if (trial === 'dam') {
+        if (g.stats.droughtRounds) g.stats = operateDam(g.stats, 'release');
+        else if (forecast(g.grid, g.stats, g.nodes)?.rain) g.stats = operateDam(g.stats, 'reserve');
+      }
       if (!first && g.met) first = g.stats.round;
-    } while (g.next(choose(g)));
+    } while (
+      g.next(
+        (options) => (trial === 'dam' && options.find((c) => c.requiredStorageSpace)) || choose(g)(options),
+      )
+    );
     return {
+      ...g.river,
+      hit: Number(g.river.floods > 0) * 100,
       won: g.stats.gamePhase === 'end_win',
       water: g.water,
       acceptance: g.acceptance,
@@ -393,6 +442,19 @@ export function simulate(name: keyof typeof strategies, games = 300, difficulty:
     .sort((a, b) => a - b);
   return {
     label,
+    river: {
+      hit: mean('hit'),
+      floods: mean('floods'),
+      tiles: mean('tiles'),
+      dry: mean('dry'),
+      low: mean('low'),
+      damage: mean('damage'),
+      shortage: mean('shortage'),
+      release: mean('release'),
+      caught: mean('caught'),
+      stored: mean('stored'),
+      reused: mean('reused'),
+    },
     winRate: runs.filter((r) => r.won).length / games,
     water: mean('water'),
     acceptance: mean('acceptance'),
@@ -414,27 +476,53 @@ export function simulate(name: keyof typeof strategies, games = 300, difficulty:
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
-  const games = Number(process.argv[2]) || 300;
-  const level = (process.argv[3] ?? 'normal') as Difficulty;
-  if (!Object.hasOwn(DIFFICULTIES, level)) throw new Error('Stufen: ' + Object.keys(DIFFICULTIES).join(', '));
-  const rows = (Object.keys(strategies) as (keyof typeof strategies)[]).map((name) => {
-    const r = simulate(name, games, level);
-    return {
-      Spielweise: r.label,
-      'Siege %': Math.round(r.winRate * 1000) / 10,
-      Güte: r.water,
-      Akzeptanz: r.acceptance,
-      Durchgängigkeit: r.continuity,
-      Restbudget: r.budget,
-      Ereignisse: r.events + ' / ' + r.kinds,
-      Bauten: r.built,
-      Etappen: r.stages,
-      Missionen: r.quests,
-      Sterne: r.stars,
-      'Bauen ab R31 %': r.busy,
-      'Ziel ab Runde': r.goalRound ?? '-',
-    };
-  });
-  console.log('Stufe: ' + DIFFICULTIES[level].label);
-  console.table(rows);
+  if (process.argv[2] === '--river') {
+    const n = Number(process.argv[3] ?? 100);
+    if (!Number.isInteger(n) || n < 1) throw new Error('Positive Anzahl Partien angeben');
+    for (const name of ['casual', 'casualDam', 'planner', 'investor', 'idleBest'] as const) {
+      for (const difficulty of Object.keys(DIFFICULTIES) as Difficulty[]) {
+        const r =
+          name === 'casualDam'
+            ? simulate('casual', n, difficulty, 'dam')
+            : simulate(name, n, difficulty, 'paired');
+        console.log(
+          JSON.stringify({
+            name,
+            difficulty,
+            games: n,
+            win: Math.round(r.winRate * 1000) / 10,
+            water: r.water,
+            acceptance: r.acceptance,
+            stars: r.stars,
+            ...r.river,
+          }),
+        );
+      }
+    }
+  } else {
+    const games = Number(process.argv[2]) || 300;
+    const level = (process.argv[3] ?? 'normal') as Difficulty;
+    if (!Object.hasOwn(DIFFICULTIES, level))
+      throw new Error('Stufen: ' + Object.keys(DIFFICULTIES).join(', '));
+    const rows = (Object.keys(strategies) as (keyof typeof strategies)[]).map((name) => {
+      const r = simulate(name, games, level);
+      return {
+        Spielweise: r.label,
+        'Siege %': Math.round(r.winRate * 1000) / 10,
+        Güte: r.water,
+        Akzeptanz: r.acceptance,
+        Durchgängigkeit: r.continuity,
+        Restbudget: r.budget,
+        Ereignisse: r.events + ' / ' + r.kinds,
+        Bauten: r.built,
+        Etappen: r.stages,
+        Missionen: r.quests,
+        Sterne: r.stars,
+        'Bauen ab R31 %': r.busy,
+        'Ziel ab Runde': r.goalRound ?? '-',
+      };
+    });
+    console.log('Stufe: ' + DIFFICULTIES[level].label);
+    console.table(rows);
+  }
 }

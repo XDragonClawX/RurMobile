@@ -42,6 +42,8 @@ import { seasonYear } from './seasons';
 import {
   beaverFloodStats,
   choiceAvailable,
+  riverLosses,
+  freeStorage,
   continuityScore,
   createGrid,
   emissions,
@@ -829,13 +831,22 @@ export default function App() {
     entry(`Schoellershammer (${mode.label})`, mode.roundIncome);
     entry('Einkünfte aus Maßnahmen', measures);
     entry('Protestgebühr', -protest);
-    entry('Bewässerungskosten (Sommerdürre)', -irrigationCost);
+    const { losses } = turn.report;
+    entry('Bewässerungskosten (Dürre)', -irrigationCost);
+    entry('Reparaturen nach Hochwasser', -losses.repairs);
+    entry('Ernte- und Produktionsausfall', -losses.production);
+    entry('Ernteausfall bei Niedrigwasser', -losses.shortage);
     const details: GameNotificationDetail[] = [];
     if (turn.report.flooded) details.push({
       label: 'Überflutete Felder',
-      value: turn.report.flooded + ' · je −2 Biotoppunkte',
-      changeType: 'negative',
+      value: String(turn.report.flooded) + (losses.acceptance ? ' · Akzeptanz −' + losses.acceptance : ''),
+      changeType: losses.cost || losses.acceptance ? 'negative' : 'neutral',
     });
+    if (losses.habitat) details.push({
+      label: 'Überflutete Auen', value: losses.habitat + ' · je +3 Biotoppunkte', changeType: 'positive',
+    });
+    const evaporated = Object.values(turn.report.river).reduce((sum,r) => sum + r.evaporation, 0);
+    if (evaporated) details.push({ label: 'Verdunstung', value: evaporated + ' Punkte', changeType: 'neutral' });
     const stored = Object.values(turn.report.river).reduce((sum, r) => sum + r.captured - r.discharge, 0);
     if (stored) details.push({
       label: stored > 0 ? 'Wasser zurückgehalten' : 'Aus Rückhalt abgegeben',
@@ -845,7 +856,7 @@ export default function App() {
     const reached = {
       water: waterScore(turn.grid),
       continuity: continuityScore(turn.grid),
-      acceptance: stats.citizenAcceptance,
+      acceptance: Math.max(0, stats.citizenAcceptance - losses.acceptance),
     };
     if (stage) {
       const goal = (label: string, value: number, target: number) =>
@@ -888,7 +899,7 @@ export default function App() {
       });
     if (waterLevel < 100 || (turn.stats.droughtRounds ?? 0) > 0)
       details.push({
-        label: 'Rur-Pegel (Sommerdürre)',
+        label: 'Rur-Pegel (Dürre)',
         value:
           waterLevel +
           ' %' +
@@ -1024,7 +1035,18 @@ export default function App() {
         <EventModal
           event={activeEvent}
           storageSpace={100 - stats.reservoir}
-          floodCount={(choice) => resolveChoice(grid, stats, choice).grid.flat().filter(t => t.flooded).length}
+          floodImpact={(choice) => {
+            const next = resolveChoice(grid, stats, choice);
+            const loss = riverLosses(next.grid, next.stats, riverFlow(next.grid,next.stats));
+            const space = freeStorage(grid,stats,choice);
+            return [
+              'Überflutete Felder: ' + loss.flooded,
+              space && space + ' Speicherpunkte frei',
+              loss.cost && 'Ausfälle und Reparaturen: −' + loss.cost + ' €',
+              loss.acceptance && 'Akzeptanz −' + loss.acceptance,
+              loss.habitat && 'Auenbonus auf ' + loss.habitat + ' Feldern',
+            ].filter(Boolean).join(' · ');
+          }}
           budget={stats.budget}
           researchPoints={stats.researchPoints}
           available={(choice) => choiceAvailable(grid, stats, choice)}

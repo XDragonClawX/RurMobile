@@ -21,6 +21,9 @@ export type Flow = {
   capacity: number;
   discharge: number;
   captured: number;
+  evaporation: number;
+  polder: number;
+  regenbecken: number;
 };
 export type River = Record<Reach, Flow>;
 
@@ -28,11 +31,19 @@ export type River = Record<Reach, Flow>;
 export function riverFlow(grid: TileData[][], stats: GameStats): River {
   const limits = emptyStores();
   const demand = emptyStores();
+  const polder = emptyStores();
+  const regenbecken = emptyStores();
   const dry = !!stats.droughtRounds;
   for (const row of grid) {
     for (const t of row) {
       if (!t.buildingId) continue;
       const r = reach(t.y);
+      if (t.buildingId === 'polder') {
+        if (!t.hasRiverConnection) continue;
+        polder[r] += capacity.polder;
+      }
+      if (t.buildingId === 'regenbecken') regenbecken[r] += capacity.regenbecken;
+      if ((t.buildingId === 'auenwald' || t.buildingId === 'altarm') && !t.hasRiverConnection) continue;
       limits[r] += capacity[t.buildingId] ?? 0;
       if (t.buildingId === 'biber_station') limits[r] += Math.floor((t.impound ?? 0) / 15);
       if (t.buildingId === 'intensiv_farm') demand[r] += dry ? 6 : 3;
@@ -48,11 +59,28 @@ export function riverFlow(grid: TileData[][], stats: GameStats): River {
     const limit = Math.min(35, limits[r]);
     const stored = Math.min(stats.retention[r], limit);
     const available = Math.max(30, incoming - demand[r]);
-    const discharge = Math.min(stored, 7, Math.max(0, 100 - available));
-    const captured = Math.min(limit - stored, Math.max(0, available - 100));
+    // At normal flow the storage drains gradually; never empty into a passing flood.
+    const discharge = Math.min(
+      stored,
+      7,
+      !stats.surge && available >= 100 && available <= 102 ? 2 : Math.max(0, 100 - available),
+    );
+    const evaporation = stats.season === 1 && !stats.storm ? Math.min(1, stored - discharge) : 0;
+    const captured = Math.min(limit - stored, stats.surge ? Math.max(0, available - 100) : 0);
     const volume = available + discharge - captured;
     const speed = Math.round((gradient[r] * volume * 100) / (100 + 0.65 * limit));
-    result[r] = { volume, speed, demand: demand[r], stored, capacity: limit, discharge, captured };
+    result[r] = {
+      volume,
+      speed,
+      demand: demand[r],
+      stored,
+      capacity: limit,
+      discharge,
+      captured,
+      evaporation,
+      polder: Math.min(polder[r], limit - stored),
+      regenbecken: Math.min(regenbecken[r], limit - stored),
+    };
     incoming = volume;
   }
   return result;
@@ -61,19 +89,38 @@ export function riverFlow(grid: TileData[][], stats: GameStats): River {
 export function nextStores(river: River) {
   const stores = emptyStores();
   for (const r of reaches) {
-    const { stored, captured, discharge } = river[r];
-    stores[r] = stored + captured - discharge;
+    const { stored, captured, discharge, evaporation } = river[r];
+    stores[r] = stored + captured - discharge - evaporation;
   }
   return stores;
 }
 
 /** Take a snapshot at the event, so later construction cannot undo a flooded bank. */
-export function inundated(t: TileData, river: River) {
+export type StorageKind = 'polder' | 'regenbecken';
+export function inundated(t: TileData, river: River, activated?: StorageKind) {
   if (!t.hasRiverConnection || t.terrain === 'Water' || t.flood_risk === 'Niedrig') return false;
   const threshold =
     t.terrain === 'Siedlung' || t.terrain === 'Gewerbe' ? 45 : t.terrain === 'Auwald' ? 35 : 22;
   const bank = threshold + ((t.x * 7 + t.y * 11) % 12) + Math.floor((t.impound ?? 0) / 4);
-  return river[reach(t.y)].volume >= 100 + bank;
+  const f = river[reach(t.y)];
+  const protection = activated ? Math.min(f.captured, f[activated]) : 0;
+  return f.volume >= 100 + bank + protection;
+}
+
+export const floodLabels = {
+  harvest: 'Ernteausfall',
+  habitat: 'Biotop +3',
+  housing: 'Reparatur und Akzeptanzverlust',
+  industry: 'Produktionsausfall',
+  meadow: 'Wiese vernässt',
+};
+export function floodEffect(t: TileData): keyof typeof floodLabels {
+  if (t.buildingId === 'intensiv_farm' || t.buildingId === 'extensive_weide') return 'harvest';
+  if (t.terrain === 'Auwald' || t.buildingId === 'altarm' || t.buildingId === 'deichrueck') return 'habitat';
+  if (t.terrain === 'Siedlung') return 'housing';
+  if (t.terrain === 'Gewerbe') return 'industry';
+  if (t.terrain === 'Acker') return 'harvest';
+  return 'meadow';
 }
 
 /** Advection uses only the previous quarter, never an already updated downstream row. */
@@ -85,14 +132,16 @@ export function transport(grid: TileData[][], stats: GameStats, river: River) {
     let load = stats.plume[y] ?? 0;
     if (y === FACTORY.y && stats.paperFactoryMode === 'Vollbetrieb') load += 1;
     for (const t of row) {
-      if (t.buildingId === 'intensiv_farm') load += stats.storm ? 0.9 : 0.4;
+      if (t.buildingId === 'intensiv_farm') load += stats.storm ? 2.4 : 1.1;
     }
     if (load < 0.01) continue;
     const distance = Math.max(1, Math.round(speed / 29));
     for (let d = 1; d <= distance && y >= d; d++) {
       const row = grid[y - d];
-      const filtered = row.some((t) =>
-        ['klaerwerk_upgrade', 'altarm', 'auenwald'].includes(t.buildingId ?? ''),
+      const filtered = row.some(
+        (t) =>
+          t.buildingId === 'klaerwerk_upgrade' ||
+          (t.hasRiverConnection && ['altarm', 'auenwald'].includes(t.buildingId ?? '')),
       );
       load *= filtered ? 0.48 : 0.88;
       // Faster currents spread the same pulse over more cells.

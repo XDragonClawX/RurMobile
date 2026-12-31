@@ -67,6 +67,10 @@ export const DIFFICULTIES: Record<
     baseIncome: number;
     /** Multiplies BALANCE.riverPressure. */
     pressure: number;
+    /** Relative flood losses, pollution damage and frequency of summer heat events. */
+    floodLoss: number;
+    pollution: number;
+    heatWeight: number;
   }
 > = {
   easy: {
@@ -75,6 +79,7 @@ export const DIFFICULTIES: Record<
     startBudget: 35,
     baseIncome: 5,
     pressure: 0.5,
+    floodLoss: 0.5, pollution: 0.65, heatWeight: 1,
   },
   normal: {
     label: 'Normal',
@@ -82,6 +87,7 @@ export const DIFFICULTIES: Record<
     startBudget: 25,
     baseIncome: 3,
     pressure: 1,
+    floodLoss: 1, pollution: 1, heatWeight: 2,
   },
   hard: {
     label: 'Schwer',
@@ -89,6 +95,7 @@ export const DIFFICULTIES: Record<
     startBudget: 20,
     baseIncome: 2,
     pressure: 1.5,
+    floodLoss: 1.25, pollution: 1.25, heatWeight: 3,
   },
   expert: {
     label: 'Experte',
@@ -96,6 +103,7 @@ export const DIFFICULTIES: Record<
     startBudget: 20,
     baseIncome: 0,
     pressure: 6,
+    floodLoss: 1.5, pollution: 1.7, heatWeight: 4,
   },
 };
 
@@ -180,7 +188,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'water',
     icon: '💧',
     description: 'Gesteuerter Überflutungsbereich bei Starkregen.',
-    effect: 'Ab dem nächsten Quartal: Klimarisiko −15 Punkte. Hilft bei Hochwasser.',
+    effect: 'Nur am Ufer. Speichert 10 Punkte im Abschnitt, Klimarisiko ab nächstem Quartal −15.',
     allowedTerrain: ['Wiese', 'Acker', 'Auwald'] as TerrainType[]
   },
   {
@@ -200,7 +208,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'water',
     icon: '⚗️',
     description: 'Puffert Schmutz- & Regenwassereintrag bei Extremwetter.',
-    effect: 'Biotopsicherheit +5 Punkte.',
+    effect: 'Speichert 6 Punkte im Abschnitt. Biotopsicherheit +5 Punkte.',
     allowedTerrain: ['Wiese', 'Acker', 'Gewerbe'] as TerrainType[]
   },
 
@@ -337,7 +345,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'economy',
     icon: '🚜',
     description: 'Gülle- & Düngereinsatz für maximalen Getreideertrag.',
-    effect: '+2 €/Quartal, entnimmt Wasser und belastet den Fluss auch flussabwärts.',
+    effect: '+2 €/Quartal, bei Abfluss unter 80 % oder Flut Ernteausfall. Entnahme 3, bei Dürre 6. Belastet den Fluss.',
     allowedTerrain: ['Acker', 'Wiese'] as TerrainType[]
   },
   {
@@ -347,7 +355,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'economy',
     icon: '🐄',
     description: 'Robustes Glanvieh erhält Offenländer ohne Kunstdünger.',
-    effect: '+1 €/Quartal, FFH +5, Feuerfalter +12.',
+    effect: '+1 €/Quartal, bei Abfluss unter 60 % oder Flut Ernteausfall. Entnahme 1, bei Dürre 2. FFH +5, Feuerfalter +12.',
     allowedTerrain: ['Wiese', 'Acker', 'Auwald'] as TerrainType[]
   },
   {
@@ -513,21 +521,21 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
       {
         text: 'Nichts tun (kostenlos)',
         cost: 0,
-        effectText: 'Ufernahe Weiden stehen unter Wasser. Akzeptanz −10 Punkte, FFH −3 Punkte.',
-        effect: { acceptanceChange: -10, ffhChange: -3, natureChange: -4, surge: 54 }
+        effectText: 'Ungeschützte Ufer. Akzeptanz −5 Punkte, Natur −4. Schäden je nach Nutzung.',
+        effect: { acceptanceChange: -5, natureChange: -4, surge: 54 }
       },
       {
         text: 'Notdeiche errichten lassen (6 €)',
         cost: 6,
-        effectText: 'Schützt die Siedlungen. Die Akzeptanz bleibt stabil.',
-        effect: { budgetChange: -6, surge: 17 }
+        effectText: 'Schützt bebaute Ufer. Tiefliegende Flächen können überflutet werden.',
+        effect: { budgetChange: -6, surge: 32 }
       },
       {
         text: 'Eigene Flutpolder aktivieren (2 €)',
         cost: 2,
         requiredBuildingId: 'polder',
-        effectText: 'Das Hochwasser weicht in deine Polder aus. Akzeptanz +2 Punkte, FFH +1 Punkt.',
-        effect: { budgetChange: -2, acceptanceChange: 2, ffhChange: 1, natureChange: 4, surge: 12 }
+        effectText: 'Zusätzlicher Uferschutz in Abschnitten mit freiem Polder. Akzeptanz +2, FFH +1.',
+        effect: { budgetChange: -2, acceptanceChange: 2, ffhChange: 1, natureChange: 4, surge: 54 }
       }
     ]
   },
@@ -541,21 +549,21 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
       {
         text: 'Tiefenwasser-Zuleitung anordnen (5 €)',
         cost: 5,
-        effectText: 'Kühles Talsperrenwasser stabilisiert den Fluss. Gewässergüte +1 Punkt.',
-        effect: { budgetChange: -5, wrrlChange: 1 }
+        effectText: 'Pegel −20 Punkte, 2 Quartale Dürre. Gewässergüte +1 Punkt.',
+        effect: { budgetChange: -5, wrrlChange: 1, waterLevelChange: -20, droughtRounds: 2 }
       },
       {
         text: 'Wasserentnahme beschränken (kostenlos)',
         cost: 0,
-        effectText: 'Industrie und Landwirte klagen lautstark. Akzeptanz −7 Punkte, FFH +1 Punkt.',
-        effect: { acceptanceChange: -7, ffhChange: 1 }
+        effectText: 'Pegel −30 Punkte, 3 Quartale Dürre. Akzeptanz −7, FFH +1.',
+        effect: { acceptanceChange: -7, ffhChange: 1, waterLevelChange: -30, droughtRounds: 3 }
       },
       {
         text: 'Not-Abfischung & Beschattung (3 Forschungspunkte)',
         cost: 0,
         researchCost: 3,
-        effectText: 'Dank Forschung überleben die Bachforellen. FFH +1 Punkt, 5 Naturpunkte.',
-        effect: { researchChange: -3, ffhChange: 1, natureChange: 5 }
+        effectText: 'Pegel −40 Punkte, 4 Quartale Dürre. FFH +1, 5 Naturpunkte.',
+        effect: { researchChange: -3, ffhChange: 1, natureChange: 5, waterLevelChange: -40, droughtRounds: 4 }
       }
     ]
   },
@@ -597,8 +605,8 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
       {
         text: 'Ohne Zusatzmaßnahmen abwarten (kostenlos)',
         cost: 0,
-        effectText: 'Ufer und Kanäle werden belastet. Gewässergüte −1, FFH −2, Akzeptanz −5, Risiko +6 (Pegel +20 %).',
-        effect: { wrrlChange: -1, ffhChange: -2, acceptanceChange: -5, riskChange: 6, waterLevelChange: 20, surge: 36 }
+        effectText: 'Gewässergüte −1, Akzeptanz −5, Risiko +6 (Pegel +20 Punkte).',
+        effect: { wrrlChange: -1, acceptanceChange: -5, riskChange: 6, waterLevelChange: 20, surge: 36 }
       },
       {
         text: 'Starkregen in Obermaubach auffangen (kostenlos)',
@@ -611,14 +619,14 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
         text: 'Mobile Pumpwerke & Absperrungen (4 €)',
         cost: 4,
         effectText: 'Hält Straßen und Gewerbe weitgehend trocken. Akzeptanz +1, Risiko +1 (Pegel +15 %).',
-        effect: { budgetChange: -4, acceptanceChange: 1, riskChange: 1, waterLevelChange: 15, surge: 15 }
+        effect: { budgetChange: -4, acceptanceChange: 1, riskChange: 1, waterLevelChange: 15, surge: 23 }
       },
       {
         text: 'Regenrückhaltebecken fluten (2 €)',
         cost: 2,
         requiredBuildingId: 'regenbecken',
         effectText: 'Deine Becken fangen den Schmutzstoß ab: Gewässergüte +1, FFH +2, Akzeptanz +3, Risiko −4 (Pegel +18 %).',
-        effect: { budgetChange: -2, wrrlChange: 1, ffhChange: 2, acceptanceChange: 3, riskChange: -4, waterLevelChange: 18, surge: 10 }
+        effect: { budgetChange: -2, wrrlChange: 1, ffhChange: 2, acceptanceChange: 3, riskChange: -4, waterLevelChange: 18, surge: 36 }
       }
     ]
   },
@@ -1313,11 +1321,11 @@ export const TUTORIAL_STEPS = [
   },
   {
     title: 'Fluss und Wetter',
-    text: 'Der Abfluss folgt der Rur vom Oberlauf über Düren bis Linnich. Intensive Landwirtschaft entnimmt 3 Punkte, bei Dürre 6. Weiden brauchen 1 bzw. 2. Die Strömung trägt Schadstoffe flussabwärts. Auen, Polder und Rückhaltebecken speichern Hochwasser und geben bei Niedrigwasser bis zu 7 Punkte je Abschnitt und Quartal ab. Überflutete Uferfelder verlieren am Quartalsende 2 Biotoppunkte. Die Prognose zeigt die Wahrscheinlichkeit neuer Wetterereignisse im nächsten Quartal.'
+    text: 'Wasser und Schadstoffe fließen nach Norden. Bei Niedrigwasser steigt die Belastung. Unter 80 % Abfluss fällt die Ernte im Intensivbetrieb aus, unter 60 % auf Weiden. Überschwemmungen verursachen Reparaturen, Produktionsausfälle und Unmut in Siedlungen. Auen gewinnen bis zu 3 Biotoppunkte. Polder brauchen Uferanschluss und freien Speicher. Bei Normalpegel fließen bis zu 2 Punkte pro Abschnitt zurück, bei Niedrigwasser bis zu 7. Im Sommer verdunstet ohne Regen bis zu 1 Punkt.'
   },
   {
     title: 'Stausee Obermaubach',
-    text: 'Der See startet mit 70 % und gewinnt ohne Dürre je Quartal 10 Prozentpunkte. Ab 50 % schützt er seine Seefelder vor zusätzlichem Güteverlust durch Dürre. An der Staumauer ist eine Entscheidung je Quartal frei: Bei Dürre hebt eine Abgabe von 25 Speicherpunkten den Rur-Pegel um bis zu 12 Punkte und spart 1 € bei der Bewässerung. Sonst kannst du auf 60 % absenken. Mit 30 freien Punkten lässt sich eine Starkregen-Welle ohne Schäden auffangen.'
+    text: 'Der See startet mit 70 % und gewinnt ohne Dürre je Quartal 10 Prozentpunkte. Ab 50 % schützt er seine Seefelder vor zusätzlichem Güteverlust durch Dürre. An der Staumauer ist eine Entscheidung je Quartal frei: Bei Dürre hebt eine Abgabe von 25 Speicherpunkten für ein Quartal den Pegel ab dem Mittellauf um bis zu 12 Punkte und spart 1 € bei der Bewässerung. Sonst kannst du auf 60 % absenken. Mit 30 freien Punkten lässt sich eine Starkregen-Welle ohne Schäden auffangen.'
   },
   {
     title: 'Kosten und Einnahmen',
