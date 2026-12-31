@@ -3,7 +3,8 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 
-import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
+import { useEffect, useState } from 'react';
+import { useSheet } from './useSheet';
 import {
   ChevronDown,
   ChevronUp,
@@ -75,17 +76,6 @@ function readPins(): string[] {
   }
   return [];
 }
-/** Upright phones and tablets show the catalogue as a sheet at the bottom. construction.css has the same query. */
-const upright = matchMedia('(max-width: 890px) and (min-height: 561px)');
-const low = matchMedia('(max-height: 560px)');
-const useMedia = (query: MediaQueryList) =>
-  useSyncExternalStore(
-    (changed) => {
-      query.addEventListener('change', changed);
-      return () => query.removeEventListener('change', changed);
-    },
-    () => query.matches,
-  );
 interface Props {
   card: ActionCard;
   filter: Filter;
@@ -113,28 +103,8 @@ export function BuildCatalog({
 }: Props) {
   const [pics, setPics] = useState<Record<string, string>>({});
   const [pins, setPins] = useState(readPins);
-  const [collapsed, collapse] = useState(false);
-  /** The sheet starts half as high as the map, so that the river stays in view. */
-  const sheet = useMedia(upright);
-  /** Small screens only have room for one line of filters. */
-  const chips = useMedia(low) || sheet;
-  const [tall, setTall] = useState(false);
-  const open = sheet ? tall : !collapsed;
-  const toggle = () => (sheet ? setTall(!tall) : collapse(!collapsed));
-  const box = useRef<HTMLElement>(null);
-  const start = useRef({ y: 0, height: 0 });
-  /** The height while a finger drags the sheet. */
-  const [drag, setDrag] = useState<number | null>(null);
-  const drop = (y: number) => {
-    const moved = y - start.current.y;
-    setDrag(null);
-    if (Math.abs(moved) <= 28) return;
-    if (!sheet) return collapse(moved > 0);
-    if (moved < 0) return setTall(true);
-    // From the full height the first pull leads back to half, a long one closes.
-    if (tall && start.current.height - moved > box.current!.parentElement!.clientHeight * 0.3) setTall(false);
-    else close();
-  };
+  const { box, portrait, landscape, expanded, open, toggle, grip, style } = useSheet(close, true);
+  const chips = landscape || portrait;
   useEffect(() => {
     const frame = requestAnimationFrame(() => setPics(thumbnails(BUILDINGS_CATALOG)));
     return () => cancelAnimationFrame(frame);
@@ -182,29 +152,8 @@ export function BuildCatalog({
     }
   };
   return (
-    <aside
-      ref={box}
-      className="rur-sheet build"
-      aria-label="Baukatalog"
-      data-tall={tall}
-      style={sheet && drag !== null ? { height: drag, transition: 'none' } : undefined}
-    >
-      <header
-        onPointerDown={(e) => {
-          if (!(e.target as Element).closest('button')) {
-            start.current = { y: e.clientY, height: box.current!.offsetHeight };
-            e.currentTarget.setPointerCapture(e.pointerId);
-          }
-        }}
-        onPointerMove={(e) => {
-          if (sheet && e.currentTarget.hasPointerCapture(e.pointerId))
-            setDrag(start.current.height + start.current.y - e.clientY);
-        }}
-        onPointerUp={(e) => {
-          if (e.currentTarget.hasPointerCapture(e.pointerId)) drop(e.clientY);
-        }}
-        onPointerCancel={() => setDrag(null)}
-      >
+    <aside ref={box} className="rur-sheet build" aria-label="Baukatalog" data-tall={expanded} style={style}>
+      <header {...grip}>
         <div>
           <h2>{card.name}</h2>
           <small>
@@ -219,7 +168,7 @@ export function BuildCatalog({
           <X />
         </button>
       </header>
-      {(sheet || !collapsed) && (
+      {(portrait || open) && (
         <>
           {allowed.length > 1 && (
             <div className="build-filters">

@@ -188,6 +188,148 @@
     transform: translate(-50%, -8px);
   }
 }
+@media (prefers-reduced-motion: reduce) {
+  .game * {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+/* Map inspectors share the catalogue's grip but start smaller to leave room for panning. */
+@media (max-width: 890px), (max-height: 560px) {
+  .info-sheet header {
+    flex: none;
+    touch-action: none;
+    user-select: none;
+    padding: 2px 6px 2px 14px;
+  }
+  .info-sheet h2 {
+    flex: 1;
+    min-width: 0;
+    overflow-wrap: anywhere;
+    font-size: 1rem;
+  }
+  .info-sheet section {
+    padding: 8px 14px 12px;
+    overflow-wrap: anywhere;
+  }
+  .info-sheet :is(h3, p, .rur-bar) {
+    margin-block: 0 8px;
+  }
+  .info-sheet.field section {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 14px;
+    align-content: start;
+    font-size: 0.8125rem;
+    padding: 8px 12px;
+  }
+  .info-sheet.field section > :not(.rur-bar) {
+    grid-column: 1 / -1;
+  }
+  .info-sheet.field .rur-bar > div:first-child {
+    gap: 2px;
+  }
+  .game .info-sheet.field section > .rur-primary {
+    margin-top: 0;
+  }
+  .info-sheet h3:not(:first-child) {
+    margin-top: 12px;
+  }
+  .game .info-sheet :is(article, .rur-row) {
+    padding-block: 9px;
+  }
+  .rur-world:has(.info-sheet[data-tall='true']) .rur-tools.zoom,
+  .rur-world:has(.info-sheet) :is(.rur-mini, .layers, .rur-tools.zoom > div, .rur-key),
+  .rur-world:has(.info-sheet) .rur-tools.zoom > button:first-child {
+    display: none;
+  }
+  .rur-world:has(.info-sheet) .rur-tools.zoom {
+    bottom: auto;
+    top: 8px;
+    right: 8px;
+  }
+  .game .rur-dialog:not([data-feedback='build']) {
+    overscroll-behavior: contain;
+    padding: 16px;
+  }
+  .game .rur-dialog[data-feedback='season'] footer {
+    bottom: -16px;
+    margin: 8px -16px -16px;
+    padding: 8px 16px 16px;
+  }
+  .game .rur-dialog::backdrop {
+    backdrop-filter: none;
+    background: #08181655;
+  }
+}
+@media (max-width: 890px) and (min-height: 561px) {
+  .rur-sheet.info-sheet {
+    left: 0;
+    bottom: 0;
+    width: 100%;
+    max-height: 88%;
+    height: clamp(188px, 41%, 320px);
+    border-width: 1px 0 0;
+    border-radius: 8px 8px 0 0;
+  }
+  .rur-sheet.info-sheet.field {
+    height: min(196px, 52%);
+  }
+  .rur-sheet.info-sheet[data-tall='true'] {
+    height: 88%;
+  }
+  .info-sheet header {
+    position: relative;
+    cursor: ns-resize;
+    padding-top: 7px;
+  }
+  .info-sheet header::before {
+    content: '';
+    position: absolute;
+    top: 5px;
+    left: calc(50% - 19px);
+    width: 38px;
+    height: 4px;
+    border-radius: 2px;
+    background: var(--edge);
+  }
+  .game .rur-dialog:not([data-feedback='build']) {
+    margin: auto auto max(6px, env(safe-area-inset-bottom));
+    max-height: 72dvh;
+    width: min(460px, calc(100% - 12px));
+  }
+}
+@media (max-height: 560px) {
+  .rur-sheet.info-sheet {
+    inset: 0 0 0 auto;
+    width: clamp(286px, 42%, 362px);
+    height: 100%;
+    max-height: 100% !important;
+    max-width: 84%;
+    border-width: 0 0 0 1px;
+    border-radius: 0;
+  }
+  .rur-sheet.info-sheet[data-tall='true'] {
+    width: min(72%, 560px);
+  }
+  .info-sheet header {
+    cursor: ew-resize;
+  }
+  .rur-world:has(.info-sheet) .rur-tools.zoom {
+    right: auto;
+    left: 8px;
+  }
+  .game .rur-dialog:not([data-feedback='build']) {
+    margin: auto max(6px, env(safe-area-inset-right)) auto auto;
+    width: min(420px, 54%);
+    max-height: 95dvh;
+  }
+}
+@media (prefers-reduced-motion: no-preference) {
+  .info-sheet {
+    transition: height 0.18s ease-out, width 0.18s ease-out;
+  }
+}
 .rur-stats {
   justify-content: space-evenly;
   flex: 1;
@@ -883,11 +1025,5 @@
   .game .rur-tools button {
     min-height: 44px;
     gap: 1px;
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .game * {
-    transition: none !important;
-    animation: none !important;
   }
 }

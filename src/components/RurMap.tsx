@@ -23,6 +23,8 @@ type Props = React.ComponentProps<typeof IsometricMap> & {
   /** While it is set, the camera belongs to the story. Afterwards it returns to where it was. */
   flight: Flight | null;
   confirming: boolean;
+  infoOpen: boolean;
+  inspecting: boolean;
   focusSite: TileData | null;
   onNavigate: (x: number, y: number) => void;
   design: Design;
@@ -269,8 +271,8 @@ function createView(
     ctx.textBaseline = 'middle';
     const used: { px: number; py: number; w: number }[] = [];
     const slider = hud.parentElement?.querySelector('.rur-tilt')?.getBoundingClientRect();
-    const controls = b && !props.confirming
-      ? Array.from(hud.parentElement!.querySelectorAll('.rur-tools, .rur-mini, .placing'))
+    const controls = (b || props.infoOpen) && !props.confirming
+      ? Array.from(hud.parentElement!.querySelectorAll('.rur-tools, .rur-mini, .placing, .info-sheet'))
           .map((el) => el.getBoundingClientRect())
           .filter((rect) => rect.width > 0)
       : [];
@@ -424,7 +426,29 @@ function createView(
     sun.shadow.bias = -0.00022 / k;
     renderer.shadowMap.needsUpdate = true;
   }
-  function move(focusBuild = false) {
+  // Only nudge the camera when opening a field that the compact inspector would cover.
+  function revealField() {
+    if (!props.inspecting || !props.selectedTile || (width > 890 && window.innerHeight > 560)) return;
+    const sheet = hud.parentElement?.querySelector('.info-sheet');
+    if (!sheet || sheet.getAttribute('data-tall') === 'true') return;
+    const bounds = hud.getBoundingClientRect();
+    const rect = sheet.getBoundingClientRect();
+    const { gx, gy } = props.selectedTile;
+    const [tx, tz] = center(gx, gy);
+    const px = width / 2 + (tx - x) * scale;
+    const py = height / 2 + ((tz - z) * sin - level(props.grid[gy][gx]) * cos) * scale;
+    const side = window.innerHeight <= 560;
+    const right = side ? rect.left - bounds.left : width;
+    const bottom = side ? height : rect.top - bounds.top;
+    const margin = Math.min(scale + 6, right / 2, bottom / 2);
+    const tools = hud.parentElement!.querySelector('.rur-tools.zoom')!.getBoundingClientRect();
+    const besideTools = py < tools.bottom - bounds.top + margin;
+    const minX = margin + (side && besideTools ? tools.width + 10 : 0);
+    const maxX = right - margin - (!side && besideTools ? tools.width + 10 : 0);
+    x += (px - clamp(px, minX, Math.max(minX, maxX))) / scale;
+    z += (py - clamp(py, margin, bottom - margin)) / (scale * sin);
+  }
+  function move(focusBuild = false, inspect = false) {
     touchPending = false;
     zoom = clamp(zoom, Math.min(0.65, farZoom()), 2.7);
     scale = nearScale() * zoom;
@@ -432,7 +456,8 @@ function createView(
     const side = width > 760 || window.innerHeight <= 560;
     const shiftX = props.confirming && side ? Math.min(206, width * 0.23) / scale : 0;
     const shiftZ = props.confirming && !side ? (0.12 * height) / (scale * sin) : 0;
-    const inset = props.selectedBuilding ? 0 : 0.4;
+    const mobileField = props.inspecting && (width <= 890 || window.innerHeight <= 560);
+    const inset = props.selectedBuilding || mobileField ? 0 : 0.4;
     const padX = Math.min(middle[0] - board.left, (width / scale) * inset),
       padZ = Math.min(middle[1] - board.top, (height / scale / sin) * inset);
     // Frame the site once. Never lock the camera to it while browsing other tiles.
@@ -442,6 +467,7 @@ function createView(
       x = tx + shiftX;
       z = tz + shiftZ - (level(props.grid[gy][gx]) * cos) / sin;
     }
+    if (inspect) revealField();
     x = clamp(x, board.left + padX, board.right - padX + shiftX);
     // The morning valley ends in misty hills, so the view may reach a little beyond its northern edge.
     const top = board.top + padZ - (props.design === 'morgen' ? 3.5 : 0);
@@ -493,10 +519,11 @@ function createView(
       trip = undefined;
       [x, z, zoom] = aim(props.flight);
     }
-    move(props.confirming);
+    move(props.confirming, props.inspecting);
   }
   function update(next: Props) {
     const opening = next.confirming && !props.confirming;
+    const inspect = next.inspecting && (!props.inspecting || next.selectedTile !== props.selectedTile);
     if (opening) {
       previousView = { x, z, zoom };
     } else if (!next.confirming && previousView) {
@@ -524,6 +551,8 @@ function createView(
     if (
       !rebuild &&
       next.confirming === props.confirming &&
+      next.infoOpen === props.infoOpen &&
+      next.inspecting === props.inspecting &&
       next.flight === flown &&
       next.focusSite === props.focusSite &&
       next.selectedBuilding === props.selectedBuilding &&
@@ -586,7 +615,7 @@ function createView(
       if (next.flight) flyTo(aim(next.flight));
       else if (parked) flyTo(parked);
     }
-    if (width && height) move(opening);
+    if (width && height) move(opening, inspect);
   }
   function magnify(factor: number, dx = 0, dy = 0, touch = false) {
     trip = undefined;

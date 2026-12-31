@@ -25,6 +25,9 @@ import {
   HandCoins,
   Droplets,
   ChevronRight,
+  ChevronLeft,
+  ChevronUp,
+  ChevronDown,
   Flag,
   Repeat2,
 } from 'lucide-react';
@@ -39,6 +42,7 @@ import { Brand } from './Brand';
 import { FishRamp, Flood } from './Icons';
 import { BuildCatalog, type Filter } from './BuildCatalog';
 import { Rules } from './Rules';
+import { useSheet } from './useSheet';
 import { Tour } from './Tour';
 import {
   Bar,
@@ -179,6 +183,47 @@ const overlayKeys = {
   ffh: ['ab 65', '40 bis 64', 'unter 40'],
   flood: ['Niedrig', 'Mittel', 'Hoch'],
 };
+
+function InfoSheet({
+  panel,
+  title,
+  close,
+  children,
+}: {
+  panel: Exclude<Panel, 'build'>;
+  title: string;
+  close: () => void;
+  children: React.ReactNode;
+}) {
+  const { box, portrait, landscape, expanded, toggle, grip, style } = useSheet(close);
+  const Chevron = landscape ? (expanded ? ChevronRight : ChevronLeft) : expanded ? ChevronDown : ChevronUp;
+  return (
+    <aside
+      ref={box}
+      className={'rur-sheet info-sheet ' + panel}
+      aria-label={title}
+      data-tall={expanded}
+      style={style}
+    >
+      <header {...(portrait || landscape ? grip : {})}>
+        <h2>{title}</h2>
+        {(portrait || landscape) && (
+          <button
+            title={expanded ? 'Menü verkleinern' : 'Menü vergrößern'}
+            aria-expanded={expanded}
+            onClick={toggle}
+          >
+            <Chevron />
+          </button>
+        )}
+        <button title="Schließen" onClick={close}>
+          <X />
+        </button>
+      </header>
+      <section>{children}</section>
+    </aside>
+  );
+}
 
 export function Playfield(p: Props) {
   const theme = designs[p.design];
@@ -348,7 +393,11 @@ export function Playfield(p: Props) {
           </button>
         </div>
       </header>
-      <main className="rur-world" data-placing={!!building || undefined} data-preview={p.confirming || undefined}>
+      <main
+        className="rur-world"
+        data-placing={!!building || undefined}
+        data-preview={p.confirming || undefined}
+      >
         <RurMap
           design={p.design}
           grid={p.film?.grid ?? p.grid}
@@ -356,6 +405,8 @@ export function Playfield(p: Props) {
           selectedTile={p.film ? null : p.selected}
           selectedBuilding={p.film ? null : building}
           confirming={p.confirming}
+          infoOpen={!!panel && panel !== 'build'}
+          inspecting={panel === 'field' || (panel === 'factory' && t?.buildingId === 'factory')}
           focusSite={focusSite}
           onNavigate={p.onNavigate}
           mode={s.paperFactoryMode}
@@ -446,128 +497,125 @@ export function Playfield(p: Props) {
           />
         ) : (
           panel && (
-            <aside key={panel} className={'rur-sheet ' + panel}>
-              <header>
-                <h2>
-                  {panel === 'field' && t
-                    ? t.cityName || tileName(t)
-                    : panel === 'metric'
-                      ? metrics.find((m) => m[4] === metric)![1]
-                      : panels[panel][1]}
-                </h2>
-                <button title="Schließen" onClick={() => setPanel(null)}>
-                  <X />
-                </button>
-              </header>
-              <section>
-                {panel === 'field' && t && (
-                  <>
-                    <p>
-                      {reach(t.y)} · Feld {t.x} / {t.y} · {tileName(t)}
-                    </p>
-                    {t.buildingId && (
-                      <h3>
-                        {t.buildingId === 'factory'
-                          ? 'Papierfabrik · ' + s.paperFactoryMode
-                          : BUILDINGS_CATALOG.find((b) => b.id === t.buildingId)?.name}
-                      </h3>
-                    )}
-                    {installed && (
-                      <p>
-                        {installed.description} {installed.effect}
-                        {income[installed.id] && ' Einkommen nur einmal je Maßnahmentyp.'}
-                      </p>
-                    )}
-                    <Bar label="Biotopwert" value={t.ffh_value} />
-                    <Bar label="Feuchtigkeit" value={t.moisture} color="#72d7fa" />
-                    <p>
-                      Güteklasse {t.wrrl_quality.toFixed(1).replace('.', ',')} · Flutrisiko: {t.flood_risk}
-                    </p>
-                    <button
-                      className="rur-primary"
-                      onClick={() => {
-                        if (t.buildingId === 'factory') setPanel('factory');
-                        else {
-                          p.onAction('act_build');
-                          setFilter('all');
-                          setSite({ gx: t.x, gy: t.y });
-                          setPanel('build');
-                        }
-                      }}
-                      disabled={!!t.buildingId && t.buildingId !== 'factory'}
-                    >
+            <InfoSheet
+              key={panel === 'metric' ? metric : panel}
+              panel={panel}
+              close={() => setPanel(null)}
+              title={
+                panel === 'field' && t
+                  ? t.cityName || tileName(t)
+                  : panel === 'metric'
+                    ? metrics.find((m) => m[4] === metric)![1]
+                    : panels[panel][1]
+              }
+            >
+              {panel === 'field' && t && (
+                <>
+                  <p>
+                    {reach(t.y)} · Feld {t.x} / {t.y} · {tileName(t)}
+                  </p>
+                  {t.buildingId && (
+                    <h3>
                       {t.buildingId === 'factory'
-                        ? 'Werk verwalten'
-                        : t.buildingId
-                          ? 'Feld belegt'
-                          : 'Passende Maßnahmen'}
-                      <ChevronRight />
-                    </button>
-                  </>
-                )}
-                {panel === 'stats' && <StatsPanel stats={s} openFactory={() => setPanel('factory')} />}
-                {panel === 'factory' && <FactoryPanel stats={s} nodes={nodes} onMode={p.onMode} />}
-                {panel === 'metric' && (
-                  <MetricPanel
-                    metric={metric}
-                    stats={s}
+                        ? 'Papierfabrik · ' + s.paperFactoryMode
+                        : BUILDINGS_CATALOG.find((b) => b.id === t.buildingId)?.name}
+                    </h3>
+                  )}
+                  {installed && (
+                    <p>
+                      {installed.description} {installed.effect}
+                      {income[installed.id] && ' Einkommen nur einmal je Maßnahmentyp.'}
+                    </p>
+                  )}
+                  <Bar label="Biotopwert" value={t.ffh_value} />
+                  <Bar label="Feuchtigkeit" value={t.moisture} color="#72d7fa" />
+                  <p>
+                    Güteklasse {t.wrrl_quality.toFixed(1).replace('.', ',')} · Flutrisiko: {t.flood_risk}
+                  </p>
+                  <button
+                    className="rur-primary"
+                    onClick={() => {
+                      if (t.buildingId === 'factory') setPanel('factory');
+                      else {
+                        p.onAction('act_build');
+                        setFilter('all');
+                        setSite({ gx: t.x, gy: t.y });
+                        setPanel('build');
+                      }
+                    }}
+                    disabled={!!t.buildingId && t.buildingId !== 'factory'}
+                  >
+                    {t.buildingId === 'factory'
+                      ? 'Werk verwalten'
+                      : t.buildingId
+                        ? 'Feld belegt'
+                        : 'Passende Maßnahmen'}
+                    <ChevronRight />
+                  </button>
+                </>
+              )}
+              {panel === 'stats' && <StatsPanel stats={s} openFactory={() => setPanel('factory')} />}
+              {panel === 'factory' && <FactoryPanel stats={s} nodes={nodes} onMode={p.onMode} />}
+              {panel === 'metric' && (
+                <MetricPanel
+                  metric={metric}
+                  stats={s}
+                  grid={p.grid}
+                  nodes={nodes}
+                  openFactory={() => setPanel('factory')}
+                  openCatalog={(next) => {
+                    p.onAction('act_build');
+                    setFilter(next);
+                    setSite(null);
+                    setPanel('build');
+                  }}
+                />
+              )}
+              {panel === 'quests' && (
+                <>
+                  <h3>{stageTitle(s)}</h3>
+                  <Goals stats={s} />
+                  <Stages stats={s} />
+                  {s.continuity < goals.continuity && (
+                    <p>
+                      Noch {Math.ceil((goals.continuity - s.continuity) / BALANCE.continuityPerMeasure)} für
+                      die Durchgängigkeit: Fischpass, Sohlgleite oder Altarm.
+                    </p>
+                  )}
+                  <h3>Missionen</h3>
+                  <QuestList
+                    quests={p.quests}
                     grid={p.grid}
+                    stats={s}
                     nodes={nodes}
                     openFactory={() => setPanel('factory')}
-                    openCatalog={(next) => {
-                      p.onAction('act_build');
-                      setFilter(next);
-                      setSite(null);
-                      setPanel('build');
-                    }}
+                    openResearch={() => setPanel('research')}
+                    guide={guide}
                   />
-                )}
-                {panel === 'quests' && (
-                  <>
-                    <h3>{stageTitle(s)}</h3>
-                    <Goals stats={s} />
-                    <Stages stats={s} />
-                    {s.continuity < goals.continuity && (
-                      <p>
-                        Noch {Math.ceil((goals.continuity - s.continuity) / BALANCE.continuityPerMeasure)} für
-                        die Durchgängigkeit: Fischpass, Sohlgleite oder Altarm.
-                      </p>
-                    )}
-                    <h3>Missionen</h3>
-                    <QuestList
-                      quests={p.quests}
-                      grid={p.grid}
-                      stats={s}
-                      nodes={nodes}
-                      openFactory={() => setPanel('factory')}
-                      openResearch={() => setPanel('research')}
-                      guide={guide}
-                    />
-                    <h3>Sterne</h3>
-                    <Stars quests={p.quests} grid={p.grid} stats={s} />
-                    <h3>Artenmonitoring</h3>
-                    {p.species.map((sp) => (
-                      <article key={sp.name}>
-                        <Bar
-                          label={sp.name.replace(' 🔒', '') + (sp.locked ? ' · Gesperrt' : '')}
-                          value={sp.pct}
-                        />
-                        <p>{sp.requirementsText}</p>
-                      </article>
-                    ))}
-                  </>
-                )}
-                {panel === 'research' && (
-                  <ResearchPanel
-                    stats={s}
-                    nodes={nodes}
-                    card={p.cards.find((c) => c.type === 'RESEARCH')!}
-                    onUnlock={p.onUnlock}
-                  />
-                )}
-                {panel === 'help' && <Rules />}
-              </section>
-            </aside>
+                  <h3>Sterne</h3>
+                  <Stars quests={p.quests} grid={p.grid} stats={s} />
+                  <h3>Artenmonitoring</h3>
+                  {p.species.map((sp) => (
+                    <article key={sp.name}>
+                      <Bar
+                        label={sp.name.replace(' 🔒', '') + (sp.locked ? ' · Gesperrt' : '')}
+                        value={sp.pct}
+                      />
+                      <p>{sp.requirementsText}</p>
+                    </article>
+                  ))}
+                </>
+              )}
+              {panel === 'research' && (
+                <ResearchPanel
+                  stats={s}
+                  nodes={nodes}
+                  card={p.cards.find((c) => c.type === 'RESEARCH')!}
+                  onUnlock={p.onUnlock}
+                />
+              )}
+              {panel === 'help' && <Rules />}
+            </InfoSheet>
           )
         )}
       </main>

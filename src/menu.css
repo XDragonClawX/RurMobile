@@ -265,17 +265,46 @@
     bottom: 0;
     height: auto;
     width: 100%;
-    max-height: 78%;
-    padding: 24px 22px max(16px, env(safe-area-inset-bottom));
+    max-height: 65%;
+    padding: 12px 16px max(12px, env(safe-area-inset-bottom));
     border: 0;
     border-top: 1px solid var(--edge);
     border-radius: 14px 14px 0 0;
   }
   .menu-panel header:not(.menu-top) {
-    margin-bottom: 16px;
+    margin-bottom: 8px;
+  }
+  .menu-panel .menu-lead {
+    font-size: 0.9375rem;
+    line-height: 1.35;
+    max-width: none;
+  }
+  .menu-panel .menu-level {
+    margin-top: 10px;
+  }
+  .menu-panel .menu-level p {
+    min-height: 0;
+    margin-top: 6px;
+  }
+  .menu-panel nav {
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    column-gap: 8px;
+  }
+  .game .menu-panel nav button {
+    min-height: 48px;
+    padding: 6px 2px;
+    font-size: 0.875rem;
+    gap: 6px;
+  }
+  .menu-panel nav button > svg:last-child {
+    display: none;
+  }
+  .menu-game .rur-bar {
+    margin-bottom: 6px;
   }
   .game .menu-panel .rur-brand {
-    font-size: 2.25rem;
+    font-size: 1.875rem;
     gap: 11px;
   }
   .game[data-design] .menu-panel .rur-brand svg {
@@ -283,7 +312,8 @@
     height: 36px;
   }
   .game .menu-panel :is(.rur-primary, .menu-start) {
-    margin-block: 12px 10px;
+    margin-block: 6px 8px;
+    min-height: 48px;
   }
   .game .menu-panel .menu-credit {
     padding-top: 12px;
@@ -340,7 +370,7 @@
     display: none;
   }
   .menu-panel {
-    width: min(400px, 58%);
+    width: clamp(352px, 49%, 400px);
     padding: 14px 20px;
   }
   .menu-panel header:not(.menu-top) {
