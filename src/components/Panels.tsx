@@ -265,6 +265,9 @@ export function MetricPanel({ metric, stats: s, grid, nodes, openCatalog, openFa
         </Line>
         <Line label="Maßnahmen">{signed(turn!.report.measures)} €</Line>
         {turn!.report.protest > 0 && <Line label="Protestgebühr">−{turn!.report.protest} €</Line>}
+        {turn!.report.irrigationCost > 0 && (
+          <Line label="Bewässerung (Sommerdürre)">−{turn!.report.irrigationCost} €</Line>
+        )}
         <Line label="Zusammen">{signed(turn!.report.net)} €</Line>
         <p className="hint">Jede Art von Maßnahme bringt nur einmal Einnahmen.</p>
         {factory}

@@ -40,6 +40,7 @@ import {
   income,
   irrigationSurcharge,
   measureIncome,
+  passages,
   placementProblem,
   stageOf,
   terrainName,
@@ -307,11 +308,7 @@ export function Playfield(p: Props) {
   const irrigationCost = irrigationSurcharge(p.grid, s);
   const netIncome = baseIncome + mode.roundIncome + measuresInc - protestCost - irrigationCost;
   const floodStats = beaverFloodStats(p.grid);
-  const fishPassages = p.grid
-    .flat()
-    .filter((tile) =>
-      ['sohlgleite', 'fischtreppe', 'buhne', 'lachs_zucht', 'altarm'].includes(tile.buildingId ?? ''),
-    ).length;
+  const fishPassages = p.grid.flat().filter((tile) => passages.includes(tile.buildingId ?? '')).length;
   const droughtActive = (s.droughtRounds ?? 0) > 0;
   const waterLevel = s.waterLevel ?? 100;
   const fmtSigned = (n: number, unit = '') => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)}${unit}`;
@@ -685,7 +682,7 @@ export function Playfield(p: Props) {
                 panel === 'field' && t
                   ? t.cityName || tileName(t)
                   : panel === 'metric'
-                    ? metrics.find((m) => m[4] === metric)![1]
+                    ? metrics.find((m) => m.key === metric)!.label
                     : panels[panel][1]
               }
             >

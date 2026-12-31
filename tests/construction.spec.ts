@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { enter, experienced } from './start';
+import { enter, experienced, stat, value } from './start';
 import { BUILDINGS_CATALOG } from '../src/gameData';
 
 test.use({
@@ -24,7 +24,7 @@ for (const [width, height] of [
     await expect(page.locator('.game')).toHaveAttribute('data-design', 'premium');
     const build = page.locator('.rur-actions').getByRole('button', { name: 'Bauen' });
     const catalog = page.locator('aside.build');
-    const pass = page.getByTitle('Durchgängigkeit', { exact: true });
+    const pass = value(page, 'Durchgängigkeit');
     await expect(pass).toContainText('12%');
     await build.click();
     await expect(catalog.locator('img')).toHaveCount(BUILDINGS_CATALOG.length, { timeout: 15000 });
@@ -137,9 +137,23 @@ test('Die Eingabetaste zeigt erst die Vorschau und baut beim zweiten Druck', asy
   const map = page.locator('canvas[tabindex]');
   await map.press('Enter');
   await expect(page.getByRole('dialog')).toContainText('25 € → 17 €');
-  await expect(page.getByTitle('Budget').locator('b')).toHaveText('25 €');
+  await expect(value(page, 'Budget')).toHaveText('25 €');
   await map.press('Enter');
-  await expect(page.getByTitle('Budget').locator('b')).toHaveText('17 €');
+  await expect(value(page, 'Budget')).toHaveText('17 €');
+});
+
+test('Der Hinweis zur Durchgängigkeit zählt gebaute Fischpässe', async ({ page }) => {
+  await page.goto('http://127.0.0.1:3000');
+  await enter(page);
+  await expect(stat(page, 'Durchgängigkeit').getByRole('tooltip', { includeHidden: true })).toContainText('0 im Tal');
+  await page.locator('.rur-actions').getByRole('button', { name: 'Bauen' }).click();
+  await page.locator('aside.build .rur-row').filter({ hasText: 'Fischpass' }).click();
+  // One step to the left of Düren, where the game starts, lies the river.
+  const map = page.locator('canvas[tabindex]');
+  await map.press('ArrowLeft');
+  await map.press('Enter');
+  await page.getByRole('button', { name: 'Errichten' }).click();
+  await expect(stat(page, 'Durchgängigkeit').getByRole('tooltip', { includeHidden: true })).toContainText('1 im Tal');
 });
 
 test('Mission führt ins richtige Flusssegment, Bauen bleibt optional', async ({ page }) => {
@@ -153,10 +167,10 @@ test('Mission führt ins richtige Flusssegment, Bauen bleibt optional', async ({
   await expect(page.getByRole('dialog')).toContainText('Kläranlagen-Upgrade');
   await expect(page.getByRole('dialog')).toContainText('25 € → 17 €');
   await page.getByText('Abbrechen').click();
-  await expect(page.getByTitle('Budget').locator('b')).toHaveText('25 €');
+  await expect(value(page, 'Budget')).toHaveText('25 €');
   await page.locator('canvas[tabindex]').press('Enter');
   await page.getByRole('button', { name: 'Errichten' }).click();
-  await expect(page.getByTitle('Budget').locator('b')).toHaveText('17 €');
+  await expect(value(page, 'Budget')).toHaveText('17 €');
   await page.getByRole('button', { name: 'Runde beenden' }).click();
   await page.getByText('Budget im Detail').click();
   await expect(page.getByText('Einnahmen Basis')).toBeVisible();
@@ -181,7 +195,7 @@ test.describe('Bauen per Touch', () => {
     await page.keyboard.press('Escape');
     await expect(page.getByRole('dialog')).toBeHidden();
     await expect(page.locator('.placing')).toContainText('Fischpass');
-    await expect(page.getByTitle('Budget').locator('b')).toHaveText('25 €');
+    await expect(value(page, 'Budget')).toHaveText('25 €');
   });
 
   for (const [width, height] of [[390, 844], [740, 360]]) {
@@ -194,7 +208,7 @@ test.describe('Bauen per Touch', () => {
       const map = page.locator('canvas[tabindex]');
       const box = (await map.boundingBox())!;
       const preview = page.getByRole('dialog');
-      const budget = page.getByTitle('Budget').locator('b');
+      const budget = value(page, 'Budget');
       const cdp = await page.context().newCDPSession(page);
       const touch = (type: 'touchStart' | 'touchMove' | 'touchEnd', xs: number[], y: number) =>
         cdp.send('Input.dispatchTouchEvent', {

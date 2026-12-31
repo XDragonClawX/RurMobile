@@ -24,7 +24,7 @@ import {
 } from '../src/rules';
 import { finalCall, SALMON_CALL, stageCall } from '../src/story';
 import type { GameStats, TileData } from '../src/types';
-import { enter, experienced } from './start';
+import { enter, experienced, stat, value } from './start';
 
 test.use({
   storageState: experienced,
@@ -240,8 +240,8 @@ for (const [width, height] of [
     await expect(marlene(page)).toBeInViewport({ ratio: 1 });
     await expect(report.getByRole('button', { name: 'Weiter' })).toBeInViewport({ ratio: 1 });
     await page.getByRole('button', { name: 'Weiter', exact: true }).click();
-    await expect(page.getByTitle('Durchgängigkeit')).toHaveAttribute('aria-label', /Ziel 60%$/);
-    await expect(page.getByTitle('Akzeptanz').locator('b')).toHaveText('68%');
+    await expect(stat(page, 'Durchgängigkeit')).toHaveAttribute('aria-label', /Ziel 60%$/);
+    await expect(value(page, 'Akzeptanz')).toHaveText('68%');
     await page.getByTitle('Missionen').click();
     const sheet = page.locator('.rur-sheet.quests');
     await expect(sheet.locator('.rur-stages li')).toHaveText([
@@ -257,7 +257,7 @@ for (const [width, height] of [
     // Undo gives the quarter and the lost acceptance back.
     await page.getByTitle('Schließen').click();
     await page.getByTitle('Rückgängig').click();
-    await expect(page.getByTitle('Akzeptanz').locator('b')).toHaveText('73%');
+    await expect(value(page, 'Akzeptanz')).toHaveText('73%');
     await expect(page.locator('.rur-goal')).toContainText('Etappe 1');
   });
 }

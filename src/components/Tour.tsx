@@ -241,7 +241,9 @@ export function Tour(p: Props) {
       const free = sheet ? cut(sheet.getBoundingClientRect()) : target;
       const w = el.offsetWidth,
         h = el.offsetHeight;
-      const now = [...Object.values(target), ...Object.values(free), w, h, innerWidth, innerHeight].join();
+      // The bar that cancels the placement has to stay within reach.
+      const floor = (step === 'place' && visible('.placing')?.getBoundingClientRect().top) || innerHeight;
+      const now = [...Object.values(target), ...Object.values(free), w, h, innerWidth, innerHeight, floor].join();
       if (now === before) return;
       before = now;
 
@@ -257,7 +259,7 @@ export function Tour(p: Props) {
       const beside = (r: typeof target) => {
         const room = {
           top: r.top - gap - edge - h,
-          bottom: innerHeight - r.bottom - gap - edge - h,
+          bottom: floor - r.bottom - gap - edge - h,
           left: r.left - gap - edge - w,
           right: innerWidth - r.right - gap - edge - w,
         };
@@ -284,7 +286,7 @@ export function Tour(p: Props) {
       const y = fit(
         upright ? (side === 'top' ? spot.r.top - gap - h : spot.r.bottom + gap) : cy - h / 2,
         h,
-        innerHeight,
+        floor,
       );
       el.style.transform = `translate(${Math.round(x)}px, ${Math.round(y)}px)`;
       el.dataset.side = gone || missing ? 'none' : side;

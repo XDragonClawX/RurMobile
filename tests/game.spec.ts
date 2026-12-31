@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { enter, experienced, wear } from './start';
+import { enter, experienced, value, wear } from './start';
 import { walls } from '../src/eifel';
 import { createGrid } from '../src/rules';
 import { reach, START } from '../src/rurtal';
@@ -28,7 +28,7 @@ for (const width of [1440, 390, 320]) {
     const tilt = page.getByRole('slider');
     await tilt.press('Home');
     await tilt.press('Escape');
-    const budget = await page.getByTitle('Budget').locator('b').innerText();
+    const budget = await value(page, 'Budget').innerText();
     for (const [key, label] of [
       ['morgen', 'Eifelmorgen'],
       ['chronik', 'Rurchronik'],
@@ -38,7 +38,7 @@ for (const width of [1440, 390, 320]) {
     ]) {
       await wear(page, label);
       await expect(page.locator('.game')).toHaveAttribute('data-design', key);
-      await expect(page.getByTitle('Budget').locator('b')).toHaveText(budget);
+      await expect(value(page, 'Budget')).toHaveText(budget);
       await page.screenshot({ path: info.outputPath(key + '.png') });
       expect(errors).toEqual([]);
       for (const el of ['.rur-head', '.rur-foot', '.rur-actions']) {
@@ -132,22 +132,22 @@ for (const [width, height, design] of [
     await expect(page.locator('dialog')).toBeVisible();
     await expect(page.locator('dialog')).toContainText(field!);
     await page.getByRole('button', { name: 'Errichten' }).click();
-    await expect(page.getByTitle('Budget')).toContainText('23 €');
+    await expect(value(page, 'Budget')).toHaveText('23 €');
     await page.getByTitle('Karte zentrieren').click();
     await tilt.click();
     await expect(slider).toHaveValue(design === 'morgen' ? '65' : '53');
     await tilt.click();
     await page.getByTitle('Rückgängig').click();
-    await expect(page.getByTitle('Budget')).toContainText('25 €');
+    await expect(value(page, 'Budget')).toHaveText('25 €');
     await page.evaluate(() => {
       Math.random = () => 0.01;
     });
     await page.getByRole('button', { name: 'Runde beenden' }).click();
     await page.getByRole('button', { name: 'Weiter' }).click();
     await page.getByRole('button', { name: /Notdeiche/ }).click();
-    await expect(page.getByTitle('Budget')).toContainText('28 €');
+    await expect(value(page, 'Budget')).toHaveText('28 €');
     await page.getByTitle('Rückgängig').click();
-    await expect(page.getByTitle('Budget')).toContainText('25 €');
+    await expect(value(page, 'Budget')).toHaveText('25 €');
     expect(errors).toEqual([]);
   });
 }
@@ -201,11 +201,11 @@ test('Förderung und Forschung je einmal pro Quartal, Baukarten bleiben frei', a
   await funding.click();
   await confirm.click();
   await expect(funding).toBeDisabled();
-  await expect(page.getByTitle('Budget')).toContainText('27 €');
+  await expect(value(page, 'Budget')).toHaveText('27 €');
   await research.click();
   await confirm.click();
   await expect(research).toBeDisabled();
-  await expect(page.getByTitle('Forschungspunkte')).toContainText('6');
+  await expect(value(page, 'Forschungspunkte')).toHaveText('6');
   await undo.click();
   await expect(funding).toBeDisabled();
   await expect(research).toBeEnabled();
@@ -250,12 +250,12 @@ test('60 Quartale, Fabrik, Forschung und Neustart', async ({ page }) => {
     .click();
   const retrofit = page.getByRole('button', { name: /Umrüstung/ });
   await retrofit.click();
-  await expect(page.getByTitle('Forschungspunkte')).toContainText('9');
+  await expect(value(page, 'Forschungspunkte')).toHaveText('9');
   await expect(page.getByRole('button', { name: /Stilllegung/ })).toBeDisabled();
   await expect(page.getByRole('button', { name: /Renaturierung/ })).toBeDisabled();
   await page.getByTitle('Technologien').click();
   await page.getByRole('button', { name: /^Sohlgleiten-Technologie/ }).click();
-  await expect(page.getByTitle('Forschungspunkte')).toContainText('3');
+  await expect(value(page, 'Forschungspunkte')).toHaveText('3');
   await page.getByTitle('Bilanz').click();
   const points = await page.locator('aside p').filter({ hasText: 'Naturpunkte' }).innerText();
   for (let turn = 1; turn <= 60; turn++) {
@@ -274,7 +274,7 @@ test('60 Quartale, Fabrik, Forschung und Neustart', async ({ page }) => {
   }
   await expect(page.getByRole('heading', { name: 'Ökologischer Kollaps' })).toBeVisible();
   await page.getByRole('button', { name: /Neues Spiel starten/ }).click();
-  await expect(page.getByTitle('Budget')).toContainText('25 €');
+  await expect(value(page, 'Budget')).toHaveText('25 €');
   await expect(page.getByTitle('Rückgängig')).toBeDisabled();
   await expect(page.locator('.rur-date')).toContainText('Runde 1 / 60');
 });
@@ -308,7 +308,7 @@ test('Sieg durch Bauen am Fluss und Polder', async ({ page }) => {
     Math.random = () => 0.99;
   });
   const map = page.locator('canvas[tabindex]');
-  const budget = async () => parseInt(await page.getByTitle('Budget').locator('b').innerText());
+  const budget = async () => parseInt(await value(page, 'Budget').innerText());
   // The river and its bank forest are the same on every map.
   const tiles = createGrid().flat();
   const sites = tiles.filter((t) => t.terrain === 'Water').sort((a, b) => b.wrrl_quality - a.wrrl_quality);

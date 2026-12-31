@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { enter, experienced, wear } from './start';
+import { enter, experienced, value, wear } from './start';
 
 test.use({
   storageState: experienced,
@@ -10,7 +10,7 @@ test.use({
 });
 
 const KEY = 'rurnova-save';
-const budget = (page: Page) => page.getByTitle('Budget').locator('b');
+const budget = (page: Page) => value(page, 'Budget');
 const round = (page: Page) => page.locator('.rur-date small');
 const resume = (page: Page) =>
   page

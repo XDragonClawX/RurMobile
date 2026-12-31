@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { enter, experienced } from './start';
+import { enter, experienced, stat, value } from './start';
 import { BUILDINGS_CATALOG, DIFFICULTIES } from '../src/gameData';
 import {
   createGrid,
@@ -87,8 +87,8 @@ for (const [width, height] of [
     await expect(page.locator('.site')).toContainText(place);
     await tiles.filter({ hasText: 'Fischpass' }).locator('.rur-row').click();
     await dialog.getByText('Errichten').click();
-    await expect(page.getByTitle('Budget').locator('b')).toHaveText('20 €');
-    await expect(page.getByTitle('Durchgängigkeit', { exact: true })).toContainText('20%');
+    await expect(value(page, 'Budget')).toHaveText('20 €');
+    await expect(value(page, 'Durchgängigkeit')).toHaveText('20%');
     await expect(page.locator('.placing')).toHaveCount(0);
 
     // The bar opens the whole catalogue again.
@@ -212,7 +212,6 @@ for (const [width, height] of [
     );
   });
 
-const header = (page: Page, name: string) => page.locator('.rur-stats').getByTitle(name, { exact: true });
 const sheet = (page: Page) => page.locator('.rur-sheet');
 
 test('Kopfwerte erklären sich und führen zu passenden Maßnahmen', async ({ page }) => {
@@ -228,17 +227,55 @@ test('Kopfwerte erklären sich und führen zu passenden Maßnahmen', async ({ pa
     ],
     ['Budget', 'Maßnahmen mit Einnahmen', BUILDINGS_CATALOG.filter((b) => helps(b, 'income')).length],
   ] as const) {
-    await header(page, name).click();
+    await stat(page, name).click();
     await expect(sheet(page).locator('h2')).toHaveText(name);
-    await expect(header(page, name)).toHaveAttribute('aria-pressed', 'true');
+    await expect(stat(page, name)).toHaveAttribute('aria-pressed', 'true');
     await page.getByRole('button', { name: button }).click();
     await expect(page.locator('.blueprint')).toHaveCount(count);
   }
   // A second tap closes the explanation again.
-  await header(page, 'Budget').click();
-  await header(page, 'Budget').click();
+  await stat(page, 'Budget').click();
+  await stat(page, 'Budget').click();
   await expect(sheet(page)).toHaveCount(0);
 });
+
+for (const [width, height] of [
+  [320, 640],
+  [390, 844],
+  [740, 360],
+  [1366, 800],
+])
+  test('Der Dürre-Hinweis verdeckt nichts, und das Budget nennt die Bewässerung ' + width, async ({ page }) => {
+    await page.addInitScript(() => {
+      Math.random = () => 0.99;
+    });
+    await start(page, width, height);
+    await page.getByRole('button', { name: 'Runde beenden' }).click();
+    await page.getByRole('button', { name: 'Weiter' }).click();
+    await page.evaluate(() => {
+      const save = JSON.parse(localStorage.getItem('rurnova-save')!);
+      Object.assign(save.stats, { droughtRounds: 3, waterLevel: 65 });
+      localStorage.setItem('rurnova-save', JSON.stringify(save));
+    });
+    await page.reload();
+    await page.getByRole('button', { name: 'Fortsetzen' }).click();
+    const notice = page.locator('.rur-drought');
+    await expect(notice).toContainText('Pegel 65 %');
+    const covered = await notice.evaluate((el) => {
+      const a = el.getBoundingClientRect();
+      const others = document.querySelectorAll('.rur-goal, .rur-mini, .rur-tools, .rur-head, .rur-foot');
+      return [...others]
+        .filter((other) => {
+          const b = other.getBoundingClientRect();
+          return a.left < b.right && b.left < a.right && a.top < b.bottom && b.top < a.bottom;
+        })
+        .map((other) => other.className);
+    });
+    expect(covered).toEqual([]);
+    await stat(page, 'Budget').click();
+    await expect(sheet(page).locator('.rur-line', { hasText: 'Bewässerung' })).toContainText('−1 €');
+    await expect(sheet(page).locator('.rur-line', { hasText: 'Zusammen' })).toContainText('+8 €');
+  });
 
 test('Die Vorschau für Budget und Güte trifft ein', async ({ page }) => {
   // No event, so that only the quarter itself changes the values.
@@ -246,16 +283,16 @@ test('Die Vorschau für Budget und Güte trifft ein', async ({ page }) => {
     Math.random = () => 0.99;
   });
   await start(page, 1366, 800);
-  await header(page, 'Gewässergüte').click();
+  await stat(page, 'Gewässergüte').click();
   const water = (await sheet(page).innerText()).match(/→ (\d+) %/)![1];
-  await header(page, 'Budget').click();
+  await stat(page, 'Budget').click();
   const net = +(await sheet(page).locator('.rur-line', { hasText: 'Zusammen' }).innerText()).match(
     /\+(\d+) €/,
   )![1];
   await page.getByRole('button', { name: 'Runde beenden' }).click();
   await page.getByRole('button', { name: 'Weiter' }).click();
-  await expect(header(page, 'Budget').locator('b')).toHaveText(25 + net + ' €');
-  await expect(header(page, 'Gewässergüte')).toContainText(water + '%');
+  await expect(value(page, 'Budget')).toHaveText(25 + net + ' €');
+  await expect(value(page, 'Gewässergüte')).toHaveText(water + '%');
 });
 
 for (const [width, height] of [
@@ -270,17 +307,17 @@ for (const [width, height] of [
     await expect(bars).toHaveCount(3);
     for (const bar of await bars.all()) await expect(bar).toBeVisible();
     const share = (name: string) =>
-      header(page, name)
+      stat(page, name)
         .locator('.progress')
         .evaluate(
           (el) => el.firstElementChild!.getBoundingClientRect().width / el.getBoundingClientRect().width,
         );
     expect(await share('Akzeptanz')).toBeCloseTo(1, 1);
     expect(await share('Durchgängigkeit')).toBeCloseTo(12 / 36, 1);
-    await expect(header(page, 'Akzeptanz')).toHaveAttribute('aria-label', /Ziel 50% erreicht/);
-    await expect(header(page, 'Durchgängigkeit')).toHaveAttribute('aria-label', /Ziel 36%$/);
+    await expect(stat(page, 'Akzeptanz')).toHaveAttribute('aria-label', /Ziel 50% erreicht/);
+    await expect(stat(page, 'Durchgängigkeit')).toHaveAttribute('aria-label', /Ziel 36%$/);
     // The bar may not run through the number.
-    const clear = await header(page, 'Durchgängigkeit').evaluate(
+    const clear = await stat(page, 'Durchgängigkeit').evaluate(
       (el) =>
         el.querySelector('.progress')!.getBoundingClientRect().top -
         el.querySelector('b')!.getBoundingClientRect().bottom,
@@ -366,7 +403,7 @@ test('Neues Spiel aus dem Menü lässt sich bis zum ersten Zug zurücknehmen', a
   await page.getByRole('button', { name: 'Neues Spiel' }).click();
   await page.getByRole('button', { name: 'Spiel starten' }).click();
   await expect(round(page)).toHaveText('Runde 1 / 60');
-  await expect(page.getByTitle('Budget').locator('b')).toHaveText('25 €');
+  await expect(value(page, 'Budget')).toHaveText('25 €');
   await expect(page.getByTitle('Rückgängig')).toBeDisabled();
   // Closing keeps the new game, continuing brings the old one back.
   await logo(page).click();
@@ -376,7 +413,7 @@ test('Neues Spiel aus dem Menü lässt sich bis zum ersten Zug zurücknehmen', a
   await logo(page).click();
   await page.getByRole('button', { name: 'Fortsetzen' }).click();
   await expect(round(page)).toHaveText('Runde 2 / 60');
-  await expect(page.getByTitle('Budget').locator('b')).toHaveText('34 €');
+  await expect(value(page, 'Budget')).toHaveText('34 €');
 
   // After a move, the new game takes the place of the old one.
   await endRound(page);
@@ -479,7 +516,7 @@ test('Jede Stufe startet mit ihren eigenen Werten und bleibt erhalten', async ({
   await page.setViewportSize({ width: 1366, height: 800 });
   await page.goto('http://127.0.0.1:3000/');
   const level = (name: string) => menu(page).getByRole('button', { name, exact: true });
-  const money = page.getByTitle('Budget').locator('b');
+  const money = value(page, 'Budget');
   await expect(level('Normal')).toHaveAttribute('aria-pressed', 'true');
   for (const { label, startBudget, baseIncome } of Object.values(DIFFICULTIES)) {
     await level(label).click();
@@ -487,7 +524,7 @@ test('Jede Stufe startet mit ihren eigenen Werten und bleibt erhalten', async ({
     await page.getByRole('button', { name: 'Spiel starten' }).click();
     await expect(money).toHaveText(startBudget + ' €');
     // The preview in the header and the quarter itself agree on the income.
-    await header(page, 'Budget').click();
+    await stat(page, 'Budget').click();
     await expect(sheet(page).locator('.rur-line', { hasText: 'Grundeinnahmen' })).toContainText(
       '+' + baseIncome + ' €',
     );

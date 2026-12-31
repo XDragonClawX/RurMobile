@@ -1151,10 +1151,25 @@
   color: #b86214;
   flex-shrink: 0;
 }
-@media (max-width: 720px) {
+/* Beside the overview map, not on top of it. */
+@media (max-width: 890px) {
   .rur-goal-stack {
     top: 8px;
     left: 8px;
+    max-width: calc(100% - 102px);
+  }
+}
+/* Phones held sideways have no height left above the layers, but width beside the goal. */
+@media (max-height: 560px) {
+  .rur-goal-stack {
+    top: 5px;
+    left: 8px;
+    max-width: calc(100% - 88px);
+    flex-direction: row;
+    align-items: center;
+  }
+  .rur-goal-stack .rur-goal {
+    flex-shrink: 0;
   }
 }
 
@@ -1174,7 +1189,7 @@
   align-items: center;
   gap: 2px;
   font-style: normal;
-  font-size: 0.6875rem;
+  font-size: 0.75rem;
   font-weight: 700;
   line-height: 1;
   letter-spacing: -0.01em;
@@ -1197,12 +1212,17 @@
   color: #a63d1f;
 }
 .game:is([data-design='premium'], [data-design='atlas'], [data-design='morgen']) .rur-head {
-  padding-block: max(7px, env(safe-area-inset-top)) 7px;
-  gap: 16px;
   border-bottom: 2px solid color-mix(in srgb, #b88c42 42%, var(--edge));
 }
-.game:is([data-design='premium'], [data-design='atlas'], [data-design='morgen']) .rur-stats button {
-  padding: 4px 10px;
+/* playfield.css moves the values closer together below this width, or they would not fit. */
+@media (min-width: 85.0625em) {
+  .game:is([data-design='premium'], [data-design='atlas'], [data-design='morgen']) .rur-head {
+    padding-block: max(7px, env(safe-area-inset-top)) 7px;
+    gap: 16px;
+  }
+  .game:is([data-design='premium'], [data-design='atlas'], [data-design='morgen']) .rur-stats button {
+    padding: 4px 10px;
+  }
 }
 .game:is([data-design='premium'], [data-design='atlas'], [data-design='morgen'])
   .rur-stats
@@ -1301,13 +1321,13 @@
   padding-top: 4px;
   border-top: 1px dashed color-mix(in srgb, var(--edge) 75%, transparent);
   color: var(--muted);
-  font-size: 0.73rem;
+  font-size: 0.75rem;
 }
 .game .rur-tip-note[data-reached] {
   color: var(--mint);
   font-weight: 600;
 }
-@media (max-width: 76.875em) {
+@media (max-width: 85em) {
   .game .rur-trend span {
     display: none;
   }
@@ -1317,7 +1337,7 @@
     display: none;
   }
 }
-@media (max-width: 480px) {
+@media (max-width: 480px), (max-height: 560px) and (max-width: 710px) {
   .game .rur-trend {
     display: none;
   }

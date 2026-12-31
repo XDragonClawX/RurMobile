@@ -85,7 +85,8 @@ export function emissions(grid: TileData[][], nodes: ResearchNode[]) {
   );
 }
 
-const passages = ['fischpass', 'sohlgleite', 'altarm'];
+/** Measures that let fish pass. */
+export const passages = ['fischpass', 'sohlgleite', 'altarm'];
 /** What a player can look for in the catalogue: the three goals and money. */
 export type Benefit = 'water' | 'continuity' | 'acceptance' | 'income';
 /** Whether a measure brings you closer to it, anywhere or on the given field. */

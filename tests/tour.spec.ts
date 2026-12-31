@@ -1,5 +1,5 @@
 import { test, expect, type Page } from '@playwright/test';
-import { experienced } from './start';
+import { experienced, stat } from './start';
 import { BUILDINGS_CATALOG, DIFFICULTIES, getEffectiveCost, INITIAL_ACTION_CARDS } from '../src/gameData';
 import { createGrid, initialStats } from '../src/rules';
 import type { Difficulty } from '../src/types';
@@ -71,28 +71,29 @@ for (const [width, height, design] of [
         )
         .toBe('true,true,true');
     };
-    await seen('Deine drei Ziele');
+    await seen('Etappenziel bis 2028');
     await next(page);
-    await seen('Dein Geld');
-    await expect(box(page)).toContainText('im Moment 9 €');
+    await seen('Budget & Live-Tooltips');
+    await expect(box(page)).toContainText('+9 € / Q');
     await next(page);
-    await seen('Aktion wählen');
+    await seen('Erste Aktion wählen');
     await action(page, 'Bauen').click();
-    await seen('Maßnahme wählen');
+    await seen('Maßnahme auswählen');
     await expect(box(page)).toContainText('für 3 €');
     await tip(page).click();
-    await seen('Bauplatz wählen');
+    await seen('Bauplatz auf der Karte');
+    await page.getByTitle('Platzierung abbrechen').click({ trial: true });
     await site(page);
-    await expect(page.locator('dialog[open] .tour-hint')).toContainText('was er kostet');
+    await expect(page.locator('dialog[open] .tour-hint')).toContainText('Abbrechen kostet nichts');
     await expect(box(page)).toBeHidden();
     await press(page, 'Errichten');
-    await seen('Förderung holen');
-    await expect(box(page)).toContainText('gerade 3 €');
+    await seen('Förderung sichern (optional)');
+    await expect(box(page)).toContainText('sofort 3 €');
     await action(page, 'Förderung').click();
-    await expect(page.locator('dialog[open] .tour-hint')).toContainText('Stärke 1');
+    await expect(page.locator('dialog[open] .tour-hint')).toContainText('bei 1 Strich');
     await expect(page.locator('dialog[open]')).toContainText('+3 €');
     await press(page, 'Bestätigen');
-    await seen('Forschen');
+    await seen('Forschungspunkte sammeln');
     await expect(box(page)).toContainText('4 Punkte');
     await action(page, 'Forschung').click();
     await expect(page.locator('dialog[open]')).toContainText('+4');
@@ -101,17 +102,17 @@ for (const [width, height, design] of [
     await press(page, 'Runde beenden');
     // Exactly the income that the second box announced.
     await expect(page.locator('dialog[open]')).toContainText('+9 €');
-    await expect(page.locator('dialog[open] .tour-hint')).toContainText('So endet jedes Quartal');
+    await expect(page.locator('dialog[open] .tour-hint')).toContainText('Quartalswechsel');
     await press(page, 'Weiter');
     await expect(page.locator('dialog[open] .tour-hint')).toContainText('Jede Antwort');
     await page.locator('dialog[open] .rur-row:not(:disabled)').first().click();
-    await seen('Dein erster Zug ist geschafft');
+    await seen('Erstes Quartal gemeistert!');
     await press(page, 'Weiterspielen');
     await expect(box(page)).toBeHidden();
     // Only once: the next game starts without it.
     await page.reload();
     await press(page, 'Fortsetzen');
-    await expect(page.getByTitle('Budget')).toBeVisible();
+    await expect(stat(page, 'Budget')).toBeVisible();
     await expect(box(page)).toBeHidden();
     await page.getByTitle('Hauptmenü').click();
     await press(page, 'Neues Spiel');
@@ -125,34 +126,34 @@ test('Abbrechen, Rückgängig und eigene Wege behalten den richtigen Schritt', a
   await expect(page.locator('.rur-sheet.quests')).toBeVisible();
   await expect(box(page)).toBeHidden();
   await page.getByTitle('Schließen').click();
-  await step(page, 'Deine drei Ziele');
+  await step(page, 'Etappenziel bis 2028');
   await next(page);
   await next(page);
   await action(page, 'Bauen').click();
   await page.locator('.rur-sheet.build').getByTitle('Schließen').click();
-  await step(page, 'Aktion wählen');
+  await step(page, 'Erste Aktion wählen');
   // The plants have no weir, so the box must not recommend it there.
   await action(page, 'Pflanzen').click();
-  await step(page, 'Maßnahme wählen');
+  await step(page, 'Maßnahme auswählen');
   await expect(box(page)).not.toContainText('Sohlgleite');
   await action(page, 'Bauen').click();
   await tip(page).click();
   await site(page);
   await press(page, 'Abbrechen');
-  await step(page, 'Bauplatz wählen');
+  await step(page, 'Bauplatz auf der Karte');
   await page.getByTitle('Platzierung abbrechen').click();
-  await step(page, 'Aktion wählen');
+  await step(page, 'Erste Aktion wählen');
   await action(page, 'Bauen').click();
   await tip(page).click();
   await site(page);
   await press(page, 'Errichten');
-  await step(page, 'Förderung holen');
+  await step(page, 'Förderung sichern (optional)');
   await page.getByTitle('Rückgängig').click();
-  await step(page, 'Aktion wählen');
+  await step(page, 'Erste Aktion wählen');
   // Ending the quarter right away is a complete first turn, too.
   await press(page, 'Runde beenden');
   await press(page, 'Weiter');
-  await step(page, 'Dein erster Zug ist geschafft');
+  await step(page, 'Erstes Quartal gemeistert!');
 });
 
 test('Die Einführung lässt sich beenden und wieder einschalten', async ({ page }) => {
@@ -168,7 +169,7 @@ test('Die Einführung lässt sich beenden und wieder einschalten', async ({ page
   await expect(guide(page)).not.toBeChecked();
   await guide(page).check();
   await press(page, 'Spiel starten');
-  await step(page, 'Deine drei Ziele');
+  await step(page, 'Etappenziel bis 2028');
 });
 
 test('Wer im ersten Quartal unterbricht, wird danach weitergeführt', async ({ page }) => {
@@ -179,12 +180,12 @@ test('Wer im ersten Quartal unterbricht, wird danach weitergeführt', async ({ p
   await tip(page).click();
   await site(page);
   await press(page, 'Errichten');
-  await step(page, 'Förderung holen');
+  await step(page, 'Förderung sichern (optional)');
   await page.reload();
   await press(page, 'Fortsetzen');
   await next(page);
   await next(page);
-  await step(page, 'Förderung holen');
+  await step(page, 'Förderung sichern (optional)');
 });
 
 test('Der erste Zug geht auch nur mit der Tastatur', async ({ page }) => {
@@ -192,14 +193,14 @@ test('Der erste Zug geht auch nur mit der Tastatur', async ({ page }) => {
   const enter = () => page.keyboard.press('Enter');
   await expect(box(page).getByRole('button', { name: 'Weiter' })).toBeFocused();
   await enter();
-  await step(page, 'Dein Geld');
+  await step(page, 'Budget & Live-Tooltips');
   await expect(box(page).getByRole('button', { name: 'Weiter' })).toBeFocused();
   await enter();
   await expect(action(page, 'Bauen')).toBeFocused();
   await enter();
   await expect(tip(page)).toBeFocused();
   await enter();
-  await step(page, 'Bauplatz wählen');
+  await step(page, 'Bauplatz auf der Karte');
   await enter();
   await page.getByRole('button', { name: 'Errichten' }).focus();
   await enter();
@@ -221,7 +222,7 @@ test.describe('Erfahrene', () => {
   test.use({ storageState: experienced });
   test('Wer die Einführung kennt, startet ohne sie', async ({ page }) => {
     await start(page);
-    await expect(page.getByTitle('Budget')).toBeVisible();
+    await expect(stat(page, 'Budget')).toBeVisible();
     await expect(box(page)).toBeHidden();
   });
 });

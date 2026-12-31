@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { enter, experienced } from './start';
+import { enter, experienced, stat } from './start';
 
 test.use({
   storageState: experienced,
@@ -73,7 +73,7 @@ for (const [width, height] of [
       ['Missionen', 'quests'],
       ['Bilanz', 'stats'],
     ]) {
-      await page.getByTitle(name, { exact: true }).tap();
+      await (name === 'Budget' ? stat(page, name) : page.getByTitle(name, { exact: true })).tap();
       await inspect(id);
       await sheet.getByTitle('Menü vergrößern').tap();
       await expect(sheet).toHaveAttribute('data-tall', 'true');
