@@ -118,6 +118,14 @@ export default function App() {
   // Modals / Overlays
   const [activeEvent, setActiveEvent] = useState<ClimateEvent | null>(null);
   const [notice, setNotice] = useState('');
+  const [speciesToast, setSpeciesToast] = useState<{
+    id: number;
+    name: string;
+    badge: string;
+    note: string;
+    pct: number;
+    color: string;
+  } | null>(null);
   const [pendingFeedback, setPendingFeedback] = useState<GameNotification | null>(null);
   const [stagedAction, setStagedAction] = useState<
     | {
@@ -137,6 +145,11 @@ export default function App() {
     const timeout = setTimeout(() => setNotice(''), Math.max(3200, notice.length * 80));
     return () => clearTimeout(timeout);
   }, [notice, pendingFeedback]);
+  useEffect(() => {
+    if (!speciesToast || pendingFeedback) return;
+    const timeout = setTimeout(() => setSpeciesToast(null), 5400);
+    return () => clearTimeout(timeout);
+  }, [speciesToast, pendingFeedback]);
 
   useEffect(() => setGrid(createGrid()), []);
 
@@ -192,6 +205,7 @@ export default function App() {
     setSelectedCoord({ gx: START.x, gy: START.y });
     setActiveOverlay('none');
     setNotice('');
+    setSpeciesToast(null);
     setStats(initialStats(difficulty));
     setCards(INITIAL_ACTION_CARDS);
     setSelectedCardId(null);
@@ -337,29 +351,62 @@ export default function App() {
 
     setSpeciesList(updatedSpecies);
 
-    // Celebrate strong species milestones once the player has started acting.
+    // Celebrate species sighting milestones once the player has started acting.
+    const tierOf = (pct: number) => (pct >= 100 ? 100 : pct >= 75 ? 75 : pct >= 50 ? 50 : 0);
     if (stats.round > 1 || undoHistory.length > 0) {
-      const gained: string[] = [];
+      let milestone: { name: string; badge: string; note: string; pct: number; color: string } | null = null;
       for (const sp of updatedSpecies) {
         if (sp.locked) continue;
         const clean = sp.name.replace(' 🔒', '').split(' /')[0];
-        const tier = sp.pct >= 100 ? 100 : sp.pct >= 75 ? 75 : 0;
         const prev = speciesMilestones.current[clean] ?? 0;
+        const isUnlock = sp.name.includes('Lachs') && prev === 0;
+        const tier = isUnlock ? Math.max(10, tierOf(sp.pct)) : tierOf(sp.pct);
         if (tier > prev) {
           speciesMilestones.current[clean] = tier;
-          if (tier === 100) gained.push(`${clean} (100 %)`);
-          else if (tier === 75) gained.push(`${clean} (≥ 75 %)`);
+          if (isUnlock) {
+            milestone = {
+              name: clean,
+              badge: 'Zurück in der Rur',
+              note: 'Erste Junglachse ziehen wieder flussaufwärts!',
+              pct: sp.pct,
+              color: sp.dotColor,
+            };
+          } else if (tier === 100) {
+            milestone = {
+              name: clean,
+              badge: 'Vollständig erholt',
+              note: 'Die Art fühlt sich im gesamten Rurtal wieder heimisch.',
+              pct: sp.pct,
+              color: sp.dotColor,
+            };
+          } else if (tier === 75) {
+            milestone = {
+              name: clean,
+              badge: 'Starker Bestand',
+              note: 'Mehrere stabile Vorkommen entlang des Flusses bestätigt.',
+              pct: sp.pct,
+              color: sp.dotColor,
+            };
+          } else if (tier === 50) {
+            milestone = {
+              name: clean,
+              badge: 'Wieder gesichtet',
+              note: 'Erfolgreiche Sichtung dank deiner Renaturierungsmaßnahmen.',
+              pct: sp.pct,
+              color: sp.dotColor,
+            };
+          }
         }
       }
-      if (gained.length && !pendingFeedback) {
-        setNotice('Artenbestand gestärkt: ' + gained.join(', '));
+      if (milestone) {
+        setSpeciesToast({ id: Date.now(), ...milestone });
       }
     } else {
       const seed: Record<string, number> = {};
       for (const sp of updatedSpecies) {
         if (!sp.locked) {
           const clean = sp.name.replace(' 🔒', '').split(' /')[0];
-          seed[clean] = sp.pct >= 100 ? 100 : sp.pct >= 75 ? 75 : 0;
+          seed[clean] = tierOf(sp.pct);
         }
       }
       speciesMilestones.current = seed;
@@ -543,6 +590,7 @@ export default function App() {
         `${building.name} errichtet`,
         `−${cost} €` + (refund ? ` (+${refund} € Rabatt)` : ''),
         passAfter > passBefore ? `Durchgängigkeit +${passAfter - passBefore} %` : '',
+        result.synergies.filter((s) => !s.startsWith('Rurtalbahn')).join(' · '),
       ]
         .filter(Boolean)
         .join(' · ');
@@ -625,6 +673,7 @@ export default function App() {
       subtitle: 'Standort: ' + (cell.cityName || 'Feld ' + gx + ' / ' + gy),
       icon: building.icon,
       requiresConfirmation: true,
+      synergies: result.synergies,
       details,
       flavorText: income[building.id] ? building.description : building.effect,
     });
@@ -919,6 +968,27 @@ export default function App() {
         <div role="status" className="notice">
           {notice}
         </div>
+      )}
+      {speciesToast && !pendingFeedback && !activeEvent && (
+        <button
+          key={speciesToast.id}
+          type="button"
+          className="rur-species-toast"
+          role="status"
+          aria-live="polite"
+          style={{ '--species-color': speciesToast.color } as React.CSSProperties}
+          onClick={() => setSpeciesToast(null)}
+          title="Klicken zum Schließen"
+        >
+          <span className="rur-species-dot" aria-hidden="true" />
+          <span className="rur-species-copy">
+            <strong>
+              {speciesToast.name} <em>{speciesToast.badge}</em>
+            </strong>
+            <small>{speciesToast.note}</small>
+          </span>
+          <b>{speciesToast.pct} %</b>
+        </button>
       )}
       {activeEvent && !pendingFeedback && (
         <EventModal

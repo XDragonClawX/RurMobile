@@ -1432,3 +1432,239 @@
   }
 }
 
+/* --- Build preview synergy chips --- */
+.rur-synergies {
+  list-style: none;
+  margin: 0 0 8px;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+.rur-synergy-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, #b88c42 62%, var(--edge));
+  background: color-mix(in srgb, #e8be6b 18%, var(--raised));
+  color: var(--text);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.rur-synergy-chip::before {
+  content: '✦';
+  font-size: 0.68rem;
+  color: #a6721f;
+}
+
+/* --- Species sighting milestone toast --- */
+@keyframes species-toast-in {
+  from {
+    opacity: 0;
+    transform: translate(-50%, -10px) scale(0.97);
+  }
+  to {
+    opacity: 1;
+    transform: translate(-50%, 0) scale(1);
+  }
+}
+.game button.rur-species-toast {
+  position: fixed;
+  top: 76px;
+  left: 50%;
+  transform: translate(-50%, 0);
+  z-index: 8;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 268px;
+  max-width: min(410px, calc(100vw - 24px));
+  padding: 9px 14px;
+  border-radius: 9px;
+  border: 1px solid #9e7738;
+  border-top: 2px solid #d49f42;
+  background: var(--surface);
+  color: var(--text);
+  box-shadow:
+    0 12px 30px rgba(14, 34, 28, 0.34),
+    inset 0 1px 0 rgba(255, 255, 255, 0.6);
+  text-align: left;
+  cursor: pointer;
+  animation: species-toast-in 0.28s ease-out;
+}
+.game button.rur-species-toast:hover {
+  filter: brightness(1.02);
+}
+.rur-species-dot {
+  flex: none;
+  width: 12px;
+  height: 12px;
+  border-radius: 50%;
+  background: var(--species-color, #4aab82);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--species-color, #4aab82) 26%, transparent);
+}
+.rur-species-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  min-width: 0;
+  flex: 1;
+}
+.rur-species-copy strong {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+  font-size: 0.875rem;
+  line-height: 1.25;
+}
+.rur-species-copy em {
+  font-style: normal;
+  font-size: 0.69rem;
+  font-weight: 700;
+  padding: 1px 6px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--species-color, #4aab82) 18%, transparent);
+  color: var(--text);
+}
+.rur-species-copy small {
+  font-size: 0.75rem;
+  line-height: 1.3;
+  color: var(--muted);
+}
+.rur-species-toast > b {
+  flex: none;
+  font-size: 0.9rem;
+  font-variant-numeric: tabular-nums;
+  color: var(--mint);
+}
+@media (max-width: 720px) {
+  .game button.rur-species-toast {
+    top: 66px;
+    padding: 7px 11px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .game button.rur-species-toast {
+    animation: none;
+  }
+}
+
+/* --- Static on-map before-after forecast overlay --- */
+.rur-forecast {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: 4;
+  min-width: 192px;
+  max-width: 244px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  border: 1px solid color-mix(in srgb, #9e7738 72%, var(--edge));
+  border-top: 2px solid #c9963a;
+  background: color-mix(in srgb, var(--surface) 95%, transparent);
+  color: var(--text);
+  box-shadow:
+    0 10px 24px rgba(12, 30, 26, 0.3),
+    inset 0 1px 0 rgba(255, 255, 255, 0.55);
+  pointer-events: none;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  font-size: 0.77rem;
+  line-height: 1.3;
+}
+.rur-forecast[hidden] {
+  display: none;
+}
+.rur-forecast[data-mode='invalid'] {
+  border-top-color: #c85239;
+}
+.rur-fc-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 8px;
+  padding-bottom: 3px;
+  border-bottom: 1px solid color-mix(in srgb, var(--edge) 80%, transparent);
+}
+.rur-fc-head strong {
+  font-size: 0.82rem;
+  line-height: 1.2;
+}
+.rur-fc-head small {
+  color: var(--muted);
+  font-size: 0.69rem;
+  font-variant-numeric: tabular-nums;
+}
+.rur-fc-row {
+  display: flex;
+  justify-content: space-between;
+  align-items: baseline;
+  gap: 10px;
+  color: var(--muted);
+}
+.rur-fc-row b {
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.rur-fc-row em {
+  font-style: normal;
+  font-size: 0.7rem;
+  font-weight: 700;
+}
+.rur-fc-row em.pos {
+  color: #0e704c;
+}
+.rur-fc-row em.neg {
+  color: #a63d1f;
+}
+.game:not([data-design='premium']):not([data-design='atlas']):not([data-design='morgen']) .rur-fc-row em.pos {
+  color: #7ee3a2;
+}
+.game:not([data-design='premium']):not([data-design='atlas']):not([data-design='morgen']) .rur-fc-row em.neg {
+  color: #ff9c87;
+}
+.rur-fc-sub {
+  color: var(--muted);
+  font-size: 0.7rem;
+}
+.rur-fc-warn {
+  margin: 1px 0 0;
+  color: #a63d1f;
+  font-weight: 600;
+}
+.game:not([data-design='premium']):not([data-design='atlas']):not([data-design='morgen']) .rur-fc-warn {
+  color: #ffb199;
+}
+.rur-fc-chips {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+  margin-top: 2px;
+}
+.rur-fc-chips span {
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid color-mix(in srgb, #b88c42 58%, var(--edge));
+  background: color-mix(in srgb, #e8be6b 18%, var(--raised));
+  font-size: 0.68rem;
+  font-weight: 600;
+  color: var(--text);
+}
+@media (max-width: 720px) {
+  .rur-forecast {
+    min-width: 172px;
+    max-width: 212px;
+    padding: 6px 8px;
+    font-size: 0.73rem;
+  }
+}
+
+
+

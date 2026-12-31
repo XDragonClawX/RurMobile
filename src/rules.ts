@@ -542,6 +542,8 @@ export function preview(
   const cost = getEffectiveCost(b, strength, nodes, grid);
   const adjacent = neighbors(grid, x, y);
   const refund = Number(adjacent.some((t) => t.buildingId === 'rurtalbahn_halt'));
+  const synergies: string[] = [];
+  if (refund) synergies.push('Rurtalbahn-Rabatt +1 €');
   const next = grid.map((row) => row.map((t) => ({ ...t })));
   const target = next[y][x];
   target.buildingId = b.id;
@@ -553,8 +555,44 @@ export function preview(
   if (b.id === 'auenwald') {
     target.terrain = 'Auwald';
     target.moisture = percent(target.moisture + 5);
+    let bufferedFields = 0;
+    for (const nb of neighbors(next, x, y)) {
+      if (nb.terrain === 'Acker' || nb.terrain === 'Water') {
+        nb.moisture = percent(nb.moisture + 4);
+        if (nb.terrain === 'Acker') {
+          nb.ffh_value = percent(nb.ffh_value + 4);
+          bufferedFields++;
+        }
+      }
+    }
+    if (bufferedFields > 0) synergies.push(`Auenwald-Puffer (${bufferedFields} Acker)`);
   }
-  if (b.id === 'extensive_weide') target.ffh_value = percent(target.ffh_value + 5);
+  if (b.id === 'altarm' && adjacent.some((t) => t.buildingId === 'auenwald' || t.buildingId === 'biber_station')) {
+    target.ffh_value = percent(target.ffh_value + 5);
+    synergies.push('Altarm-Vernetzung (+5 FFH)');
+  }
+  if (b.id === 'kiesbett' && adjacent.some((t) => t.buildingId === 'sohlgleite' || t.buildingId === 'fischpass')) {
+    improveWater(next, target, 0.3);
+    synergies.push('Wanderhilfe + Laichkies');
+  }
+  if (
+    b.id === 'eisvogel_nist' &&
+    adjacent.some((t) => t.buildingId === 'ufer_entfesselung' || t.buildingId === 'altarm')
+  ) {
+    target.ffh_value = percent(target.ffh_value + 5);
+    synergies.push('Steilufer-Verbund (+5 FFH)');
+  }
+  if (b.id === 'insektenhotel' && adjacent.some((t) => t.buildingId === 'extensive_weide')) {
+    target.ffh_value = percent(target.ffh_value + 5);
+    synergies.push('Bestäuber-Verbund (+5 FFH)');
+  }
+  if (b.id === 'extensive_weide') {
+    target.ffh_value = percent(target.ffh_value + 5);
+    if (adjacent.some((t) => t.buildingId === 'insektenhotel')) {
+      target.ffh_value = percent(target.ffh_value + 4);
+      synergies.push('Blühstreifen-Verbund (+4 FFH)');
+    }
+  }
   if (b.id === 'wasserkraft') target.wrrl_quality = quality(target.wrrl_quality + 0.2);
   if (b.id === 'intensiv_farm' || b.id === 'klaerwerk_upgrade') {
     for (const t of next.flat()) {
@@ -565,10 +603,14 @@ export function preview(
       }
       if (b.id === 'intensiv_farm' && Math.abs(t.y - y) < 2) t.wrrl_quality = quality(t.wrrl_quality + 0.32);
     }
+    if (b.id === 'klaerwerk_upgrade') synergies.push('Flussreinigung Mittellauf');
   }
   if (['deichrueck', 'polder', 'ufer_entfesselung'].includes(b.id)) {
     target.flood_risk = 'Niedrig';
-    if (b.id === 'deichrueck') for (const t of neighbors(next, x, y)) t.flood_risk = 'Niedrig';
+    if (b.id === 'deichrueck') {
+      for (const t of neighbors(next, x, y)) t.flood_risk = 'Niedrig';
+      synergies.push('Deichschutz im Umfeld');
+    }
   }
   if (b.id === 'biber_station') {
     const managed = nodes.some((n) => n.id === 'biber_management' && n.unlocked);
@@ -584,6 +626,7 @@ export function preview(
       nb.moisture = percent(Math.min(nb.terrain === 'Water' ? 100 : 95, nb.moisture + 8));
       if (local >= 35) nb.flood_risk = reduceFloodRisk(nb.flood_risk, 1);
     }
+    synergies.push(managed ? 'Biber-Management-Rückstau' : 'Biber-Rückstau');
   }
   const changes = {
     budget: stats.budget - cost + refund,
@@ -592,5 +635,59 @@ export function preview(
     biosecurity: percent(stats.biosecurity + (b.id === 'regenbecken' ? 5 : 0)),
     co2Footprint: emissions(next, nodes),
   };
-  return { next, changes, cost, refund, target };
+  return { next, changes, cost, refund, target, synergies };
 }
+
+export interface TileForecast {
+  cost: number;
+  refund: number;
+  localWrrlBefore: number;
+  localWrrlAfter: number;
+  globalWrrlBefore: number;
+  globalWrrlAfter: number;
+  localFfhBefore: number;
+  localFfhAfter: number;
+  globalFfhBefore: number;
+  globalFfhAfter: number;
+  neighborFfhCount: number;
+  neighborWrrlCount: number;
+  synergies: string[];
+}
+
+const avgFfh = (grid: TileData[][]) => {
+  const cells = grid.flat();
+  return Math.round(cells.reduce((sum, t) => sum + t.ffh_value, 0) / (cells.length || 1));
+};
+
+/** Static before/after water quality and FFH forecast for placing a measure on a specific tile. */
+export function tileForecast(
+  grid: TileData[][],
+  stats: GameStats,
+  nodes: ResearchNode[],
+  tile: TileData,
+  b: BuildingType,
+  strength: number,
+): TileForecast {
+  const result = preview(grid, stats, nodes, tile, b, strength);
+  const nbs = neighbors(grid, tile.x, tile.y);
+  const neighborFfhCount = nbs.filter((t) => result.next[t.y][t.x].ffh_value !== t.ffh_value).length;
+  const neighborWrrlCount = nbs.filter(
+    (t) => t.terrain === 'Water' && Math.abs(result.next[t.y][t.x].wrrl_quality - t.wrrl_quality) > 0.01,
+  ).length;
+  return {
+    cost: result.cost,
+    refund: result.refund,
+    localWrrlBefore: tile.wrrl_quality,
+    localWrrlAfter: result.target.wrrl_quality,
+    globalWrrlBefore: waterScore(grid),
+    globalWrrlAfter: waterScore(result.next),
+    localFfhBefore: tile.ffh_value,
+    localFfhAfter: result.target.ffh_value,
+    globalFfhBefore: avgFfh(grid),
+    globalFfhAfter: avgFfh(result.next),
+    neighborFfhCount,
+    neighborWrrlCount,
+    synergies: result.synergies,
+  };
+}
+

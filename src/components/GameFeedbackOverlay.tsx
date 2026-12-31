@@ -26,6 +26,7 @@ export interface GameNotification {
   /** What Marlene Esser says about it. */
   call?: string;
   flavorText?: string;
+  synergies?: string[];
   requiresConfirmation?: boolean;
 }
 
@@ -123,6 +124,15 @@ export const GameFeedbackOverlay: React.FC<GameFeedbackOverlayProps> = ({
           <h2 id="feedback-title">{n.title}</h2>
           <p>{n.subtitle}</p>
         </>
+      )}
+      {building && n.synergies && n.synergies.length > 0 && (
+        <ul className="rur-synergies" aria-label="Aktive Synergien">
+          {n.synergies.map((label) => (
+            <li key={label} className="rur-synergy-chip">
+              {label}
+            </li>
+          ))}
+        </ul>
       )}
       {hint && <p className="tour-hint">{hint}</p>}
       {n.type === 'call' && n.title === 'Der Lachs ist da' && (

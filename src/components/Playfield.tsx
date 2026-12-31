@@ -567,6 +567,9 @@ export function Playfield(p: Props) {
           drought={(s.droughtRounds ?? 0) > 0}
           lastBuilt={p.lastBuilt}
           activeOverlay={p.film ? 'none' : overlay}
+          stats={s}
+          nodes={nodes}
+          buildStrength={card.strength}
           onSelectTile={(x, y) => {
             p.onSelect(x, y);
             setSite(null);

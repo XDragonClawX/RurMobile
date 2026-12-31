@@ -104,11 +104,11 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
   {
     id: 'altarm',
     name: 'Altarm-Anschluss',
-    cost: 8,
+    cost: 7,
     category: 'ecology',
     icon: '〰️',
     description: 'Verbindet alte Flussschleifen wieder mit der Rur.',
-    effect: 'FFH +15 vor Ort, Durchgängigkeit +8 Punkte.',
+    effect: 'FFH +15 vor Ort (+5 neben Auwald/Biber), Durchgängigkeit +8 Punkte.',
     allowedTerrain: ['Water', 'Auwald', 'Wiese'] as TerrainType[]
   },
   {
@@ -118,7 +118,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'ecology',
     icon: '🌲',
     description: 'Pflanzt standortgerechte Erlen & Eschen am See/Flussufer.',
-    effect: 'FFH +15, Feuchtigkeit +5, bindet CO₂.',
+    effect: 'FFH +15, Feuchtigkeit +5 (+4 für Nachbar-Acker), bindet CO₂.',
     allowedTerrain: ['Wiese', 'Auwald', 'Acker'] as TerrainType[]
   },
   {
@@ -148,7 +148,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'ecology',
     icon: '🪨',
     description: 'Schüttet Flusskies an Ausgängen von Bächen auf.',
-    effect: 'FFH +15, Bachforelle +10 Punkte.',
+    effect: 'FFH +15, Bachforelle +10 (+Güte neben Fischpass/Sohlgleite).',
     allowedTerrain: ['Water', 'Auwald'] as TerrainType[]
   },
 
@@ -166,7 +166,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
   {
     id: 'deichrueck',
     name: 'Deichrückverlegung',
-    cost: 10,
+    cost: 9,
     category: 'water',
     icon: '🌊',
     description: 'Gibt dem Strom Platz, sich bei Hochwasser auszubreiten.',
@@ -196,7 +196,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
   {
     id: 'regenbecken',
     name: 'Regenrückhaltebecken',
-    cost: 6,
+    cost: 5,
     category: 'water',
     icon: '⚗️',
     description: 'Puffert Schmutz- & Regenwassereintrag bei Extremwetter.',
@@ -233,7 +233,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'fauna',
     icon: '🐦',
     description: 'Steile Brutwände an abgelegenen Prallufern einrichten.',
-    effect: 'Eisvogel +15, Akzeptanz +4 Punkte.',
+    effect: 'Eisvogel +15, Akzeptanz +4 (+5 FFH neben Ufer-Entfesselung/Altarm).',
     allowedTerrain: ['Auwald', 'Water'] as TerrainType[]
   },
   {
@@ -243,7 +243,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'fauna',
     icon: '🌸',
     description: 'Nahrungs- & Nistplätze für heimische Bestäuber.',
-    effect: 'Feuerfalter +15 Punkte.',
+    effect: 'Feuerfalter +15 (+5 FFH neben extensiver Weide).',
     allowedTerrain: ['Wiese', 'Acker', 'Auwald'] as TerrainType[]
   },
   {
@@ -353,7 +353,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
   {
     id: 'klaerwerk_upgrade',
     name: 'Kläranlagen-Upgrade',
-    cost: 14,
+    cost: 12,
     category: 'economy',
     icon: '⚗️',
     description: 'Modernisierung der 4. Reinigungsstufe gegen Medikamente.',

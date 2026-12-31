@@ -9,11 +9,11 @@ import { measureMesh } from '../measures';
 import { eifelLandscape } from '../eifel';
 import { SEASONS } from '../seasons';
 import { createWeather } from '../weather';
-import { placementProblem } from '../rules';
+import { placementProblem, tileForecast, tileName } from '../rules';
 import { center, COLS, FACTORY, placeAt, ROWS, START, W } from '../rurtal';
 const labelFont = '600 13px Vollkorn, Georgia, serif';
 const IsometricMap = React.lazy(() => import('./IsometricMap').then((m) => ({ default: m.IsometricMap })));
-import type { GameStats, TileData } from '../types';
+import type { GameStats, ResearchNode, TileData } from '../types';
 import { BUILDINGS_CATALOG } from '../gameData';
 import { designs, type Design } from '../design';
 
@@ -35,6 +35,9 @@ type Props = React.ComponentProps<typeof IsometricMap> & {
   waterLevel?: number;
   drought?: boolean;
   lastBuilt?: { gx: number; gy: number; at: number } | null;
+  stats?: GameStats;
+  nodes?: ResearchNode[];
+  buildStrength?: number;
 };
 // The morning valley is seen from higher up, so that river, village and building site read at a glance.
 const homeAngle = (design: Design) => (design === 'morgen' ? 65 : 53);
@@ -57,6 +60,7 @@ function createView(
   hud: HTMLCanvasElement,
   mini: HTMLCanvasElement,
   spot: HTMLElement,
+  forecast: HTMLElement,
   props: Props,
 ) {
   const context = canvas.getContext('webgl2', { antialias: true, alpha: false });
@@ -214,6 +218,152 @@ function createView(
     base.arc((FACTORY.x + 0.5) * a, (FACTORY.y + 0.5) * c, 7, 0, 7);
     base.fill();
   }
+  let lastForecastKey = '';
+  const fmtWrrl = (n: number) => n.toFixed(1).replace('.', ',');
+  function appendEl<K extends keyof HTMLElementTagNameMap>(
+    parent: HTMLElement,
+    tag: K,
+    className?: string,
+    text?: string,
+  ) {
+    const el = document.createElement(tag);
+    if (className) el.className = className;
+    if (text !== undefined) el.textContent = text;
+    parent.appendChild(el);
+    return el;
+  }
+  function updateForecast(candidate: TileData | undefined) {
+    const b = props.selectedBuilding;
+    const hide =
+      !candidate ||
+      !!props.flight ||
+      (!b && (props.inspecting || props.infoOpen || props.confirming)) ||
+      (!!b && !props.confirming && props.infoOpen);
+    if (hide) {
+      forecast.hidden = true;
+      lastForecastKey = '';
+      return;
+    }
+    const entry = projected.find((p) => p.tile === candidate);
+    if (!entry || entry.px < -scale || entry.px > width + scale || entry.py < -scale || entry.py > height + scale) {
+      forecast.hidden = true;
+      return;
+    }
+    const reason = b ? placementProblem(candidate, b) : '';
+    const fKey = [
+      candidate.x,
+      candidate.y,
+      candidate.wrrl_quality.toFixed(2),
+      candidate.ffh_value,
+      candidate.flood_risk,
+      candidate.impound ?? 0,
+      candidate.buildingId ?? '',
+      b?.id ?? '',
+      reason,
+      props.activeOverlay,
+      props.confirming,
+      props.buildStrength ?? 1,
+      props.stats?.globalWrrl ?? '',
+      props.nodes?.filter((n) => n.unlocked).map((n) => n.id).join(',') ?? '',
+    ].join('|');
+    if (fKey !== lastForecastKey) {
+      lastForecastKey = fKey;
+      forecast.replaceChildren();
+      const head = appendEl(forecast, 'div', 'rur-fc-head');
+      const title = candidate.cityName ? `${candidate.cityName}` : tileName(candidate);
+      appendEl(head, 'strong', undefined, title);
+      appendEl(head, 'small', undefined, `${candidate.x}/${candidate.y}`);
+      if (b) {
+        forecast.dataset.mode = reason ? 'invalid' : 'preview';
+        if (reason) {
+          appendEl(forecast, 'p', 'rur-fc-warn', reason);
+        } else if (props.stats && props.nodes) {
+          const fc = tileForecast(
+            props.grid,
+            props.stats,
+            props.nodes,
+            candidate,
+            b,
+            props.buildStrength ?? 1,
+          );
+          if (candidate.terrain === 'Water') {
+            const wDiff = fc.localWrrlBefore - fc.localWrrlAfter; // lower class = better
+            const row = appendEl(forecast, 'div', 'rur-fc-row');
+            appendEl(row, 'span', undefined, 'WRRL vor Ort');
+            const val = appendEl(row, 'b');
+            val.appendChild(document.createTextNode(`${fmtWrrl(fc.localWrrlBefore)} → ${fmtWrrl(fc.localWrrlAfter)}`));
+            if (Math.abs(wDiff) >= 0.05) {
+              appendEl(val, 'em', wDiff > 0 ? 'pos' : 'neg', wDiff > 0 ? ' besser' : ' schlechter');
+            }
+          }
+          const gwDiff = fc.globalWrrlAfter - fc.globalWrrlBefore;
+          const gwRow = appendEl(forecast, 'div', 'rur-fc-row');
+          appendEl(gwRow, 'span', undefined, 'Wasserqualität');
+          const gwVal = appendEl(gwRow, 'b');
+          gwVal.appendChild(document.createTextNode(`${fc.globalWrrlBefore}% → ${fc.globalWrrlAfter}%`));
+          if (gwDiff !== 0) {
+            appendEl(gwVal, 'em', gwDiff > 0 ? 'pos' : 'neg', ` ${gwDiff > 0 ? '+' : ''}${gwDiff}`);
+          }
+          const ffhDiff = fc.localFfhAfter - fc.localFfhBefore;
+          const ffhRow = appendEl(forecast, 'div', 'rur-fc-row');
+          appendEl(ffhRow, 'span', undefined, 'FFH vor Ort');
+          const ffhVal = appendEl(ffhRow, 'b');
+          ffhVal.appendChild(document.createTextNode(`${fc.localFfhBefore} → ${fc.localFfhAfter}`));
+          if (ffhDiff !== 0) {
+            appendEl(ffhVal, 'em', ffhDiff > 0 ? 'pos' : 'neg', ` ${ffhDiff > 0 ? '+' : ''}${ffhDiff}`);
+          }
+          if (fc.neighborFfhCount > 0 || fc.neighborWrrlCount > 0) {
+            const notes: string[] = [];
+            if (fc.neighborWrrlCount > 0) notes.push(`Güte: +${fc.neighborWrrlCount} Nachbar${fc.neighborWrrlCount > 1 ? 'n' : ''}`);
+            if (fc.neighborFfhCount > 0) notes.push(`FFH: +${fc.neighborFfhCount} Nachbar${fc.neighborFfhCount > 1 ? 'n' : ''}`);
+            appendEl(forecast, 'small', 'rur-fc-sub', notes.join(' · '));
+          }
+          if (fc.synergies.length > 0) {
+            const chips = appendEl(forecast, 'div', 'rur-fc-chips');
+            for (const s of fc.synergies.slice(0, 2)) appendEl(chips, 'span', undefined, `✦ ${s}`);
+          }
+        }
+      } else {
+        forecast.dataset.mode = 'inspect';
+        if (candidate.terrain === 'Water') {
+          const wRow = appendEl(forecast, 'div', 'rur-fc-row');
+          appendEl(wRow, 'span', undefined, 'WRRL-Klasse');
+          appendEl(wRow, 'b', undefined, fmtWrrl(candidate.wrrl_quality));
+        }
+        const fRow = appendEl(forecast, 'div', 'rur-fc-row');
+        appendEl(fRow, 'span', undefined, 'FFH-Punkte');
+        appendEl(fRow, 'b', undefined, `${candidate.ffh_value} / 100`);
+        if (props.activeOverlay === 'flood') {
+          const rRow = appendEl(forecast, 'div', 'rur-fc-row');
+          appendEl(rRow, 'span', undefined, 'Flutrisiko');
+          const rVal = appendEl(rRow, 'b', undefined, candidate.flood_risk);
+          if ((candidate.impound ?? 0) >= 20) {
+            appendEl(rVal, 'em', 'pos', ` · Rückstau ${candidate.impound}%`);
+          }
+        }
+      }
+    }
+    forecast.hidden = false;
+    const fw = forecast.offsetWidth || 196;
+    const fh = forecast.offsetHeight || 84;
+    const gap = 14;
+    const margin = 8;
+    const confirmDialog = props.confirming
+      ? hud.parentElement?.querySelector<HTMLElement>('.rur-dialog[data-feedback="build"]')?.getBoundingClientRect()
+      : undefined;
+    const hudRect = confirmDialog ? hud.getBoundingClientRect() : undefined;
+    const maxRight =
+      confirmDialog && hudRect && width > 760
+        ? Math.min(width - margin, confirmDialog.left - hudRect.left - 10)
+        : width - margin;
+    let fx = entry.px + gap;
+    if (fx + fw > maxRight) fx = entry.px - fw - gap;
+    fx = clamp(fx, margin, Math.max(margin, maxRight - fw));
+    let fy = entry.py - fh - gap;
+    if (fy < margin) fy = entry.py + gap;
+    fy = clamp(fy, margin, Math.max(margin, height - fh - margin));
+    forecast.style.transform = `translate3d(${Math.round(fx)}px, ${Math.round(fy)}px, 0)`;
+  }
   function drawHUD() {
     const theme = designs[props.design];
     const premium = props.design === 'premium';
@@ -221,6 +371,7 @@ function createView(
     const { activeOverlay: ov, selectedTile: sel, selectedBuilding: b } = props;
     const candidate = props.confirming && sel ? props.grid[sel.gy][sel.gx] : hover;
     placeGhost(candidate);
+    updateForecast(candidate);
     const labels: ((typeof projected)[number] & { major: boolean })[] = [];
     for (const entry of projected) {
       const t = entry.tile;
@@ -677,7 +828,10 @@ function createView(
       next.focusSite === props.focusSite &&
       next.selectedBuilding === props.selectedBuilding &&
       next.selectedTile === props.selectedTile &&
-      next.activeOverlay === props.activeOverlay
+      next.activeOverlay === props.activeOverlay &&
+      next.buildStrength === props.buildStrength &&
+      next.stats?.globalWrrl === props.stats?.globalWrrl &&
+      next.nodes === props.nodes
     ) {
       props = next;
       return;
@@ -880,7 +1034,11 @@ function createView(
       const t = hit(e.offsetX, e.offsetY);
       if (!t) return;
       if (props.confirming) previousView = undefined;
-      if (scale >= overviewScale) return props.onSelectTile(t.x, t.y);
+      if (scale >= overviewScale) {
+        point(t);
+        return props.onSelectTile(t.x, t.y);
+      }
+      hover = t;
       trip = undefined;
       [x, z] = center(t.x, t.y);
       zoom = targetZoom = 1;
@@ -1015,14 +1173,15 @@ export function RurMap(props: Props) {
   const canvas = useRef<HTMLCanvasElement>(null),
     hud = useRef<HTMLCanvasElement>(null),
     mini = useRef<HTMLCanvasElement>(null),
-    spot = useRef<HTMLElement>(null);
+    spot = useRef<HTMLElement>(null),
+    forecast = useRef<HTMLElement>(null);
   const view = useRef<ReturnType<typeof createView>>(null);
   useEffect(() => {
     if (fallback) return;
     const surface = canvas.current!;
     const lost = () => setFallback(true);
     surface.addEventListener('webglcontextlost', lost);
-    view.current = createView(surface, hud.current!, mini.current!, spot.current!, props);
+    view.current = createView(surface, hud.current!, mini.current!, spot.current!, forecast.current!, props);
     if (view.current) view.current.tilt(angle);
     else setFallback(true);
     return () => {
@@ -1066,6 +1225,7 @@ export function RurMap(props: Props) {
         aria-label="Rurtal, interaktive Hexkarte"
       />
       <i ref={spot} className="rur-spot" hidden />
+      <aside ref={forecast} className="rur-forecast" hidden aria-hidden="true" />
       <canvas ref={mini} width={mapWidth} height={mapHeight} className="rur-mini" aria-label="Minikarte" />
       <div className="rur-tools zoom">
         {!props.confirming && (
