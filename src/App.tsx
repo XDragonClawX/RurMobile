@@ -58,6 +58,7 @@ import {
   neighbors,
   percent,
   placementProblem,
+  manageFacility,
   pickEvent,
   preview,
   openQuests,
@@ -831,6 +832,7 @@ export default function App() {
     };
     entry(`Schoellershammer (${mode.label})`, mode.roundIncome);
     entry('Einkünfte aus Maßnahmen', measures);
+    entry('Betriebskosten', -turn.report.upkeep);
     entry('Protestgebühr', -protest);
     const { losses } = turn.report;
     entry('Bewässerungskosten (Dürre)', -irrigationCost);
@@ -891,8 +893,15 @@ export default function App() {
       value: signed(net),
       changeType: net < 0 ? 'negative' : 'positive',
     });
-    if (mode.researchPerRound)
-      details.push({ label: 'Forschungspunkte', value: '+' + mode.researchPerRound, changeType: 'positive' });
+    const earnedResearch=mode.researchPerRound+turn.report.research;
+    const due = turn.grid.flat().filter(t=>t.wear===100 && (grid[t.y][t.x].wear??0)<100);
+    if (due.length) details.push({
+      label:'Wartung fällig · Bilanz',
+      value:due.map(t=>t.x+' / '+t.y).join(', '),
+      changeType:'negative',
+    });
+    if (earnedResearch)
+      details.push({ label: 'Forschungspunkte', value: '+' + earnedResearch, changeType: 'positive' });
     const beaver = beaverFloodStats(turn.grid);
     if (beaver.dams > 0 && beaver.protectedTiles > 0)
       details.push({
@@ -982,6 +991,18 @@ export default function App() {
           setOverlay={setActiveOverlay}
           onUnlock={handleUnlockResearch}
           onMode={handleFactoryModeChange}
+          onFacility={(tile,action)=>{
+            const build=cards.find(c=>c.type==='BUILD')!;
+            const result=manageFacility(grid,stats,tile,action,build.strength);
+            if(!result) return;
+            recordUndo();
+            setGrid(result.grid);
+            setStats(result.stats);
+            if(action==='upgrade'||action==='remove') setCards(rotateActionCard(cards,build.id));
+            if(action==='upgrade') setLastBuilt({gx:tile.x,gy:tile.y,at:Date.now()});
+            setNotice(({upgrade:'Ausgebaut',remove:'Zurückgebaut',service:'Gewartet',toggle:tile.paused?'In Betrieb':'Pausiert'})[action]
+              +(result.cost?' · −'+result.cost+' €':''));
+          }}
           onDam={(action) => {
             const next = operateDam(stats, action);
             if (next === stats) return;

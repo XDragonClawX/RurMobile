@@ -40,7 +40,7 @@ import {
   inQuestArea,
   income,
   irrigationSurcharge,
-  measureIncome,
+  facilityAccounts,
   riverLosses,
   passages,
   placementProblem,
@@ -56,6 +56,8 @@ import { designs, type Design } from '../design';
 import { Brand } from './Brand';
 import { FishRamp, Flood } from './Icons';
 import { BuildCatalog, type Filter } from './BuildCatalog';
+import { FacilityPanel, type Manage } from './FacilityPanel';
+import { facility } from '../facilities';
 import { Rules } from './Rules';
 import { SalmonCascade } from './SalmonCascade';
 import { useSheet } from './useSheet';
@@ -96,6 +98,7 @@ interface Props {
   onUnlock: (s: string) => void;
   onMode: (m: Mode) => void;
   onDam: (action: DamAction) => void;
+  onFacility: Manage;
   onAction: (s: string) => void;
   onBuild: (b: BuildingType | null) => void;
   /** Asks for confirmation right away, for a field chosen beforehand. */
@@ -316,15 +319,27 @@ export function Playfield(p: Props) {
   };
   const mode = FACTORY_MODES[s.paperFactoryMode];
   const baseIncome = DIFFICULTIES[s.difficulty].baseIncome;
-  const measuresInc = measureIncome(p.grid);
+  const {measures:measuresInc,upkeep,research} = React.useMemo(()=>facilityAccounts(p.grid),[p.grid]);
   const protestCost = (s.year > 2026 || s.season === 3) && s.citizenAcceptance < 40 ? 2 : 0;
   const irrigationCost = irrigationSurcharge(p.grid, s);
   const floodStats = beaverFloodStats(p.grid);
   const river = React.useMemo(() => riverFlow(p.grid, s), [p.grid, s]);
   const loss = React.useMemo(() => riverLosses(p.grid, s, river), [p.grid, s, river]);
-  const netIncome = baseIncome + mode.roundIncome + measuresInc - protestCost - irrigationCost - loss.cost;
+  const netIncome = baseIncome + mode.roundIncome + measuresInc - upkeep - protestCost - irrigationCost - loss.cost;
+  const facilityView=(tile:TileData)=><FacilityPanel key={tile.x+':'+tile.y+':'+tile.buildingId}
+    tile={tile} stats={s} grid={p.grid} river={river} strength={p.cards.find(c=>c.type==='BUILD')!.strength}
+    manage={(cell,action)=>{
+      p.onFacility(cell,action);
+      if(action==='remove'){
+        p.onAction('act_build');
+        setFilter('all');
+        setSite({gx:cell.x,gy:cell.y});
+        setPanel('build');
+      }
+    }} />;
   const flooded = React.useMemo(() => p.grid.flat().filter(cell => cell.flooded), [p.grid]);
-  const fishPassages = p.grid.flat().filter((tile) => passages.includes(tile.buildingId ?? '')).length;
+  const fishPassages = p.grid.flat().filter((tile) => passages.includes(tile.buildingId ?? '') ||
+    (tile.buildingId==='wasserkraft' && tile.level===3 && !tile.paused && (tile.wear??0)<100)).length;
   const droughtActive = (s.droughtRounds ?? 0) > 0;
   const waterLevel = s.waterLevel ?? 100;
   const fmtSigned = (n: number, unit = '') => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)}${unit}`;
@@ -359,6 +374,7 @@ export function Playfield(p: Props) {
         ['Basis / Quartal', fmtSigned(baseIncome, ' €')],
         ['Schoellershammer', fmtSigned(mode.roundIncome, ' €')],
         ...(measuresInc ? ([['Maßnahmen', fmtSigned(measuresInc, ' €')]] as TipRow[]) : []),
+        ...(upkeep ? ([['Betriebskosten', `−${upkeep} €`]] as TipRow[]) : []),
         ...(protestCost ? ([['Bürgerprotest', `−${protestCost} €`]] as TipRow[]) : []),
         ...(irrigationCost ? ([['Bewässerung (Dürre)', `−${irrigationCost} €`]] as TipRow[]) : []),
         ...(loss.cost ? ([['Reparaturen und Ausfälle', `−${loss.cost} €`]] as TipRow[]) : []),
@@ -371,10 +387,11 @@ export function Playfield(p: Props) {
       value: s.researchPoints,
       color: '#c7c1ff',
       key: 'research',
-      trend: mode.researchPerRound > 0 ? 'up' : 'flat',
-      trendLabel: mode.researchPerRound > 0 ? `+${mode.researchPerRound}` : undefined,
+      trend: mode.researchPerRound+research > 0 ? 'up' : 'flat',
+      trendLabel: mode.researchPerRound+research > 0 ? `+${mode.researchPerRound+research}` : undefined,
       tipRows: [
         ['Aus Fabrikbetrieb', mode.researchPerRound > 0 ? `+${mode.researchPerRound} / Quartal` : '0 / Quartal'],
+        ...(research ? ([['Forschungszentrum', '+1 / Quartal']] as TipRow[]) : []),
       ],
       tipNote: 'Klicken für Technologien',
     },
@@ -712,7 +729,7 @@ export function Playfield(p: Props) {
               close={() => setPanel(null)}
               title={
                 panel === 'field' && t
-                  ? t.cityName || tileName(t)
+                  ? (facility(t) && installed ? installed.name : t.cityName || tileName(t))
                   : panel === 'metric'
                     ? metrics.find((m) => m.key === metric)!.label
                     : panels[panel][1]
@@ -720,17 +737,18 @@ export function Playfield(p: Props) {
             >
               {panel === 'field' && t && (
                 <>
+                  {facility(t) && facilityView(t)}
                   <p>
                     {reach(t.y)} · Feld {t.x} / {t.y} · {t.flooded ? <b>Überflutet</b> : tileName(t)}
                   </p>
-                  {t.buildingId && (
+                  {t.buildingId && !facility(t) && (
                     <h3>
                       {t.buildingId === 'factory'
                         ? 'Papierfabrik · ' + s.paperFactoryMode
                         : BUILDINGS_CATALOG.find((b) => b.id === t.buildingId)?.name}
                     </h3>
                   )}
-                  {installed && (
+                  {installed && !facility(t) && (
                     <p>
                       {installed.description} {installed.effect}
                       {income[installed.id] && ' Einkommen nur einmal je Maßnahmentyp.'}
@@ -776,7 +794,7 @@ export function Playfield(p: Props) {
                   <p>
                     Güteklasse {t.wrrl_quality.toFixed(1).replace('.', ',')} · Flutrisiko: {t.flood_risk}
                   </p>
-                  <button
+                  {!facility(t) && <button
                     className="rur-primary"
                     onClick={() => {
                       if (t.buildingId === 'factory') setPanel('factory');
@@ -795,7 +813,7 @@ export function Playfield(p: Props) {
                         ? 'Feld belegt'
                         : 'Passende Maßnahmen'}
                     <ChevronRight />
-                  </button>
+                  </button>}
                   {t.flooded && <p role="status">{floodLabels[floodEffect(t)]} · Feuchtigkeit 100 % am Quartalsende.</p>}
                   {(t.terrain === 'Water' || t.hasRiverConnection) && (
                     <button className="rur-row" onClick={() => setPanel('river')}>
@@ -809,9 +827,28 @@ export function Playfield(p: Props) {
                   )}
                 </>
               )}
-              {panel === 'dam' && <DamPanel stats={s} grid={p.grid} onOperate={p.onDam} />}
+              {panel === 'dam' && <>
+                <DamPanel stats={s} grid={p.grid} onOperate={p.onDam} />
+                {facilityView(p.grid[DAM.y][DAM.x])}
+              </>}
               {panel === 'river' && <RiverPanel stats={s} grid={p.grid} nodes={nodes} river={river} openDam={openDam} />}
-              {panel === 'stats' && <StatsPanel stats={s} openFactory={() => setPanel('factory')} openDam={openDam} openRiver={() => setPanel('river')} />}
+              {panel === 'stats' && <>
+                <StatsPanel stats={s} openFactory={() => setPanel('factory')} openDam={openDam} openRiver={() => setPanel('river')} />
+                <h3>Anlagen · {upkeep} € Betriebskosten / Q</h3>
+                {p.grid.flat().filter(cell=>facility(cell)).sort((a,b)=>(b.wear??0)-(a.wear??0)).map(cell=>
+                  <button className="rur-row" key={cell.y+':'+cell.x} onClick={()=>{
+                    p.onNavigate(cell.x,cell.y);
+                    setFocusSite({...cell});
+                    setPanel(cell.buildingId==='dam'?'dam':'field');
+                  }}>
+                    <MapPin/>
+                    <span><strong>{facility(cell)!.names[(cell.level??1)-1]} · {cell.level??1}/3</strong>
+                      <small>{reach(cell.y)} · {cell.x} / {cell.y} · {cell.paused?'Pausiert':(cell.wear??0)>=100?'Wartung fällig':(cell.wear??0)+' % Verschleiß'}</small>
+                    </span>
+                    <ChevronRight/>
+                  </button>
+                )}
+              </>}
               {panel === 'factory' && (
                 <FactoryPanel stats={s} grid={p.grid} nodes={nodes} onMode={p.onMode} />
               )}

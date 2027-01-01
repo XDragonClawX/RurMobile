@@ -38,6 +38,7 @@ import {
 } from '../rules';
 import type { Filter } from './BuildCatalog';
 import { reaches, riverFlow, type River } from '../river';
+import { damRelease, damHold } from '../facilities';
 import { seasonYear } from '../seasons';
 
 export type Mode = GameStats['paperFactoryMode'];
@@ -275,6 +276,7 @@ export function MetricPanel({ metric, stats: s, grid, nodes, openCatalog, openFa
           {signed(turn!.report.mode.roundIncome)} €
         </Line>
         <Line label="Maßnahmen">{signed(turn!.report.measures)} €</Line>
+        {turn!.report.upkeep > 0 && <Line label="Betriebskosten">−{turn!.report.upkeep} €</Line>}
         {turn!.report.protest > 0 && <Line label="Protestgebühr">−{turn!.report.protest} €</Line>}
         {turn!.report.irrigationCost > 0 && (
           <Line label="Bewässerung (Dürre)">−{turn!.report.irrigationCost} €</Line>
@@ -428,7 +430,8 @@ export function DamPanel({ stats, grid, onOperate }: {
   grid: TileData[][];
   onOperate: (action: DamAction) => void;
 }) {
-  const { release, hold } = BALANCE.dam;
+  const release = damRelease(stats.damLevel);
+  const hold = damHold(stats.damLevel);
   const dry = !!stats.droughtRounds;
   const action = dry ? 'release' : 'reserve';
   const after = operateDam(stats, action);

@@ -1,6 +1,7 @@
 import * as T from 'three';
 import type { BuildingType } from './types';
 import { cottage, type Part } from './buildings';
+import { drawUpgrade, type VisualState } from './upgradeModels';
 
 export function measureShapes(smooth = false) {
   return {
@@ -480,7 +481,7 @@ export function drawMeasure(id: string, add: Part, wet: boolean, winter = false,
 }
 
 // Bake vertex colours into one draw call; no texture loads or per-part materials.
-export function measureMesh(id: string, wet: boolean, thumbnail = false) {
+export function measureMesh(id: string, wet: boolean, thumbnail = false, state: VisualState = {}, upgradeOnly = false) {
   const shapes = measureShapes(),
     obj = new T.Object3D(),
     color = new T.Color();
@@ -500,11 +501,12 @@ export function measureMesh(id: string, wet: boolean, thumbnail = false) {
       colors.push(color.r, color.g, color.b);
     }
   };
-  if (thumbnail) {
+  if (thumbnail && !upgradeOnly) {
     add('hex', wet ? '#196080' : '#98693c', 0, -0.14, 0, 1, 0.21, 1);
     add('hex', wet ? '#3db5ce' : '#a4c85a', 0, -0.04, 0, 1, 0.08, 1);
   }
-  drawMeasure(id, add, wet);
+  if (!upgradeOnly) drawMeasure(id, add, wet);
+  drawUpgrade(id, add, state);
   Object.values(shapes).forEach((shape) => shape.dispose());
   const geo = new T.BufferGeometry();
   geo.setAttribute('position', new T.Float32BufferAttribute(positions, 3));
@@ -512,8 +514,8 @@ export function measureMesh(id: string, wet: boolean, thumbnail = false) {
   geo.computeVertexNormals();
   const material = new T.MeshLambertMaterial({
     vertexColors: true,
-    transparent: !thumbnail,
-    opacity: thumbnail ? 1 : 0.86,
+    transparent: !thumbnail && !upgradeOnly,
+    opacity: thumbnail || upgradeOnly ? 1 : 0.86,
   });
   const mesh = new T.Mesh(geo, material);
   mesh.renderOrder = 10;
@@ -521,8 +523,9 @@ export function measureMesh(id: string, wet: boolean, thumbnail = false) {
 }
 
 let previews: Record<string, string> | undefined;
-export function thumbnails(catalog: BuildingType[]) {
-  if (previews) return previews;
+export function thumbnails(catalog: BuildingType[], state: VisualState = {}) {
+  const defaultState = !state.level && !state.paused && !state.wear;
+  if (defaultState && previews) return previews;
   const canvas = document.createElement('canvas');
   const context = canvas.getContext('webgl2', { alpha: true, antialias: true });
   if (!context) return {};
@@ -536,7 +539,7 @@ export function thumbnails(catalog: BuildingType[]) {
     sun.position.set(-3, 6, 3);
     scene.add(sun, new T.HemisphereLight('#f0fcff', '#ffdbb9', 1.72));
     for (const b of catalog) {
-      const mesh = measureMesh(b.id, b.allowedTerrain?.[0] === 'Water', true);
+      const mesh = measureMesh(b.id, b.allowedTerrain?.[0] === 'Water', true, state);
       scene.add(mesh);
       const tall = b.id === 'windkraft';
       camera.position.set(1.7, tall ? 2 : 3.3, 5);
@@ -547,7 +550,7 @@ export function thumbnails(catalog: BuildingType[]) {
       mesh.geometry.dispose();
       mesh.material.dispose();
     }
-    previews = images;
+    if (defaultState) previews = images;
     return images;
   } finally {
     renderer.dispose();

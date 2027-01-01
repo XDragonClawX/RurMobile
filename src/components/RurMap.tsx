@@ -6,6 +6,7 @@ import * as T from 'three';
 import { landscape, level, makeGrain } from '../landscape';
 import { atlasSeasons, createVignettePass } from '../premium';
 import { measureMesh } from '../measures';
+import { visualLevel, wearBand, type VisualState } from '../upgradeModels';
 import { eifelLandscape } from '../eifel';
 import { SEASONS } from '../seasons';
 import { createWeather } from '../weather';
@@ -1082,6 +1083,9 @@ function createView(
             ? [
                 t.terrain,
                 t.buildingId,
+                visualLevel(t),
+                !!(t as VisualState).paused,
+                wearBand(t),
                 t.cityName,
                 t.flooded,
                 t.terrain === 'Water' ? t.wrrl_quality : t.moisture,

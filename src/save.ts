@@ -12,6 +12,7 @@ import {
 import { initialStats } from './rules';
 import { COLS, DAM, isDam, LAKE, ROWS } from './rurtal';
 import { emptyStores, reaches } from './river';
+import { facility, operatingLevel } from './facilities';
 
 const KEY = 'rurnova-save';
 /** Raise this when older saves can no longer be read. They are then ignored. */
@@ -61,6 +62,21 @@ export function clearSave() {
 
 const terrains = ['Water', 'Wiese', 'Auwald', 'Acker', 'Gewerbe', 'Siedlung'];
 const floodRisks = ['Niedrig', 'Mittel', 'Hoch'];
+function normalizeUpgrade(fields: TileData) {
+  if (fields.buildingId === 'klaerwerk_upgrade') fields.treated = true;
+  if (!facility(fields)) {
+    delete fields.level;
+    delete fields.wear;
+    delete fields.paused;
+    return;
+  }
+  fields.level = fields.level === 2 || fields.level === 3 ? fields.level : 1;
+  fields.wear = typeof fields.wear === 'number' && Number.isFinite(fields.wear)
+    ? Math.max(0, Math.min(100, fields.wear)) : 0;
+  if (fields.buildingId === 'dam') delete fields.paused;
+  else fields.paused = fields.paused === true;
+}
+
 const validTile = (t: TileData, x: number, y: number) =>
   t.x === x &&
   t.y === y &&
@@ -116,7 +132,7 @@ export function loadGame(): SavedGame | null {
     const bounded = (n: unknown, max: number) =>
       typeof n === 'number' && Number.isFinite(n) ? Math.min(max, Math.max(0, n)) : 0;
     stats.surge = stats.storm ? bounded(stats.surge, 54) : 0;
-    stats.releaseBoost = stats.damAction === 'release' ? bounded(stats.releaseBoost, 12) : 0;
+    stats.releaseBoost = stats.damAction === 'release' ? bounded(stats.releaseBoost, BALANCE.dam.boost) : 0;
     stats.retention = emptyStores();
     for (const r of reaches) stats.retention[r] = bounded(data.stats.retention?.[r], 35);
     stats.plume = Array.isArray(stats.plume) ? stats.plume.slice(0, ROWS).map(v => bounded(v, 2)) : [];
@@ -149,6 +165,8 @@ export function loadGame(): SavedGame | null {
     const dam = grid[DAM.y][DAM.x];
     dam.buildingId ??= 'dam';
     dam.cityName = DAM.name;
+    for (const row of grid) for (const tile of row) normalizeUpgrade(tile);
+    stats.damLevel = dam.buildingId === 'dam' ? operatingLevel(dam) : 1;
     grid[LAKE.y][LAKE.x].cityName = LAKE.name;
 
     const cards = INITIAL_ACTION_CARDS.map((card) => {

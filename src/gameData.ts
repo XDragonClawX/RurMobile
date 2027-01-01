@@ -1351,7 +1351,7 @@ export const TUTORIAL_STEPS = [
   },
   {
     title: 'Kosten und Einnahmen',
-    text: 'Jede weitere gleiche Maßnahme kostet 3 € mehr, Abwechslung lohnt sich also. Einnahmen bringt je Art nur die erste Maßnahme.'
+    text: 'Jede weitere gleiche Maßnahme kostet 3 € mehr. Je Typ zählt der höchste aktive Ertrag. Ausbau und Rückbau bewegen die Baukarte. Stufe 2 kostet 1 € pro Quartal, Stufe 3 kostet 2 €. Nach 20 Betriebsquartalen ist Wartung nötig. Pausierte Anlagen verursachen weder Betriebskosten noch Verschleiß.'
   },
   {
     title: 'Das Hex-Spielfeld',

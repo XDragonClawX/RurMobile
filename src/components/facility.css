@@ -1,0 +1,75 @@
+.facility {
+  min-width: 0;
+  font-size: 0.875rem;
+  padding-block: 4px 12px;
+}
+.facility-head,
+.facility-strip,
+.facility-tools,
+.facility-tools button {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.facility-head,
+.facility-strip {
+  justify-content: space-between;
+}
+.facility-head strong {
+  font-size: 1rem;
+}
+.facility-strip {
+  font-size: 0.8rem;
+  margin-block: 8px;
+}
+.facility-strip span:first-child {
+  font-weight: 700;
+}
+.facility progress {
+  width: 100%;
+  height: 9px;
+  accent-color: currentColor;
+}
+.facility .facility-next img {
+  width: 76px;
+  height: 57px;
+  flex: none;
+  object-fit: contain;
+}
+.facility .facility-next span {
+  min-width: 0;
+}
+.facility-tools button {
+  flex: 1 0 auto;
+  border: 1px solid color-mix(in srgb, currentColor 27%, transparent);
+  border-radius: 6px;
+  padding: 6px 9px;
+  min-height: 44px;
+  justify-content: center;
+}
+.facility-tools button:enabled:hover {
+  background: color-mix(in srgb, currentColor 9%, transparent);
+}
+.facility-tools button:disabled {
+  opacity: 0.55;
+}
+.facility-tools {
+  margin-block: 8px;
+}
+.facility .facility-next {
+  margin-bottom: 8px;
+}
+@media (max-width: 650px) {
+  .facility .facility-next img {
+    width: 58px;
+    height: 46px;
+  }
+  .facility .facility-next small {
+    font-size: 0.77rem;
+    line-height: 1.25;
+  }
+  .facility-strip {
+    margin-block: 5px;
+  }
+}

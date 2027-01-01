@@ -1,11 +1,10 @@
 import type { GameStats, TileData } from './types';
-import { BALANCE } from './gameData';
+import { damHold, farmDemand, filterRate, operatingLevel, polderCapacity } from './facilities';
 import { FACTORY, ROWS, reach, type Reach } from './rurtal';
 
 export const reaches: Reach[] = ['Oberlauf', 'Mittellauf', 'Unterlauf'];
 export const emptyStores = () => ({ Oberlauf: 0, Mittellauf: 0, Unterlauf: 0 });
 const capacity: Record<string, number> = {
-  polder: 10,
   regenbecken: 6,
   deichrueck: 5,
   altarm: 4,
@@ -39,17 +38,17 @@ export function riverFlow(grid: TileData[][], stats: GameStats): River {
   const dry = !!stats.droughtRounds;
   for (const row of grid) {
     for (const t of row) {
-      if (!t.buildingId) continue;
+      if (!t.buildingId || t.paused) continue;
       const r = reach(t.y);
       if (t.buildingId === 'polder') {
         if (!t.hasRiverConnection) continue;
-        polder[r] += capacity.polder;
+        polder[r] += polderCapacity(t);
       }
       if (t.buildingId === 'regenbecken') regenbecken[r] += capacity.regenbecken;
       if ((t.buildingId === 'auenwald' || t.buildingId === 'altarm') && !t.hasRiverConnection) continue;
-      limits[r] += capacity[t.buildingId] ?? 0;
+      limits[r] += t.buildingId === 'polder' ? polderCapacity(t) : capacity[t.buildingId] ?? 0;
       if (t.buildingId === 'biber_station') limits[r] += Math.floor((t.impound ?? 0) / 15);
-      if (t.buildingId === 'intensiv_farm') demand[r] += dry ? 6 : 3;
+      if (t.buildingId === 'intensiv_farm') demand[r] += farmDemand(t,dry);
       if (t.buildingId === 'extensive_weide') demand[r] += dry ? 2 : 1;
     }
   }
@@ -61,7 +60,7 @@ export function riverFlow(grid: TileData[][], stats: GameStats): River {
     let dam = 0;
     if (r === 'Mittellauf') {
       incoming += stats.releaseBoost;
-      if (stats.surge) dam = Math.max(0, Math.min(BALANCE.dam.hold, 100 - stats.reservoir, incoming - 100));
+      if (stats.surge) dam = Math.max(0, Math.min(damHold(stats.damLevel), 100 - stats.reservoir, incoming - 100));
       incoming -= dam;
     }
     const limit = Math.min(35, limits[r]);
@@ -141,18 +140,19 @@ export function transport(grid: TileData[][], stats: GameStats, river: River) {
     let load = stats.plume[y] ?? 0;
     if (y === FACTORY.y && stats.paperFactoryMode === 'Vollbetrieb') load += 1;
     for (const t of row) {
-      if (t.buildingId === 'intensiv_farm') load += stats.storm ? 2.4 : 1.1;
+      if (t.buildingId === 'intensiv_farm' && !t.paused) load += (stats.storm ? 2.4 : 1.1) * (4-operatingLevel(t))/3;
     }
     if (load < 0.01) continue;
     const distance = Math.max(1, Math.round(speed / 29));
     for (let d = 1; d <= distance && y >= d; d++) {
       const row = grid[y - d];
-      const filtered = row.some(
-        (t) =>
-          t.buildingId === 'klaerwerk_upgrade' ||
-          (t.hasRiverConnection && ['altarm', 'auenwald'].includes(t.buildingId ?? '')),
-      );
-      load *= filtered ? 0.48 : 0.88;
+      let removal = 12;
+      for (const t of row) {
+        if (t.paused) continue;
+        if (t.buildingId === 'klaerwerk_upgrade') removal = Math.max(removal,filterRate(t));
+        if (t.hasRiverConnection && ['altarm','auenwald'].includes(t.buildingId ?? '')) removal = Math.max(removal,52);
+      }
+      load *= (100-removal)/100;
       // Faster currents spread the same pulse over more cells.
       plume[y - d] += load * (d === distance ? 0.58 : 0.32 / distance);
     }

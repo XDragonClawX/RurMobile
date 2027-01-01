@@ -2,11 +2,12 @@ import { areaOf, atlasSeasons, premiumWater, riverField, textureModels, type Pat
 import { damStructure, damX, damZ, reservoirFragment, reservoirVertex, spillway } from './reservoir';
 import { nideggenCastle, reservoirProps, rurPaths } from './landmarks';
 import { church, cottage, hall, mill, stoneBridge, tank } from './buildings';
-import { drawMeasure, measureShapes } from './measures';
+import { drawMeasure, measureShapes, measureMesh } from './measures';
+import { drawUpgrade, visualLevel, wearBand, type VisualState } from './upgradeModels';
 import { GROUND, reliefDisplace, reliefFragment, reliefMap, reliefVertex, type Ground } from './relief';
 import * as T from 'three';
 import { designs, type Design } from './design';
-import { center, FACTORY, placeAt, reach, RIVER, ROWS, W } from './rurtal';
+import { center, DAM, FACTORY, placeAt, reach, RIVER, ROWS, W } from './rurtal';
 import type { River } from './river';
 import { neighbors } from './rules';
 import { SEASONS } from './seasons';
@@ -741,7 +742,11 @@ export function landscape(
           : [field || town || industry || id ? 0 : theme.relief];
       }
     }
-    if (id && id !== 'factory' && id !== 'dam') drawMeasure(id, add, wet, winter, premium);
+    if (id && id !== 'factory' && id !== 'dam') {
+      const state: VisualState = t;
+      drawMeasure(id, add, wet, winter, premium && !state.paused);
+      if (premium) drawUpgrade(id, add, state);
+    }
     else if (forest && (!town || restored) && (!id || restored)) {
       const count = 8 + Math.floor(detail() * 4);
       for (let i = 0; i < count; i++) {
@@ -960,6 +965,9 @@ export function landscape(
     [
       t.terrain,
       t.buildingId,
+      premium && visualLevel(t),
+      premium && !!(t as VisualState).paused,
+      premium && wearBand(t),
       t.hasRiverConnection,
       !!t.flooded,
       t.buildingId === 'factory' && mode,
@@ -1808,6 +1816,7 @@ export function landscape(
     livingDisposables.push(poolPadGeo, poolPadMat);
 
     builtTiles.forEach((t, idx) => {
+      if ((t as VisualState).paused) return;
       const [bx, bz] = center(t.x, t.y);
       const bh = level(t);
       const bid = t.buildingId!;
@@ -3024,6 +3033,16 @@ export function landscape(
   const structure = damStructure(grain);
   const damGroup = structure.group;
   group.add(damGroup);
+  const damState = (): VisualState => grid[DAM.y][DAM.x];
+  const damKey = () => `${visualLevel(damState())}:${!!damState().paused}:${wearBand(damState())}`;
+  let damUpgradeKey = damKey();
+  function makeDamUpgrade() {
+    const mesh = measureMesh('dam', false, false, damState(), true);
+    mesh.position.set(damX, 0, damZ);
+    group.add(mesh);
+    return mesh;
+  }
+  let damUpgrade = premium ? makeDamUpgrade() : undefined;
   const castle = nideggenCastle(grid, winter);
   const paths = rurPaths(grid, winter);
   const lakeProps = reservoirProps(winter);
@@ -3071,6 +3090,13 @@ export function landscape(
     update(next: TileData[][], nextMode: GameStats['paperFactoryMode'], nextLife = livingOpts) {
       grid = next;
       mode = nextMode;
+      if (damUpgrade && damKey() !== damUpgradeKey) {
+        group.remove(damUpgrade);
+        damUpgrade.geometry.dispose();
+        damUpgrade.material.dispose();
+        damUpgradeKey = damKey();
+        damUpgrade = makeDamUpgrade();
+      }
       if (nextLife?.damAction !== livingOpts?.damAction) {
         previousFill = dam.z;
         openingAt = undefined;
@@ -3140,6 +3166,8 @@ export function landscape(
       }
       alive?.dispose();
       structure.dispose();
+      damUpgrade?.geometry.dispose();
+      damUpgrade?.material.dispose();
       castle.dispose();
       paths.dispose();
       lakeProps.dispose();

@@ -1,5 +1,10 @@
 import { test, expect, type Page } from '@playwright/test';
 import { enter, experienced, value, wear } from './start';
+import { loadGame, saveGame, type SavedGame } from '../src/save';
+import { createGrid, endTurn, initialStats, operateDam } from '../src/rules';
+import { riverFlow } from '../src/river';
+import { INITIAL_ACTION_CARDS, RESEARCH_TECH_TREE, STAKEHOLDER_QUESTS_DATA } from '../src/gameData';
+import { DAM } from '../src/rurtal';
 
 test.use({
   storageState: experienced,
@@ -328,4 +333,85 @@ test('Eine Meldung aus der alten Runde erscheint nach dem Bericht nicht wieder',
   await expect(round(page)).toHaveText('Runde 2 / 60');
   // Without waiting: after a few seconds the notice would leave by itself.
   expect(await page.getByText('Förderung: +').count()).toBe(0);
+});
+
+// Node-only storage: restore the original global even when an assertion fails.
+function withStorage(run: (storage: Map<string, string>) => void) {
+  const original = Object.getOwnPropertyDescriptor(globalThis, 'localStorage');
+  const storage = new Map<string, string>();
+  Object.defineProperty(globalThis, 'localStorage', {
+    configurable: true,
+    value: {
+      getItem: (key: string) => storage.get(key) ?? null,
+      setItem: (key: string, value: string) => storage.set(key, value),
+      removeItem: (key: string) => storage.delete(key),
+    },
+  });
+  try {
+    run(storage);
+  } finally {
+    if (original) Object.defineProperty(globalThis, 'localStorage', original);
+    else Reflect.deleteProperty(globalThis, 'localStorage');
+  }
+}
+
+function freshSave(): SavedGame {
+  return {
+    grid: createGrid(), stats: initialStats(), cards: INITIAL_ACTION_CARDS,
+    researchNodes: RESEARCH_TECH_TREE, quests: STAKEHOLDER_QUESTS_DATA, event: null, rolls: {},
+  };
+}
+
+test('25 Punkte Abgabe werden nach Laden nicht doppelt gezählt', () => {
+  withStorage(() => {
+    const game = freshSave();
+    const dry = { ...game.stats, waterLevel: 65, droughtRounds: 2 };
+    game.stats = operateDam(dry, 'release');
+    expect(game.stats.releaseBoost).toBe(25);
+    expect(saveGame(game)).toBe(true);
+    const loaded = loadGame()!;
+    expect(loaded.stats.releaseBoost).toBe(25);
+    expect(riverFlow(loaded.grid, loaded.stats).Oberlauf.volume).toBe(65);
+    expect(endTurn(loaded.grid, loaded.stats, []).stats.waterLevel).toBe(68);
+  });
+});
+
+test('Ausbaustufen, Verschleiß und Pause werden gespeichert und normalisiert', () => {
+  withStorage((storage) => {
+    const game = freshSave();
+    const ids = ['klaerwerk_upgrade', 'intensiv_farm', 'polder', 'wasserkraft', 'besucherzentrum'];
+    const tiles = game.grid.flat().filter((t) => t.y !== DAM.y || t.x !== DAM.x).slice(0, ids.length);
+    tiles.forEach((tile, i) => Object.assign(tile, { buildingId: ids[i], level: 2, wear: 42, paused: true }));
+    Object.assign(game.grid[DAM.y][DAM.x], { buildingId: 'dam', level: 3, wear: 17, paused: true });
+    expect(saveGame(game)).toBe(true);
+    const loaded = loadGame()!;
+    for (const tile of tiles) {
+      expect(loaded.grid[tile.y][tile.x]).toMatchObject({ level: 2, wear: 42, paused: true });
+    }
+    expect(loaded.grid[DAM.y][DAM.x]).toMatchObject({ level: 3, wear: 17 });
+    expect(loaded.grid[DAM.y][DAM.x]).not.toHaveProperty('paused');
+    expect(loaded.stats).toHaveProperty('damLevel', 3);
+
+    const raw = JSON.parse(storage.get(KEY)!);
+    const at = (i: number) => raw.grid[tiles[i].y][tiles[i].x];
+    delete at(0).level;
+    delete at(0).wear;
+    delete at(0).paused;
+    Object.assign(at(1), { level: 9, wear: 200, paused: 'true' });
+    Object.assign(at(2), { level: '3', wear: -4, paused: false });
+    Object.assign(at(3), { level: 1.5, wear: '50', paused: 1 });
+    Object.assign(at(4), { buildingId: null, level: 3, wear: 50, paused: true });
+    delete raw.grid[DAM.y][DAM.x].level;
+    raw.stats.damLevel = 3;
+    storage.set(KEY, JSON.stringify(raw));
+    const migrated = loadGame()!;
+    const result = (i: number) => migrated.grid[tiles[i].y][tiles[i].x];
+    expect(result(0)).toMatchObject({ level: 1, wear: 0, paused: false });
+    expect(result(1)).toMatchObject({ level: 1, wear: 100, paused: false });
+    expect(result(2)).toMatchObject({ level: 1, wear: 0, paused: false });
+    expect(result(3)).toMatchObject({ level: 1, wear: 0, paused: false });
+    for (const key of ['level', 'wear', 'paused']) expect(result(4)).not.toHaveProperty(key);
+    expect(migrated.grid[DAM.y][DAM.x]).toMatchObject({ level: 1, wear: 17 });
+    expect(migrated.stats).toHaveProperty('damLevel', 1);
+  });
 });

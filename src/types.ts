@@ -36,6 +36,11 @@ export interface TileData {
   /** Dynamic beaver backwater / water-retention level (0 to 100 %). */
   impound?: number;
   flooded?: boolean;
+  level?: 1 | 2 | 3;
+  paused?: boolean;
+  wear?: number;
+  /** One-time cleanup cannot be repeated by demolishing the same treatment plant. */
+  treated?: boolean;
 }
 
 export interface BuildingType {
@@ -105,6 +110,7 @@ export interface GameStats {
   /** Residual pollutant load by river row, travelling north each quarter. */
   plume: number[];
   releaseBoost: number;
+  damLevel?: 1 | 2 | 3;
   /** Whether the salmon has returned and Marlene Esser knows about it. */
   salmonHome: boolean;
   /** Remaining quarters of active Sommerdürre surcharge & low water (0/undefined = normal). */

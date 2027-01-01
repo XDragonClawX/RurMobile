@@ -20,6 +20,8 @@ import {
   type Goals,
 } from './gameData';
 import { center, COLS, DAM, FACTORY, isDam, isLake, PLACES, reach, riverAt, ROWS, terrainAt } from './rurtal';
+import { ageFacility, damRelease, facility, maintenanceCost, needsMoreWater, operatingLevel,
+  productionBonus, runningCost, upgradePrice, type FacilityAction } from './facilities';
 import { emptyStores, floodEffect, inundated, nextStores, reaches, riverFlow, transport, type River } from './river';
 
 export const LAST_YEAR = BALANCE.stages[BALANCE.stages.length - 1].year;
@@ -145,11 +147,69 @@ const count = (grid: TileData[][], ...ids: string[]) =>
 /** What one more measure of this kind would earn per quarter. */
 export const extraIncome = (grid: TileData[][], id: string) =>
   count(grid, id) < BALANCE.earningCopies ? (income[id] ?? 0) : 0;
-export const measureIncome = (grid: TileData[][]) =>
-  Object.entries(income).reduce(
-    (sum, [id, value]) => sum + value * Math.min(BALANCE.earningCopies, count(grid, id)),
-    0,
-  );
+export function facilityAccounts(grid: TileData[][]) {
+  const best = new Map<string,number>();
+  let upkeep = 0, research = 0;
+  for (const row of grid) for (const t of row) {
+    const id = t.buildingId;
+    if (!id || t.paused) continue;
+    upkeep += runningCost(t);
+    if (income[id]) best.set(id,Math.max(best.get(id) ?? 0, income[id]+productionBonus(t)));
+    if (id==='besucherzentrum' && operatingLevel(t)===3 && !t.flooded) research = 1;
+  }
+  return {measures:Array.from(best.values()).reduce((a,b)=>a+b,0),upkeep,research};
+}
+export const measureIncome = (grid: TileData[][]) => facilityAccounts(grid).measures;
+
+/** Building actions never mutate the previous grid: undo and save use its original tiles. */
+export function manageFacility(grid:TileData[][],stats:GameStats,tile:TileData,action:FacilityAction,strength:number) {
+  const {x,y}=tile;
+  const t=grid[y]?.[x];
+  if (!t || !facility(t) || t.flooded || t.buildingId!==tile.buildingId) return null;
+  const dam=t.buildingId==='dam';
+  if (dam && (action==='remove'||action==='toggle'||stats.surge || stats.damAction)) return null;
+  const level=t.level??1;
+  const next={...t};
+  const state={...stats};
+  let cost=0;
+  if (action==='upgrade') {
+    if (level===3) return null;
+    cost=upgradePrice(t,strength);
+    next.level=level===1?2:3;
+    next.wear=0;
+  } else if (action==='service') {
+    if (!t.wear) return null;
+    cost=maintenanceCost(t);
+    next.wear=0;
+  } else if (action==='toggle') {
+    next.paused=!t.paused;
+  } else {
+    cost=2;
+    const id=t.buildingId!;
+    state.citizenAcceptance=percent(state.citizenAcceptance-(acceptance[id]??0));
+    state.renewableEnergy=percent(state.renewableEnergy-(energy[id]??0));
+    if (id==='klaerwerk_upgrade') next.treated=true;
+    if (id==='polder') {
+      const [cx,cz]=center(x,y);
+      next.flood_risk=(t.impound??0)>=35 || Math.abs(riverAt(cx,cz))>=4.2 ? 'Niedrig':'Mittel';
+    }
+    next.buildingId=null;
+    delete next.level;
+    delete next.wear;
+    delete next.paused;
+  }
+  if (cost>stats.budget) return null;
+  state.budget-=cost;
+  if (dam) state.damLevel=operatingLevel(next);
+  const changed=grid.slice();
+  changed[y]=grid[y].slice();
+  changed[y][x]=next;
+  if (t.buildingId==='polder' && (action==='remove'||next.paused)) {
+    const r=reach(y);
+    if (stats.retention[r]>riverFlow(changed,state)[r].capacity) return null;
+  }
+  return {grid:changed,stats:state,cost};
+}
 
 /** The river is cleaner near the source and worst in the lower course. */
 const startQuality = { Unterlauf: 4.1, Mittellauf: 3.5, Oberlauf: 1.9 };
@@ -222,7 +282,8 @@ export const initialStats = (difficulty: Difficulty = 'normal'): GameStats => ({
 });
 
 export const continuityScore = (grid: TileData[][]) =>
-  percent(12 + count(grid, ...passages) * BALANCE.continuityPerMeasure);
+  percent(12 + grid.flat().filter(t=>passages.includes(t.buildingId??'') ||
+    (t.buildingId==='wasserkraft' && !t.paused && operatingLevel(t)===3)).length * BALANCE.continuityPerMeasure);
 
 export const goalsMet = (grid: TileData[][], acceptance: number, goals: Goals = FINAL_GOALS) =>
   waterScore(grid) >= goals.water &&
@@ -277,7 +338,7 @@ export function pickEvent(grid: TileData[][], stats: GameStats, roll: number): C
 
 function nextRisk(grid: TileData[][], nodes: ResearchNode[], year: number) {
   const damping =
-    grid.flat().filter(t=>t.buildingId==='polder' && t.hasRiverConnection).length * 15 +
+    grid.flat().filter(t=>t.buildingId==='polder' && !t.paused && t.hasRiverConnection).length * 15 +
     (nodes.some((n) => n.id === 'auen_vitalisierung' && n.unlocked) ? 10 : 0);
   return Math.min(100, Math.max(5, 35 + (year - 2026) * 6 - damping));
 }
@@ -408,7 +469,8 @@ export type DamAction = NonNullable<GameStats['damAction']>;
 export function operateDam(stats: GameStats, action: DamAction): GameStats {
   if (stats.damAction) return stats;
   if (action === 'release') {
-    const { release, boost } = BALANCE.dam;
+    const { boost } = BALANCE.dam;
+    const release = damRelease(stats.damLevel);
     if (!stats.droughtRounds || stats.reservoir < release) return stats;
     const gain = Math.min(boost, 100 - (stats.waterLevel ?? 100));
     return {
@@ -432,23 +494,23 @@ export const nextStorage = (s: GameStats, held = 0) =>
 export function irrigationSurcharge(grid: TileData[][], stats: Pick<GameStats, 'droughtRounds' | 'damAction'>) {
   if ((stats.droughtRounds ?? 0) <= 0) return 0;
   const cells = grid.flat();
-  const intensive = cells.filter((t) => t.buildingId === 'intensiv_farm').length;
+  const intensive = cells.reduce((sum,t) => sum + (t.buildingId === 'intensiv_farm' && !t.paused
+    ? (operatingLevel(t)===3 ? 1 : 2) : 0),0);
   const pastures = cells.filter((t) => t.buildingId === 'extensive_weide').length;
   const buffers = cells.filter((t) => t.buildingId === 'biber_station' || t.buildingId === 'regenbecken' ||
-    (t.buildingId === 'polder' && t.hasRiverConnection)).length;
-  const raw = 1 + intensive * 2 + pastures;
+    (t.buildingId === 'polder' && !t.paused && t.hasRiverConnection)).length;
+  const raw = 1 + intensive + pastures;
   return Math.max(1, raw - buffers) - Number(stats.damAction === 'release');
 }
 
-const needsWater = ['intensiv_farm', 'kanuverleih', 'wasserkraft'];
 
 /** Losses are settled once, in the same quarter as the flood. Never dock a business twice. */
 export function riverLosses(grid: TileData[][], stats: GameStats, river: River) {
   const { lowWater, millLoss } = BALANCE.weather;
   let homes = 0, industry = 0, crops = 0, habitat = 0, flooded = 0;
   const lost = new Set<string>();
-  const producers = new Set<string>();
-  const operating = new Set<string>();
+  const producers = new Map<string,number>();
+  const operating = new Map<string,number>();
   let shortage = 0;
   for (const row of grid) for (const t of row) {
     const id = t.buildingId;
@@ -461,16 +523,18 @@ export function riverLosses(grid: TileData[][], stats: GameStats, river: River) 
       if (effect === 'harvest' && !id) crops++;
       if (effect === 'habitat') habitat++;
     }
-    if (!id || !income[id]) continue;
-    producers.add(id);
-    const dry = (needsWater.includes(id) && volume < lowWater) || (id === 'extensive_weide' && volume < 60);
+    if (!id || !income[id] || t.paused) continue;
+    const earnings=income[id]+productionBonus(t);
+    producers.set(id,Math.max(producers.get(id)??0,earnings));
+    const dry = needsMoreWater(t,volume);
     if (dry) lost.add(id);
-    if (!t.flooded && !dry) operating.add(id);
+    if (!t.flooded && !dry) operating.set(id,Math.max(operating.get(id)??0,earnings));
   }
   let business = 0;
-  for (const id of producers) if (!operating.has(id)) {
-    if (lost.has(id)) shortage += income[id];
-    else business += income[id];
+  for (const [id,gross] of producers) {
+    const loss=gross-(operating.get(id)??0);
+    if (lost.has(id)) shortage += loss;
+    else business += loss;
   }
   // The mill at Düren draws its process water from the river.
   if (river[reach(FACTORY.y)].volume < lowWater)
@@ -487,7 +551,7 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
   const { baseIncome, pressure } = DIFFICULTIES[stats.difficulty];
   const season = (stats.season + 1) % 4;
   const year = stats.year + Number(season === 0);
-  const measures = measureIncome(grid);
+  const {measures,upkeep,research} = facilityAccounts(grid);
   const protest = year > 2026 && stats.citizenAcceptance < 40 ? 2 : 0;
   const irrigationCost = irrigationSurcharge(grid, stats);
   const droughtActive = (stats.droughtRounds ?? 0) > 0;
@@ -498,7 +562,7 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
     : Math.min(100, prevWaterLevel + BALANCE.weather.recovery.wet);
   const river = riverFlow(grid, stats);
   const losses = riverLosses(grid, stats, river);
-  const net = baseIncome + mode.roundIncome + measures - protest - irrigationCost - losses.cost;
+  const net = baseIncome + mode.roundIncome + measures - upkeep - protest - irrigationCost - losses.cost;
   // Damage nobody can pay for stays visible, and people resent it.
   const unpaid = Math.min(losses.cost, Math.max(0, -(stats.budget + net)));
   const acceptance = percent(stats.citizenAcceptance - losses.acceptance - unpaid);
@@ -509,7 +573,8 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
   // Harder levels already lose more money. Only the easy one spares the river itself.
   const mercy = Math.min(1, DIFFICULTIES[stats.difficulty].pollution);
   const weathered = grid.map((row, y) =>
-    row.map((t) => {
+    row.map((original) => {
+      const t=ageFacility(original);
       if (t.terrain !== 'Water') {
         if (t.flooded) {
           return { ...t, flooded: false, moisture: 100, ffh_value: percent(t.ffh_value + (floodEffect(t)==='habitat' ? 3 : 0)) };
@@ -528,7 +593,7 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
       const silt = stats.surge ? (Math.max(0, volume - 110) / 100) * BALANCE.weather.silt * mercy : 0;
       const pollution = plume[y] * .012 * DIFFICULTIES[stats.difficulty].pollution * (100 / volume) ** 2;
       const change =
-        (t.buildingId && t.buildingId !== 'dam' ? 0 : stress * droughtBuffer + droughtExtra + silt) +
+        (t.buildingId && !t.paused && t.buildingId !== 'dam' ? 0 : stress * droughtBuffer + droughtExtra + silt) +
         (dischargeAt(y) ? mode.wrrlEffectPerTurn * (mode.wrrlEffectPerTurn > 0 ? 100 / volume : 1) : 0) + pollution;
       return change ? { ...t, wrrl_quality: quality(t.wrrl_quality + change) } : t;
     }),
@@ -553,7 +618,8 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
     round: stats.round + 1,
     budget: nextBudget,
     citizenAcceptance: acceptance,
-    researchPoints: stats.researchPoints + mode.researchPerRound,
+    researchPoints: stats.researchPoints + mode.researchPerRound + research,
+    damLevel: operatingLevel(next[DAM.y][DAM.x]),
     climateRisk,
     co2Footprint: emissions(grid, nodes),
     factoryCooldown: Math.max(0, stats.factoryCooldown - 1),
@@ -579,7 +645,7 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
     grid: next,
     stats: nextStats,
     over,
-    report: { mode, baseIncome, measures, protest, irrigationCost, waterLevel: nextWaterLevel, net, stage, flooded: losses.flooded, losses, unpaid, river },
+    report: { mode, baseIncome, measures, upkeep, research, protest, irrigationCost, waterLevel: nextWaterLevel, net, stage, flooded: losses.flooded, losses, unpaid, river },
   };
 }
 
@@ -765,13 +831,16 @@ export function preview(
   if (b.id === 'intensiv_farm' || b.id === 'klaerwerk_upgrade') {
     for (const t of next.flat()) {
       if (t.terrain !== 'Water') continue;
-      if (b.id === 'klaerwerk_upgrade' && reach(t.y) === 'Mittellauf') {
+      if (b.id === 'klaerwerk_upgrade' && !tile.treated && reach(t.y) === 'Mittellauf') {
         const bonus = nodes.some((n) => n.id === 'mikroschadstoffe' && n.unlocked) ? 0.4 : 0;
         t.wrrl_quality = quality(t.wrrl_quality - 0.48 - bonus);
       }
       if (b.id === 'intensiv_farm' && t.y <= y && t.y > y - 3) t.wrrl_quality = quality(t.wrrl_quality + 0.32);
     }
-    if (b.id === 'klaerwerk_upgrade') synergies.push('Flussreinigung Mittellauf');
+    if (b.id === 'klaerwerk_upgrade') {
+      target.treated=true;
+      synergies.push(tile.treated ? 'Standort bereits gereinigt' : 'Flussreinigung Mittellauf');
+    }
   }
   if (['deichrueck', 'polder', 'ufer_entfesselung'].includes(b.id)) {
     target.flood_risk = 'Niedrig';
