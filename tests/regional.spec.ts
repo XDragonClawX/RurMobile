@@ -217,10 +217,10 @@ test('Landwirtschaft sichern: auch Weiden zählen, überflutete Höfe und knappe
 
 // ── Sterne ──
 
-test('Den dritten Stern gibt es auf Experte schon bei geringerer Gewässergüte', () => {
+test('Der dritte Stern verlangt auf Schwer mehr und auf Experte weniger Gewässergüte', () => {
   const normal = BALANCE.stars.three.water;
-  const expert = DIFFICULTIES.expert.starWater!;
-  expect(expert).toBeLessThan(normal);
+  expect(DIFFICULTIES.hard.starWater).toBeGreaterThan(normal);
+  expect(DIFFICULTIES.expert.starWater).toBeLessThan(normal);
   const grid = map();
   const water = grid.flat().filter((t) => t.terrain === 'Water' && !t.buildingId);
   for (let n = 0; continuityScore(grid) < BALANCE.stages.at(-1)!.goals.continuity; n++) water[n].buildingId = 'sohlgleite';
@@ -232,7 +232,7 @@ test('Den dritten Stern gibt es auf Experte schon bei geringerer Gewässergüte'
     return starCount(grid, { ...initialStats(difficulty), citizenAcceptance: 100 }, quests);
   };
   for (const difficulty of Object.keys(DIFFICULTIES) as Difficulty[]) {
-    const needed = difficulty === 'expert' ? expert : normal;
+    const needed = DIFFICULTIES[difficulty].starWater ?? normal;
     expect(starWater(difficulty)).toBe(needed);
     expect(stars(difficulty, needed), difficulty).toBe(3);
     expect(stars(difficulty, needed - 1), difficulty).toBe(2);

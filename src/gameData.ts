@@ -141,6 +141,7 @@ export const DIFFICULTIES: Record<
     baseIncome: 2,
     pressure: 1.5,
     floodLoss: 1.25, pollution: 1.25, heatWeight: 3,
+    starWater: 82,
   },
   expert: {
     label: 'Experte',
@@ -1343,7 +1344,7 @@ export const TUTORIAL_STEPS = [
   },
   {
     title: 'Missionen und Sterne',
-    text: `Für erfüllte Missionen rücken neue nach. Was du schon gebaut hast, zählt mit. Ein Sieg bringt einen Stern. Den zweiten gibt es, wenn du alle Etappen und ${BALANCE.stars.two.quests} Missionen schaffst, den dritten für ${BALANCE.stars.three.quests} Missionen und ${BALANCE.stars.three.water} % Gewässergüte (Experte ${DIFFICULTIES.expert.starWater} %).`
+    text: `Für erfüllte Missionen rücken neue nach. Was du schon gebaut hast, zählt mit. Ein Sieg bringt einen Stern. Den zweiten gibt es, wenn du alle Etappen und ${BALANCE.stars.two.quests} Missionen schaffst, den dritten für ${BALANCE.stars.three.quests} Missionen und ${BALANCE.stars.three.water} % Gewässergüte (Schwer ${DIFFICULTIES.hard.starWater} %, Experte ${DIFFICULTIES.expert.starWater} %).`
   },
   {
     title: 'Einführung',

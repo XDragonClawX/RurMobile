@@ -105,7 +105,11 @@ for (const [name, trial] of directions) {
   test('Schwer lässt jede Richtung gewinnen: ' + name, () => {
     // Whole games of a long strategy take more than half a minute.
     test.slow();
-    expect(simulate(name, games, 'hard', trial).winRate).toBeGreaterThan(0.9);
+    const result = simulate(name, games, 'hard', trial);
+    expect(result.winRate).toBeGreaterThan(0.9);
+    // Winning is safe with any plan, the third star is not.
+    expect(result.threeStars).toBeGreaterThan(0);
+    expect(result.threeStars).toBeLessThan(name === 'economy' ? 0.95 : 0.7);
   });
 
   test('Experte lässt jede Richtung gewinnen: ' + name, () => {
