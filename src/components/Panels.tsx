@@ -34,6 +34,7 @@ import {
   stageIndex,
   stageOf,
   starCount,
+  starWater,
   waterScore,
 } from '../rules';
 import type { Filter } from './BuildCatalog';
@@ -210,7 +211,7 @@ export function Stars({ quests, grid, stats: s }: { quests: Quest[]; grid: TileD
       : `Alle Etappen geschafft und ${two.quests} Missionen (${Math.min(done, two.quests)} von ${two.quests})`,
     missed
       ? 'Nicht mehr möglich in dieser Partie'
-      : `${three.water} % Gewässergüte und ${three.quests} Missionen (${Math.min(done, three.quests)} von ${three.quests})`,
+      : `${starWater(s.difficulty)} % Gewässergüte und ${three.quests} Missionen (${Math.min(done, three.quests)} von ${three.quests})`,
   ];
   return (
     <ol className="rur-stars">
@@ -276,7 +277,13 @@ export function MetricPanel({ metric, stats: s, grid, nodes, openCatalog, openFa
           {signed(turn!.report.mode.roundIncome)} €
         </Line>
         <Line label="Maßnahmen">{signed(turn!.report.measures)} €</Line>
+        {!!turn!.report.nature && <Line label="Umweltförderung">+{turn!.report.nature} €</Line>}
+        {!!turn!.report.drinking && <Line label="Trinkwasser aus Obermaubach">+{turn!.report.drinking} €</Line>}
+        {!!turn!.report.development && <Line label="Regionalentwicklung">+{turn!.report.development} €</Line>}
         {turn!.report.upkeep > 0 && <Line label="Betriebskosten">−{turn!.report.upkeep} €</Line>}
+        {!!turn!.report.subsidy && <Line label="Zuschuss für Reinigung">+{turn!.report.subsidy} €</Line>}
+        {!!turn!.report.service && <Line label="Automatische Wartung">−{turn!.report.service} €</Line>}
+        {turn!.report.order?.won && <Line label={turn!.report.order.contract.name}>+{turn!.report.order.budget} €</Line>}
         {turn!.report.protest > 0 && <Line label="Protestgebühr">−{turn!.report.protest} €</Line>}
         {turn!.report.irrigationCost > 0 && (
           <Line label="Bewässerung (Dürre)">−{turn!.report.irrigationCost} €</Line>
@@ -423,7 +430,8 @@ function Sparkline({
 
 /** What a drought costs in this quarter. */
 const dryCost = (grid: TileData[][], stats: GameStats) =>
-  irrigationSurcharge(grid, stats) + riverLosses(grid, stats, riverFlow(grid, stats)).shortage;
+  irrigationSurcharge(grid, stats) + riverLosses(grid, stats, riverFlow(grid, stats)).shortage +
+    Number((stats.damLevel ?? 1) > 1 && !!stats.damAction);
 
 export function DamPanel({ stats, grid, onOperate }: {
   stats: GameStats;
@@ -465,6 +473,7 @@ export function DamPanel({ stats, grid, onOperate }: {
                   : `See auf ${after.reservoir} % absenken · nach Zufluss ${nextStorage(after)} % · bei Dürre weniger Reserve`}
             </small>
             {protectedLake && after.reservoir < 50 && <small>Der Dürreschutz des Sees entfällt.</small>}
+            {(stats.damLevel ?? 1) > 1 && <small>Schleusengebühr 1 €{dry ? ' bereits eingerechnet' : ''}</small>}
           </span>
           {after !== stats && <ChevronRight />}
         </button>

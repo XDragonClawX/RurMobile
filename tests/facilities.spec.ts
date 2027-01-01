@@ -12,7 +12,7 @@ import {
   placementProblem,
 } from '../src/rules';
 import { riverFlow, transport } from '../src/river';
-import { DAM } from '../src/rurtal';
+import { DAM, reach } from '../src/rurtal';
 import type { TileData } from '../src/types';
 import { measureMesh } from '../src/measures';
 import { preview, waterScore } from '../src/rules';
@@ -77,6 +77,44 @@ function built(id: string) {
   tile.buildingId = id;
   return { grid, tile };
 }
+
+test('Letztes Betriebsquartal zählt bei Etappen und Schlusswertung', () => {
+  const { grid, tile } = built('wasserkraft');
+  Object.assign(tile, { level: 3, wear: 95 });
+  const water = grid.flat().filter(t => t.terrain === 'Water' && !t.buildingId);
+  for (const t of water) t.wrrl_quality = 1;
+  for (const t of water.slice(0, 8)) t.buildingId = 'sohlgleite';
+  const final = endTurn(grid, { ...initialStats(), year: 2040, season: 3 }, []);
+  expect(final.stats.gamePhase).toBe('end_win');
+  expect(continuityScore(final.grid)).toBe(84);
+  water[7].buildingId = null;
+  const stage = endTurn(grid, { ...initialStats(), year: 2036, season: 3 }, []);
+  expect(stage.report.stage?.met).toBe(true);
+  expect(stage.report.continuity).toBe(76);
+  expect(continuityScore(stage.grid)).toBe(68);
+});
+
+test('Überfällige Polder verlieren kein gespeichertes Wasser', () => {
+  const { grid, tile } = built('polder');
+  Object.assign(tile, { level: 3, wear: 95, terrain: 'Auwald' });
+  const r = reach(tile.y);
+  const stats = initialStats();
+  stats.retention[r] = 25;
+  const turn = endTurn(grid, stats, []);
+  expect(turn.stats.retention[r]).toBe(23);
+  const flow = riverFlow(turn.grid, { ...turn.stats, surge: 50 })[r];
+  expect(flow).toMatchObject({ stored: 23, capacity: 10, captured: 0, polder: 0 });
+});
+
+test('Rückbau zieht nur gutgeschriebene Prozentpunkte ab', () => {
+  for (const id of ['besucherzentrum', 'wasserkraft']) {
+    const grid = createGrid();
+    const stats = { ...initialStats(), budget: 100, citizenAcceptance: 99, renewableEnergy: 100 };
+    const plan = preview(grid, stats, [], site(grid, id), BUILDINGS_CATALOG.find(b => b.id === id)!, 1);
+    const result = manageFacility(plan.next, { ...stats, ...plan.changes }, plan.target, 'remove', 1)!;
+    expect(result.stats).toMatchObject({ citizenAcceptance: 99, renewableEnergy: 100 });
+  }
+});
 
 test('Ausbau kostet Budget und endet auf Stufe 3', () => {
   const { grid, tile } = built('intensiv_farm');

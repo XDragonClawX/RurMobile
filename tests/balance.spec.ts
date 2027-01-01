@@ -93,3 +93,37 @@ test('Experte verlangt frühe Einnahmen, ist damit aber schaffbar', () => {
   expect(simulate('planner', games, 'expert').winRate).toBeLessThan(0.75);
   expect(simulate('investor', games, 'expert').winRate).toBeGreaterThan(0.9);
 });
+
+// The three regional directions: each must be a way to win on the upper levels.
+const directions = [
+  ['economy', 'paired'],
+  ['nature', 'paired'],
+  ['waterworks', 'dam'],
+] as const;
+
+for (const [name, trial] of directions) {
+  test('Schwer lässt jede Richtung gewinnen: ' + name, () => {
+    // Whole games of a long strategy take more than half a minute.
+    test.slow();
+    expect(simulate(name, games, 'hard', trial).winRate).toBeGreaterThan(0.9);
+  });
+
+  test('Experte lässt jede Richtung gewinnen: ' + name, () => {
+    // Whole games of a long strategy take more than half a minute.
+    test.slow();
+    const result = simulate(name, games, 'expert', trial);
+    expect(result.winRate).toBeGreaterThan(0.85);
+    // The third star stays special even for the richest region.
+    if (name === 'economy') {
+      expect(result.threeStars).toBeGreaterThan(0);
+      expect(result.threeStars).toBeLessThan(0.6);
+    }
+  });
+}
+
+test('Der volle Ausbau der Staumauer ist keine Falle', () => {
+  // Whole games of a long strategy take more than half a minute.
+  test.slow();
+  const winRate = (trial: 'dam' | 'dam3') => simulate('casual', games, 'hard', trial).winRate;
+  expect(winRate('dam3')).toBeGreaterThanOrEqual(winRate('dam') - 0.08);
+});

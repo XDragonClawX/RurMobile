@@ -30,6 +30,8 @@ import {
 } from './gameData';
 import { GameEndScreen } from './components/GameEndScreen';
 import { Playfield } from './components/Playfield';
+import { developmentNames } from './components/Development';
+import { regionalDevelopment } from './development';
 import { EventModal } from './components/EventModal';
 import { MainMenu } from './components/MainMenu';
 import { Intro } from './components/Intro';
@@ -39,6 +41,7 @@ import { clearSave, hasOldSave, loadGame, saveGame, type Rolls } from './save';
 import { reach, START } from './rurtal';
 import { riverFlow } from './river';
 import { seasonYear } from './seasons';
+import { selectContract } from './regional';
 import {
   beaverFloodStats,
   choiceAvailable,
@@ -833,6 +836,13 @@ export default function App() {
     entry(`Schoellershammer (${mode.label})`, mode.roundIncome);
     entry('Einkünfte aus Maßnahmen', measures);
     entry('Betriebskosten', -turn.report.upkeep);
+    entry('Zuschuss für Reinigung', turn.report.subsidy);
+    entry('Umweltförderung', turn.report.nature);
+    entry('Trinkwasser aus Obermaubach', turn.report.drinking);
+    entry('Regionalentwicklung', turn.report.development);
+    entry('Automatische Wartung', -turn.report.service);
+    const order = turn.report.order;
+    if (order?.won) entry(order.contract.name, order.budget);
     entry('Protestgebühr', -protest);
     const { losses } = turn.report;
     entry('Bewässerungskosten (Dürre)', -irrigationCost);
@@ -840,6 +850,15 @@ export default function App() {
     entry('Ernte- und Produktionsausfall', -losses.production);
     entry('Ausfälle bei Niedrigwasser', -losses.shortage);
     const details: GameNotificationDetail[] = [];
+    if (order) details.push({
+      label: order.contract.name,
+      value: order.won ? 'Erfüllt · +' + order.budget + ' €' + (order.research ? ' · +' + order.research + ' FP' : '')
+        : order.expired ? 'Frist abgelaufen' : order.progress + ' / ' + order.contract.target,
+      changeType: order.won ? 'positive' : order.expired ? 'negative' : 'neutral',
+    });
+    if (turn.report.service) details.push({
+      label: 'Automatische Wartung', value: signed(-turn.report.service), changeType: 'neutral',
+    });
     if (turn.report.flooded) details.push({
       label: 'Überflutete Felder',
       value: String(turn.report.flooded) + (losses.acceptance ? ' · Akzeptanz −' + losses.acceptance : ''),
@@ -847,6 +866,14 @@ export default function App() {
     });
     if (turn.report.unpaid) details.push({
       label: 'Unbezahlte Schäden', value: turn.report.unpaid + ' € · Akzeptanz −' + turn.report.unpaid, changeType: 'negative',
+    });
+    // Only when a kind starts to pay, not every quarter it does.
+    const paid = regionalDevelopment(grid);
+    regionalDevelopment(turn.grid).forEach((d, i) => {
+      const more = d.income - paid[i].income;
+      if (more > 0) details.push({
+        label: developmentNames[d.kind] + ' gewachsen', value: '+' + more + ' € je Quartal', changeType: 'positive',
+      });
     });
     const held = turn.report.river.Mittellauf.dam;
     if (held) details.push({
@@ -865,7 +892,7 @@ export default function App() {
     });
     const reached = {
       water: waterScore(turn.grid),
-      continuity: continuityScore(turn.grid),
+      continuity: turn.report.continuity,
       acceptance: Math.max(0, stats.citizenAcceptance - losses.acceptance - turn.report.unpaid),
     };
     if (stage) {
@@ -894,6 +921,13 @@ export default function App() {
       changeType: net < 0 ? 'negative' : 'positive',
     });
     const earnedResearch=mode.researchPerRound+turn.report.research;
+    for (const t of turn.grid.flat()) {
+      if ((t.wear === 85 || t.wear === 95) && t.wear !== grid[t.y][t.x].wear) details.push({
+        label: 'Wartung bald nötig · ' + t.x + ' / ' + t.y,
+        value: t.wear + ' % Verschleiß' + (t.buildingId === 'wasserkraft' && t.level === 3 ? ' · danach −8 Durchgängigkeit' : ''),
+        changeType: 'negative',
+      });
+    }
     const due = turn.grid.flat().filter(t=>t.wear===100 && (grid[t.y][t.x].wear??0)<100);
     if (due.length) details.push({
       label:'Wartung fällig · Bilanz',
@@ -912,7 +946,7 @@ export default function App() {
     if (stats.damAction)
       details.push({
         label: 'Stausee Obermaubach',
-        value: turn.stats.reservoir + ' %' + (stats.damAction === 'release' ? ' · 1 € gespart' : ''),
+        value: turn.stats.reservoir + ' %' + ((stats.damLevel ?? 1) > 1 ? ' · 1 € Schleusengebühr' : stats.damAction === 'release' ? ' · 1 € gespart' : ''),
       });
     if (waterLevel < 100 || (turn.stats.droughtRounds ?? 0) > 0)
       details.push({
@@ -991,6 +1025,16 @@ export default function App() {
           setOverlay={setActiveOverlay}
           onUnlock={handleUnlockResearch}
           onMode={handleFactoryModeChange}
+          onContract={id => {
+            const next = selectContract(stats, id);
+            if (next === stats) return;
+            recordUndo();
+            setStats(next);
+          }}
+          onReserve={serviceReserve => {
+            recordUndo();
+            setStats({ ...stats, serviceReserve });
+          }}
           onFacility={(tile,action)=>{
             const build=cards.find(c=>c.type==='BUILD')!;
             const result=manageFacility(grid,stats,tile,action,build.strength);

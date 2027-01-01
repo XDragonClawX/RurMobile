@@ -23,7 +23,7 @@ import {
   type LucideIcon,
 } from 'lucide-react';
 import { BALANCE, DIFFICULTIES } from '../gameData';
-import { FINAL_GOALS, questsDone } from '../rules';
+import { FINAL_GOALS, questsDone, starWater } from '../rules';
 import { GameStats, Quest, Species } from '../types';
 import { finalCall } from '../story';
 import { FishRamp } from './Icons';
@@ -95,7 +95,7 @@ export function GameEndScreen({ won, stats, speciesList, quests, stars, onRestar
       ? null
       : stars === 1
         ? `Für 2 Sterne: alle Etappen rechtzeitig und ${two.quests} Missionen.`
-        : `Für 3 Sterne: ${three.water} % Gewässergüte und ${three.quests} Missionen.`;
+        : `Für 3 Sterne: ${starWater(stats.difficulty)} % Gewässergüte und ${three.quests} Missionen.`;
 
   return (
     <div

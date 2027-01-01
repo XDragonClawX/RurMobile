@@ -7,6 +7,7 @@ import { landscape, level, makeGrain } from '../landscape';
 import { atlasSeasons, createVignettePass } from '../premium';
 import { measureMesh } from '../measures';
 import { visualLevel, wearBand, type VisualState } from '../upgradeModels';
+import { developmentStage } from '../development';
 import { eifelLandscape } from '../eifel';
 import { SEASONS } from '../seasons';
 import { createWeather } from '../weather';
@@ -39,6 +40,7 @@ type Props = React.ComponentProps<typeof IsometricMap> & {
   lastBuilt?: { gx: number; gy: number; at: number } | null;
   stats?: GameStats;
   river?: River;
+  alerts?: Map<TileData, string>;
   nodes?: ResearchNode[];
   buildStrength?: number;
 };
@@ -584,9 +586,11 @@ function createView(
     for (const { tile: t, px, py: base, major } of labels.sort((a, b) => rank(b) - rank(a))) {
       const dam = isDam(t.x, t.y);
       const fill = props.stats?.reservoir ?? 70;
-      const name = dam
+      const alert = !b && ov === 'none' && props.alerts?.get(t);
+      const title = dam
         ? scale < overviewScale ? 'See ' + fill + ' %' : 'Staumauer · ' + fill + ' %'
         : t.cityName ?? BUILDINGS_CATALOG.find((b) => b.id === t.buildingId)?.name.split(' /')[0] ?? '';
+      const name = alert ? (scale < 68 && !dam ? alert : title + ' · ' + alert) : title;
       const offset = dam ? (props.stats?.damAction ? -2.4 : -1.35) : t.cityName ? 0.49 : 0.36;
       const py = base + offset * scale * sin + (scale < overviewScale ? 7 : 0);
       const w = ctx.measureText(name).width + 18;
@@ -616,12 +620,12 @@ function createView(
           continue;
       }
       if (
-        (!t.cityName && scale < 68) ||
+        (!t.cityName && !alert && scale < 68) ||
         (!major && w > scale * 2.7) ||
         used.some((l) => Math.abs(l.py - py) < 27 && Math.abs(l.px - px) < (l.w + w) / 2 + 5)
       ) {
         if (used.some((l) => Math.abs(l.px - px) < l.w / 2 + 4 && Math.abs(l.py - base) < 15)) continue;
-        ctx.fillStyle = '#ffce5a';
+        ctx.fillStyle = alert ? '#ff795d' : '#ffce5a';
         ctx.beginPath();
         ctx.arc(px, base, scale < overviewScale ? 2.5 : 4, 0, 7);
         ctx.fill();
@@ -639,7 +643,7 @@ function createView(
         props.design === 'bluete' || props.design === 'morgen' ? 11 : 3,
       );
       ctx.fill();
-      ctx.strokeStyle = t.buildingId === 'factory' ? '#ed9444' : theme.icon;
+      ctx.strokeStyle = alert ? '#ff795d' : t.buildingId === 'factory' ? '#ed9444' : theme.icon;
       ctx.lineWidth = 1;
       ctx.stroke();
       ctx.fillStyle = theme.ink;
@@ -1090,6 +1094,7 @@ function createView(
                 t.flooded,
                 t.terrain === 'Water' ? t.wrrl_quality : t.moisture,
                 Math.round((t.impound ?? 0) / 20),
+                developmentStage(t),
               ]
             : [t.terrain, t.buildingId, t.cityName, t.flooded],
         ),

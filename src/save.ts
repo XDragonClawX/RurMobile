@@ -10,9 +10,10 @@ import {
   STAKEHOLDER_QUESTS_DATA,
 } from './gameData';
 import { initialStats } from './rules';
+import { restoreRegion } from './regional';
 import { COLS, DAM, isDam, LAKE, ROWS } from './rurtal';
 import { emptyStores, reaches } from './river';
-import { facility, operatingLevel } from './facilities';
+import { damBoost, facility, operatingLevel } from './facilities';
 
 const KEY = 'rurnova-save';
 /** Raise this when older saves can no longer be read. They are then ignored. */
@@ -63,6 +64,11 @@ export function clearSave() {
 const terrains = ['Water', 'Wiese', 'Auwald', 'Acker', 'Gewerbe', 'Siedlung'];
 const floodRisks = ['Niedrig', 'Mittel', 'Hoch'];
 function normalizeUpgrade(fields: TileData) {
+  if (typeof fields.growth === 'number' && fields.growth > 0) fields.growth = Math.min(100, fields.growth);
+  else delete fields.growth;
+  const maxBonus = fields.buildingId === 'besucherzentrum' ? 12 : fields.buildingId === 'wasserkraft' ? 10 : 0;
+  if (!maxBonus || !Number.isFinite(fields.creditedBonus)) delete fields.creditedBonus;
+  else fields.creditedBonus = Math.min(maxBonus, Math.max(0, fields.creditedBonus!));
   if (fields.buildingId === 'klaerwerk_upgrade') fields.treated = true;
   if (!facility(fields)) {
     delete fields.level;
@@ -120,6 +126,9 @@ export function loadGame(): SavedGame | null {
     const grid: TileData[][] = data.grid;
     // Games from before there were levels were all played on what is now the normal one.
     const stats: GameStats = { difficulty: 'normal', ...data.stats };
+    stats.region = restoreRegion(stats);
+    if (Number.isFinite(stats.serviceReserve)) stats.serviceReserve = Math.min(50, Math.max(0, Math.round(stats.serviceReserve!)));
+    else delete stats.serviceReserve;
     // Older games know no stages. Nobody is blamed for one that did not exist yet.
     stats.stages = BALANCE.stages
       .filter((s) => s.year < stats.year)
@@ -132,7 +141,7 @@ export function loadGame(): SavedGame | null {
     const bounded = (n: unknown, max: number) =>
       typeof n === 'number' && Number.isFinite(n) ? Math.min(max, Math.max(0, n)) : 0;
     stats.surge = stats.storm ? bounded(stats.surge, 54) : 0;
-    stats.releaseBoost = stats.damAction === 'release' ? bounded(stats.releaseBoost, BALANCE.dam.boost) : 0;
+    stats.releaseBoost = stats.damAction === 'release' ? bounded(stats.releaseBoost, damBoost(3)) : 0;
     stats.retention = emptyStores();
     for (const r of reaches) stats.retention[r] = bounded(data.stats.retention?.[r], 35);
     stats.plume = Array.isArray(stats.plume) ? stats.plume.slice(0, ROWS).map(v => bounded(v, 2)) : [];

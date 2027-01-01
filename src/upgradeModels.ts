@@ -135,6 +135,7 @@ export function drawUpgrade(id: string, add: Part, state: VisualState) {
       0.065,
     );
   }
+  if (supported && wearBand(state)) drawAgeing(id, add, wearBand(state));
   if (state.paused && supported) {
     const dam = id === 'dam',
       x = dam ? 2.8 : 0.61,
@@ -143,4 +144,66 @@ export function drawUpgrade(id: string, add: Part, state: VisualState) {
     box(dark, x, y - 0.05, z, 0.035, 0.16, 0.035);
     box(gold, x, y + 0.04, z, 0.075, 0.065, 0.075);
   }
+}
+
+/** Where rust shows on each model: [x, y, z, width, height, depth], the most visible spot first. */
+const rusty: Record<string, number[][]> = {
+  klaerwerk_upgrade: [
+    [-0.31, 0.281, 0.032, 0.14, 0.012, 0.062],
+    [0.49, 0.281, -0.05, 0.12, 0.012, 0.07],
+    [0.12, 0.281, 0.552, 0.13, 0.012, 0.062],
+  ],
+  intensiv_farm: [
+    [0.56, 0.23, -0.12, 0.192, 0.06, 0.192],
+    [0.56, 0.4, -0.12, 0.188, 0.03, 0.188],
+  ],
+  polder: [
+    [-0.37, 0.505, 0.05, 0.13, 0.05, 0.075],
+    [0.445, 0.16, 0.05, 0.045, 0.16, 0.055],
+    [0.37, 0.505, 0.05, 0.09, 0.05, 0.075],
+  ],
+  wasserkraft: [
+    [0.38, 0.33, -0.32, 0.22, 0.026, 0.17],
+    [0.54, 0.2, 0.1, 0.05, 0.13, 0.115],
+    [-0.47, 0.103, 0.27, 0.13, 0.008, 0.11],
+  ],
+  besucherzentrum: [
+    [-0.24, 0.056, 0.48, 0.18, 0.008, 0.17],
+    [0.46, 0.2, 0.36, 0.035, 0.18, 0.035],
+    [0.12, 0.056, 0.45, 0.14, 0.008, 0.13],
+  ],
+};
+
+/** Neglect that shows before the facility fails: a trace from 35 % wear, plain to see from 70 %. */
+function drawAgeing(id: string, add: Part, band: number) {
+  const rust = '#a4532c',
+    grey = '#7f827a',
+    weed = '#8f8f3c',
+    wood = '#75624d';
+  if (id === 'dam') {
+    // Streaks down the gate houses. The spillway stays clear.
+    for (const x of band === 2 ? [-2.8, 2.8] : [-2.8]) {
+      add('box', rust, x - 0.07, 0.88, 0.854, 0.06, 0.15, 0.008);
+      if (band === 2) {
+        add('box', grey, x + 0.08, 0.86, 0.855, 0.1, 0.1, 0.008);
+        add('box', rust, x + 0.06, 1.0, 0.72, 0.16, 0.012, 0.29);
+      }
+    }
+    return;
+  }
+  rusty[id].slice(0, band === 2 ? 3 : 1).forEach(([x, y, z, w, h, d]) => add('box', rust, x, y, z, w, h, d));
+  const tufts = [
+    [0.3, 0.72],
+    [-0.62, 0.24],
+    [0.62, -0.28],
+  ];
+  for (const [x, z] of tufts.slice(0, band === 2 ? 3 : 1))
+    for (const side of [-1, 1])
+      add('fir', side < 0 ? weed : '#b0a458', x + side * 0.035, 0.085, z, 0.04, 0.17, 0.04, 0, side * 0.3);
+  if (band < 2) return;
+  // A grey stain and a fence that nobody has set upright again.
+  add('disk', grey, -0.5, 0.058, -0.12, 0.13, 0.006, 0.1);
+  for (let i = 0; i < 3; i++)
+    add('box', wood, -0.36 + i * 0.15, 0.1, 0.72, 0.028, 0.2, 0.028, 0, [0.04, 0.22, 0.4][i]);
+  add('box', wood, -0.24, 0.13, 0.72, 0.36, 0.022, 0.016, 0, -0.14);
 }

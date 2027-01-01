@@ -1,4 +1,4 @@
-import type { TileData } from './types';
+import type { GameStats, TileData } from './types';
 import { BALANCE, cardDiscount } from './gameData';
 import { reach } from './rurtal';
 
@@ -53,8 +53,8 @@ const facilities: Record<string, Facility> = {
     names: ['Bestandsmauer', 'Modernisierte Schleusen', 'Intelligente Steuerung'],
     benefits: [
       '40 Speicherpunkte je Abgabe',
-      '35 Speicherpunkte je Abgabe',
-      '30 Speicherpunkte je Abgabe · bis 40 Punkte Rückhalt',
+      '35 Speicherpunkte · Pegel bis +30',
+      '30 Speicherpunkte · Pegel bis +35 · Rückhalt bis 40',
     ],
     prices: [16, 24],
     site: 'Obermaubach · schützt Mittel- und Unterlauf',
@@ -66,9 +66,17 @@ export function facility(t: TileData) {
 }
 
 export const operatingLevel = (t: TileData) => ((t.wear ?? 0) >= 100 ? 1 : (t.level ?? 1));
-export const runningCost = (t: TileData) => (t.paused ? 0 : operatingLevel(t) - 1);
+export function runningCost(t: TileData, stats: Pick<GameStats, 'season' | 'damAction'>) {
+  const rate = operatingLevel(t) - 1;
+  if (!rate || t.paused) return 0;
+  if (t.buildingId === 'dam') return (stats.season === 3 ? rate : 0) + Number(!!stats.damAction);
+  // The regional authority covers half. Alternate by operating time, not calendar time.
+  if (t.buildingId === 'polder') return rate === 2 || (t.wear ?? 0) % 10 === 0 ? 1 : 0;
+  return rate;
+}
 export const maintenanceCost = (t: TileData) => 2 + Math.ceil((t.wear ?? 0) / 25);
 export const damRelease = (level = 1) => BALANCE.dam.release - (level - 1) * 5;
+export const damBoost = (level = 1) => BALANCE.dam.boost + (level - 1) * 5;
 export const damHold = (level = 1) => BALANCE.dam.hold + (level === 3 ? 10 : 0);
 export const farmDemand = (t: TileData, dry: boolean) => (4 - operatingLevel(t)) * (dry ? 2 : 1);
 export const polderCapacity = (t: TileData) =>
@@ -80,14 +88,18 @@ export function upgradePrice(t: TileData, strength: number) {
   return price ? price - cardDiscount(strength) : 0;
 }
 
+export function localBonus(t: TileData) {
+  return (
+    (t.buildingId === 'intensiv_farm' && t.terrain === 'Acker') ||
+    (t.buildingId === 'wasserkraft' && reach(t.y) === 'Oberlauf') ||
+    (t.buildingId === 'besucherzentrum' && t.hasRiverConnection)
+  );
+}
+
 export function productionBonus(t: TileData) {
   const level = operatingLevel(t);
   if (level === 1 || t.paused) return 0;
-  const local =
-    (t.buildingId === 'intensiv_farm' && t.terrain === 'Acker') ||
-    (t.buildingId === 'wasserkraft' && reach(t.y) === 'Oberlauf') ||
-    (t.buildingId === 'besucherzentrum' && t.hasRiverConnection);
-  return level + Number(local);
+  return level + Number(localBonus(t));
 }
 
 export function needsMoreWater(t: TileData, volume: number) {

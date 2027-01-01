@@ -1,21 +1,25 @@
 import React from 'react';
-import { ArrowUpCircle, Pause, Play, Wrench, Trash2, Check, X } from 'lucide-react';
+import { ArrowUpCircle, Pause, Play, Wrench, Trash2, TriangleAlert, Check, X } from 'lucide-react';
 import type { GameStats, TileData } from '../types';
-import { BUILDINGS_CATALOG } from '../gameData';
+import { BALANCE, BUILDINGS_CATALOG } from '../gameData';
+import { waterFee } from '../funding';
 import {
   facility,
   maintenanceCost,
   needsMoreWater,
   operatingLevel,
-  productionBonus,
-  runningCost,
+  localBonus,
   upgradePrice,
+  damHold,
+  damRelease,
+  farmDemand,
+  filterRate,
+  polderCapacity,
   type FacilityAction,
 } from '../facilities';
-import { income, manageFacility } from '../rules';
+import { facilityBalance, income, manageFacility, quarterAccounts } from '../rules';
 import { thumbnails } from '../measures';
 import { reach } from '../rurtal';
-import { riverFlow, type River } from '../river';
 import './facility.css';
 
 const previews = new Map<string, string>();
@@ -37,19 +41,67 @@ function Model({ id, level }: { id: string; level: number }) {
   return src ? <img alt={`Modell Stufe ${level}`} width={88} height={66} src={src} /> : <ArrowUpCircle />;
 }
 
+/** Wear from which a facility asks for service, here and in the list of facilities. */
+export const WEAR_WARNING = 85;
+export const wearWarning = (wear = 0) =>
+  wear >= 100
+    ? 'Wartung fällig: nur noch Leistung von Stufe 1'
+    : wear >= WEAR_WARNING
+      ? `Wartung bald nötig: ${wear} % Verschleiß`
+      : '';
+
+const num = (n: number, digits = 2) => n.toFixed(digits).replace('.', ',');
+const signed = (n: number) => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n) + ' €';
+const at = (t: TileData, level: 1 | 2 | 3): TileData => ({ ...t, level, wear: 0 });
+
+/** What a level delivers, computed where the field changes the numbers. */
+function benefit(t: TileData, level: 1 | 2 | 3) {
+  if (t.buildingId === 'polder') return `${polderCapacity(at(t, level))} Speicherpunkte`;
+  if (t.buildingId === 'klaerwerk_upgrade') return `Filtert ${filterRate(at(t, level))} % der ankommenden Fracht`;
+  // Keeps number and unit on one line.
+  return facility(t)!.benefits[level - 1].replace(/(\d) %/g, '$1\u00a0%');
+}
+/** Name of level 3 plus what its headline does not say yet. */
+function topDetails(t: TileData) {
+  const rest = t.buildingId === 'intensiv_farm' || t.buildingId === 'dam' ? benefit(t, 3).split(' · ').slice(1, 2) : [];
+  return [facility(t)!.names[2], ...rest].join(' · ');
+}
+/** The one thing level 3 is built for. */
+function specialty(t: TileData) {
+  const top = at(t, 3);
+  switch (t.buildingId) {
+    case 'intensiv_farm': {
+      const base = farmDemand(at(t, 1), false);
+      return `Wasserbedarf −${base - farmDemand(top, false)}/${base}`;
+    }
+    case 'wasserkraft':
+      return `Durchgängigkeit +${BALANCE.continuityPerMeasure}, läuft ab ${
+        BALANCE.weather.lowWater - 20
+      } % Abfluss`;
+    case 'besucherzentrum':
+      return '+1 Forschungspunkt je Quartal';
+    case 'polder':
+      return `${polderCapacity(top)} statt ${polderCapacity(at(t, 1))} Speicherpunkte`;
+    case 'klaerwerk_upgrade':
+      return `filtert ${filterRate(top)} % statt ${filterRate(at(t, 1))} %`;
+    default:
+      return `Abgabe kostet ${damRelease(3)} statt ${damRelease(1)} Punkte, Rückhalt bis ${damHold(3)}`;
+  }
+}
+
 export type Manage = (tile: TileData, action: FacilityAction) => void;
 export function FacilityPanel({
   tile: t,
   stats,
   grid,
-  river,
+  accounts,
   strength,
   manage,
 }: {
   tile: TileData;
   stats: GameStats;
   grid: TileData[][];
-  river: River;
+  accounts: ReturnType<typeof quarterAccounts>;
   strength: number;
   manage: Manage;
 }) {
@@ -64,16 +116,23 @@ export function FacilityPanel({
   const busy = t.flooded || (dam && !!(stats.damAction || stats.surge));
   const tooFull =
     id === 'polder' && !t.paused && !busy && !manageFacility(grid, stats, t, 'toggle', strength);
-  const low = needsMoreWater(t, river[reach(t.y)].volume);
+  const low = needsMoreWater(t, accounts.river[reach(t.y)].volume);
   const earning = income[id] ?? 0;
-  const gross = (u: TileData, flow = river) =>
-    earning && !u.paused && !u.flooded && !needsMoreWater(u, flow[reach(u.y)].volume)
-      ? earning + productionBonus(u)
-      : 0;
-  const planned = { ...t, level: (level === 1 ? 2 : 3) as 2 | 3, wear: 0, paused: false };
+  const balance = facilityBalance(t, stats, accounts);
+  const planned = at(t, level === 1 ? 2 : 3);
   const projected = grid.slice();
   projected[t.y] = grid[t.y].slice();
   projected[t.y][t.x] = planned;
+  const future = level < 3 ? quarterAccounts(projected, dam ? { ...stats, damLevel: planned.level } : stats) : accounts;
+  const delta = future.recurring - accounts.recurring;
+  const quarters = Math.ceil((100 - (t.wear ?? 0)) / 5);
+  const siteFits = localBonus(t) ||
+    (id === 'polder' && t.terrain === 'Auwald') || (id === 'klaerwerk_upgrade' && t.hasRiverConnection);
+  const siteActive = !t.paused && effective > 1 && siteFits;
+  const warning = level > 1 ? wearWarning(t.wear) : '';
+  const flow = accounts.river[reach(t.y)];
+  const filtered = accounts.filtered.get(t) ?? 0;
+  const fee = dam ? waterFee(effective, stats) : 0;
   const status = t.paused
     ? 'Pausiert'
     : t.flooded
@@ -93,54 +152,135 @@ export function FacilityPanel({
         <strong>{f.names[level - 1]}</strong>
         <b>Stufe {level}/3</b>
       </div>
-      <div className="facility-strip">
-        <span>{status}</span>
-        {!!earning && <span>Ertrag {gross(t)} €</span>}
-        <span>Betrieb {runningCost(t)} € / Q</span>
-      </div>
-      {level > 1 && (
-        <>
-          <div className="facility-head">
-            <span>Verschleiß</span>
-            <b>{t.wear ?? 0} %</b>
-          </div>
-          <progress value={t.wear ?? 0} max={100} aria-label="Verschleiß" />
-          <p className="hint">
-            {effective < level
-              ? 'Bis zur Wartung gilt die Leistung von Stufe 1.'
-              : 'Wartung in ' + Math.ceil((100 - (t.wear ?? 0)) / 5) + ' Betriebsquartalen.'}
-          </p>
-        </>
+      {warning && (
+        <p className="facility-warn">
+          <TriangleAlert size={18} aria-hidden />
+          <span>{warning}</span>
+        </p>
       )}
+      <dl className="facility-figures">
+        <dt>Einnahmen</dt>
+        <dd>
+          {balance.earned + balance.grant} € / Q{balance.grant ? ` (Zuschuss ${balance.grant} €)` : ''}
+        </dd>
+        <dt>Betriebskosten</dt>
+        <dd>{balance.cost} € / Q</dd>
+        <dt>Gewinn</dt>
+        <dd>
+          <b>{signed(balance.net)} / Q</b>
+        </dd>
+        <dt>Zustand</dt>
+        <dd>
+          {status}
+          {level > 1 && ` · ${t.wear ?? 0} % Verschleiß`}
+        </dd>
+        <dt>Nächste Wartung</dt>
+        <dd>
+          {level === 1
+            ? 'keine nötig'
+            : effective < level
+              ? `jetzt · ${maintenanceCost(t)} €`
+              : `in ${quarters} ${quarters === 1 ? 'Betriebsquartal' : 'Betriebsquartalen'}`}
+        </dd>
+        {!dam && (
+          <>
+            <dt>Standortbonus</dt>
+            <dd>{siteActive ? 'aktiv' : !siteFits ? 'nein' : level === 1 ? 'ab Stufe 2' : 'ruht'}</dd>
+          </>
+        )}
+      </dl>
+      {level > 1 && <progress value={t.wear ?? 0} max={100} aria-label="Verschleiß" />}
+      {t.paused && <p>Keine laufenden Kosten oder Produktion.</p>}
+      {dam && (
+        <p className="facility-note">
+          {effective === 1
+            ? `Trinkwasser: ab Stufe 2 zahlt das Wasserwerk, solange der Stausee mindestens ${BALANCE.dam.drinking} % hält.`
+            : fee
+              ? `Trinkwasser: +${fee}\u00a0€ / Q. Stausee ${stats.reservoir}\u00a0%, gezahlt wird ab ${BALANCE.dam.drinking}\u00a0%.`
+              : `Trinkwasser: zurzeit 0 €, Stausee ${stats.reservoir} %, nötig sind ${BALANCE.dam.drinking} %.`}
+        </p>
+      )}
+      {dam && effective > 1 && <p className="hint">{effective - 1} € im Winter · 1 € je Schleusenaktion</p>}
+      {id === 'polder' && (
+        <p className="facility-note">
+          {t.paused
+            ? 'Pausiert: hält kein Wasser zurück.'
+            : !t.hasRiverConnection
+              ? 'Ohne Flussanschluss: hält kein Wasser zurück.'
+              : `Speicher ${reach(t.y)}: ${flow.stored} von ${flow.capacity} Punkten belegt. Dieser Polder stellt ${polderCapacity(t)}.`}
+        </p>
+      )}
+      {id === 'klaerwerk_upgrade' && (
+        <p className="facility-note">
+          {t.paused
+            ? 'Pausiert: filtert nichts.'
+            : filtered >= 0.05
+              ? `Dieses Quartal ${num(filtered)} Frachtpunkte herausgefiltert. Die nächsten ${BALANCE.plant.rows} Flussreihen unterhalb erholen sich.`
+              : (filtered > 0
+                  ? `Dieses Quartal nur ${num(filtered)} Frachtpunkte gefiltert, ab 0,05 wirkt die Anlage.`
+                  : accounts.plume[t.y] > 0.01
+                    ? 'Filtert selbst nichts: Eine andere Anlage oder die Aue in dieser Reihe hält die Fracht schon zurück.'
+                    : 'Filtert zurzeit nichts: Hier kommt keine Fracht an. Sie entsteht nur in der Papierfabrik im Vollbetrieb und auf intensiven Höfen flussaufwärts.') +
+                ` Solange sie wirkt, erholen sich die nächsten ${BALANCE.plant.rows} Flussreihen unterhalb.`}
+        </p>
+      )}
+      <ol className="facility-levels" aria-label="Ausbaustufen">
+        {([1, 2, 3] as const).map((step) => (
+          <li key={step} className={step === 3 ? 'top' : undefined} aria-current={step === level || undefined}>
+            <strong>{step === 3 ? `Stufe 3: ${specialty(t)}` : `Stufe ${step}: ${f.names[step - 1]}`}</strong>
+            {step === level && <b>{effective < level ? 'gebaut, ruht' : 'jetzt'}</b>}
+            <small>
+              {step === 3 ? topDetails(t) : benefit(t, step)}
+            </small>
+          </li>
+        ))}
+      </ol>
       {busy ? (
         <p>Verwaltung wieder ab dem nächsten Quartal möglich.</p>
       ) : (
         <>
           {level !== 3 && (
-            <button
-              className="rur-row facility-next"
-              disabled={price > stats.budget}
-              onClick={() => doAction('upgrade')}
-            >
-              {dam ? <ArrowUpCircle /> : <Model key={id + level} id={id} level={level + 1} />}
-              <span>
-                <strong>Ausbauen · {price} €</strong>
-                <small>
-                  {f.names[level]} · {f.benefits[level]}
-                </small>
-                <small>
-                  {earning ? 'Ertrag ' + gross(planned,riverFlow(projected,stats)) + ' € · ' : ''}Betrieb {level} € / Q
-                </small>
-              </span>
-            </button>
+            <>
+              <button
+                className="rur-row facility-next"
+                disabled={price > stats.budget}
+                onClick={() => doAction('upgrade')}
+              >
+                {dam ? <ArrowUpCircle /> : <Model key={id + level} id={id} level={level + 1} />}
+                <span>
+                  <strong>Ausbauen · {price} €</strong>
+                  <small>{f.names[level]}</small>
+                </span>
+              </button>
+              <dl className="facility-figures">
+                <dt>Investition</dt>
+                <dd>
+                  {price} €{price > stats.budget ? `, es fehlen ${price - stats.budget} €` : ''}
+                </dd>
+                <dt>Zusatznutzen</dt>
+                <dd>{benefit(t, planned.level as 2 | 3)}</dd>
+                <dt>Quartalsbilanz</dt>
+                <dd>{delta ? signed(delta) + ' / Q' : 'unverändert'}</dd>
+                <dt>Amortisation</dt>
+                <dd>
+                  {delta > 0 ? `ca. ${Math.ceil(price / delta)} Quartale` : 'nicht über die Bilanz'}
+                </dd>
+              </dl>
+            </>
           )}
-          <p>{t.paused ? 'Keine laufenden Kosten oder Produktion.' : f.benefits[effective - 1]}</p>
-          {id !== 'dam' && (
-            <p className="hint">
-              {f.site}
-              {earning ? ' · Nur der beste aktive Betrieb je Typ zählt.' : ''}
-            </p>
-          )}
+          <details className="facility-more">
+            <summary>Kosten und Standort</summary>
+            <p>Die Quartalsbilanz rechnet mit der Lage von heute: Wetter, Pegel und Fracht ändern sie.</p>
+            {dam && <p>Ausgebaut: Stufe − 1 € im Winter und 1 € je Schleusenaktion.</p>}
+            {id === 'klaerwerk_upgrade' && (
+              <p>Ab Stufe 2 wird der Betrieb erstattet, sobald mindestens 0,05 Frachtpunkte gefiltert werden.</p>
+            )}
+            {id === 'polder' && (
+              <p>50 % öffentliche Förderung. Eigenanteil: Stufe 2 1 € jedes zweite Betriebsquartal, Stufe 3 1 € / Q.</p>
+            )}
+            {!!earning && <p>Betrieb ab Stufe 2: 1 € / Q, Stufe 3: 2 € / Q. Nur der beste aktive Betrieb je Typ zählt.</p>}
+            {!dam && <p>{f.site}</p>}
+          </details>
           <div className="facility-tools">
             {level > 1 && (
               <button
@@ -148,7 +288,7 @@ export function FacilityPanel({
                 onClick={() => doAction('service')}
               >
                 <Wrench size={16} />
-                Warten · {maintenanceCost(t)} €
+                Warten · {maintenanceCost(t)} €
               </button>
             )}
             {!dam && (
@@ -168,11 +308,11 @@ export function FacilityPanel({
           {confirm && !dam && (
             <div>
               <p>
-                Für 2 € zurückbauen und das Feld neu nutzen? Alle Ausbaustufen entfallen.
+                Für 2 € zurückbauen und das Feld neu nutzen? Alle Ausbaustufen entfallen.
                 {id === 'besucherzentrum'
-                  ? ' Akzeptanz −12.'
+                  ? ' Akzeptanz −' + (t.creditedBonus ?? 12) + '.'
                   : id === 'wasserkraft'
-                    ? ' Erneuerbare −10.'
+                    ? ' Erneuerbare −' + (t.creditedBonus ?? 10) + '.'
                     : ''}
               </p>
               <div className="facility-tools">

@@ -39,8 +39,12 @@ export interface TileData {
   level?: 1 | 2 | 3;
   paused?: boolean;
   wear?: number;
+  /** Actual gain at construction, after the 100% cap. */
+  creditedBonus?: number;
   /** One-time cleanup cannot be repeated by demolishing the same treatment plant. */
   treated?: boolean;
+  /** Regional development of this field, 0 to 100. Missing = 0. */
+  growth?: number;
 }
 
 export interface BuildingType {
@@ -111,6 +115,9 @@ export interface GameStats {
   plume: number[];
   releaseBoost: number;
   damLevel?: 1 | 2 | 3;
+  /** Omitted when maintenance is manual. */
+  serviceReserve?: number;
+  region?: import('./regional').RegionalState;
   /** Whether the salmon has returned and Marlene Esser knows about it. */
   salmonHome: boolean;
   /** Remaining quarters of active Sommerdürre surcharge & low water (0/undefined = normal). */

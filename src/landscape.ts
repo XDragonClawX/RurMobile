@@ -4,6 +4,8 @@ import { nideggenCastle, reservoirProps, rurPaths } from './landmarks';
 import { church, cottage, hall, mill, stoneBridge, tank } from './buildings';
 import { drawMeasure, measureShapes, measureMesh } from './measures';
 import { drawUpgrade, visualLevel, wearBand, type VisualState } from './upgradeModels';
+import { developmentKind, developmentStage } from './development';
+import { needsMoreWater, operatingLevel } from './facilities';
 import { GROUND, reliefDisplace, reliefFragment, reliefMap, reliefVertex, type Ground } from './relief';
 import * as T from 'three';
 import { designs, type Design } from './design';
@@ -252,6 +254,14 @@ const greens = [
   ['#7fae3c', '#74a53f', '#98b944', '#88b13e', '#6c9f3c'],
   ['#bfa945', '#cfb54e', '#ab9f42', '#a59845', '#cba646'],
   ['#d6e5f0', '#e6eff6', '#cbdeec', '#d8e7f1', '#edf4f9'],
+];
+/** Radius and water height of a polder pond for each quarter of fill. */
+const POND = [
+  [0, 0],
+  [0.46, 0.06],
+  [0.64, 0.063],
+  [0.82, 0.07],
+  [0.99, 0.079],
 ];
 const leaves = [
   ['#5cb046', '#86c43c', '#a2d047', '#f7b5cb', '#fbdde6'],
@@ -526,6 +536,8 @@ export function landscape(
     spire: new T.ConeGeometry(1, 1, 4, 1, false, Math.PI / 4),
     shadow: new T.CircleGeometry(1, 12).rotateX(-Math.PI / 2),
     river: new T.CircleGeometry(1.002, 6, Math.PI / 2).rotateX(-Math.PI / 2),
+    // Lit window panes. Unshaded, so they read as light without a real lamp.
+    lamp: new T.BoxGeometry(),
     flood: new T.CircleGeometry(1, 6, Math.PI / 2).rotateX(-Math.PI / 2),
   };
   type Shape = keyof typeof shapes;
@@ -536,6 +548,36 @@ export function landscape(
   const winter = season === 3;
   const dryGrass = new T.Color('#bda469');
   const wetGrass = new T.Color('#588260');
+  const straw = new T.Color('#c9ad5c');
+  const fresh = new T.Color('#4f9a3c');
+  const lampMat = new T.MeshBasicMaterial();
+
+  // Operating states, shown in Flussatlas Premium only.
+  /** Switched on, dry and supplied: only then does anything turn or spray. */
+  const working = (t: TileData) =>
+    !t.paused &&
+    !t.flooded &&
+    !needsMoreWater(t, livingOpts?.river?.[reach(t.y)].volume ?? livingOpts?.waterLevel ?? 100);
+  /** How full the retention of the reach is, in quarters. A polder off the river stays dry. */
+  function storeStep(t: TileData) {
+    if (!t.hasRiverConnection) return 0;
+    const f = livingOpts?.river?.[reach(t.y)];
+    if (!f) return 2;
+    // A flood wave is counted at once, not only in the quarter after it.
+    return f.capacity ? Math.min(4, Math.ceil(((f.stored + f.captured) / f.capacity) * 4)) : 0;
+  }
+  /** -1 parched, 0 as usual, 1 lush. Under snow it makes no difference. */
+  const vigorOf = (t: TileData) => {
+    if (season === 3) return 0;
+    if (livingOpts?.drought) return t.moisture > 70 ? 0 : -1;
+    return t.moisture < 30 ? -1 : t.moisture > 70 ? 1 : 0;
+  };
+  /** Windows glow in winter and under storm clouds. */
+  const lit = () => season === 3 || !!livingOpts?.storm;
+  const hasWindows = (t: TileData) =>
+    t.buildingId === 'besucherzentrum' ||
+    t.buildingId === 'factory' ||
+    (!t.buildingId && (t.terrain === 'Siedlung' || !!placeAt(t.x, t.y)?.works));
   /** Everything on a tile. It depends on nothing but the tile, its neighbours and the mode of the factory. */
   function describe(t: TileData, look: string): Plot {
     const [cx, cz] = center(t.x, t.y),
@@ -643,6 +685,20 @@ export function landscape(
         );
       }
     }
+    const glowing = premium && !t.flooded && lit();
+    /** A warm pane in the turned and scaled frame of one house, just in front of its glass. */
+    function pane(x: number, z: number, s: number, yaw: number, dx: number, y: number, dz: number, w: number, h: number, d: number) {
+      const c = Math.cos(yaw),
+        n = Math.sin(yaw);
+      add('lamp', '#ffd47d', x + s * (dx * c + dz * n), s * y, z + s * (dz * c - dx * n), w * s, h * s, d * s, yaw);
+    }
+    function lamps(x: number, z: number, s: number, yaw: number) {
+      if (!glowing) return;
+      for (const dx of [-0.103, 0.103]) pane(x, z, s, yaw, dx, 0.155, 0.2265, 0.04, 0.064, 0.004);
+      pane(x, z, s, yaw, 0.1795, 0.16, (t.x + t.y) % 2 ? -0.11 : 0.1, 0.004, 0.07, 0.06);
+    }
+    /** Houses on this tile, for the solar roofs of a grown town. */
+    const homes: { x: number; z: number; s: number; yaw: number }[] = [];
     function house(x: number, z: number, s: number, yaw: number, tower = false) {
       const wall = pick(premium ? ['#efdfc3', '#e3cda9', '#f3eddb'] : ['#fff1c6', '#ffe2ac', '#f7f3dc']);
       const roof = winter ? '#e4f0f3' : pick(theme.roofs);
@@ -653,11 +709,17 @@ export function landscape(
         add('spire', '#334b63', spire.x, 0.94 * s, spire.z, 0.172 * s, 0.46 * s, 0.172 * s, yaw);
         add('stem', theme.rim, spire.x, 1.19 * s, spire.z, 0.008 * s, 0.1 * s, 0.008 * s);
         add('box', theme.rim, spire.x, 1.2 * s, spire.z, 0.05 * s, 0.01 * s, 0.01 * s, yaw);
-      } else cottage(add, { ...look, framed: detail() < 0.45, dormer: s > 0.8 && detail() < 0.5 });
+      } else {
+        cottage(add, { ...look, framed: detail() < 0.45, dormer: s > 0.8 && detail() < 0.5 });
+        homes.push({ x, z, s, yaw });
+        lamps(x, z, s, yaw);
+      }
     }
     function factory() {
       shade(0, 0, 0.49);
       mill(add, !compact, premium);
+      // Behind the window bars of the two outer halls.
+      if (glowing) for (const x of [-0.29, 0.29]) add('lamp', '#ffd47d', x, 0.215, 0.3595, 0.17, 0.095, 0.002);
     }
     const id = t.buildingId;
     const wet = t.terrain === 'Water';
@@ -667,7 +729,11 @@ export function landscape(
     const town = t.terrain === 'Siedlung';
     const industry = t.terrain === 'Gewerbe';
     const crops = premium ? palette.crops : climate.crops;
-    const crop = crops[(t.x * 7 + t.y * 3) % crops.length];
+    // Meadows and fields turn straw-coloured when parched and deeper green when well supplied.
+    const vigor = premium && !wet && !town && !industry && !forest ? vigorOf(t) : 0;
+    const tone = (paint: string) =>
+      vigor ? '#' + mix(paint).lerp(vigor < 0 ? straw : fresh, vigor < 0 ? 0.45 : 0.3).getHexString() : paint;
+    const crop = crops[(t.x * 7 + t.y * 3) % crops.length].map(tone) as [string, string];
     // Ground around buildings stays level: a negative height only shapes its light.
     const soil: Ground = forest ? 'forest' : town ? 'town' : industry ? 'yard' : 'meadow';
     const raised =
@@ -713,7 +779,7 @@ export function landscape(
               : '#aab76f'
             : field
               ? crop[1]
-              : pick(ownSpring ? theme.grass : greens[season]);
+              : tone(pick(ownSpring ? theme.grass : greens[season]));
       const depth = h + 0.5;
       add('hex', theme.soil[0], 0, -(depth + 0.14) / 2, 0, 1, depth - 0.14, 1);
       add('hex', theme.soil[1], 0, -0.1175, 0, 0.999, 0.045, 0.999);
@@ -742,10 +808,26 @@ export function landscape(
           : [field || town || industry || id ? 0 : theme.relief];
       }
     }
+    let mirror = 1;
+    /** Bays of the works halls, for their solar roofs. */
+    const bayRoofs: { x: number; height: number }[] = [];
     if (id && id !== 'factory' && id !== 'dam') {
       const state: VisualState = t;
-      drawMeasure(id, add, wet, winter, premium && !state.paused);
-      if (premium) drawUpgrade(id, add, state);
+      // The crop rows of the farm model ripen or wither with the field around them.
+      const draw: typeof add =
+        vigor && id === 'intensiv_farm'
+          ? (shape, paint, ...at) => add(shape, paint === '#cd8c30' || paint === '#f8cb53' ? tone(paint) : paint, ...at)
+          : add;
+      // A premium polder has a dry bed even when paused: its water follows the storage.
+      drawMeasure(id, draw, wet, winter, premium && (!state.paused || id === 'polder'));
+      if (premium) {
+        drawUpgrade(id, add, state);
+        if (id === 'polder') polderBed(state.paused === true);
+        if (id === 'besucherzentrum' && !state.paused) {
+          lamps(-0.13, 0.06, 1.28, 0.42);
+          lamps(0.4, -0.22, 1, -0.3);
+        }
+      }
     }
     else if (forest && (!town || restored) && (!id || restored)) {
       const count = 8 + Math.floor(detail() * 4);
@@ -756,7 +838,7 @@ export function landscape(
       }
     } else if (id === 'factory' || (!id && placeAt(t.x, t.y)?.works)) factory();
     else if (town && !id) {
-      const mirror = premium && variation() < 0.5 ? -1 : 1;
+      mirror = premium && variation() < 0.5 ? -1 : 1;
       const turn = premium ? (variation() - 0.5) * 0.63 : 0;
       const spire = !premium || placeAt(t.x, t.y)?.major || variation() > 0.55;
       house(0, -0.23, premium ? 1.01 + variation() * 0.25 : 1.22, 0.42 + turn, spire);
@@ -767,7 +849,8 @@ export function landscape(
       tree(0.46 * mirror, -0.32, 0.8);
     } else if (!id && industry) {
       shade(0, 0, 0.47);
-      add('box', '#c4b897', 0, 0.015, 0, 1.08, 0.03, 0.87);
+      // A developed yard is planted up rather than bare.
+      add('box', premium && developmentStage(t) ? '#a9b47f' : '#c4b897', 0, 0.015, 0, 1.08, 0.03, 0.87);
       const side = detail() < 0.5 ? -1 : 1;
       const roof = pick(['#70838c', '#546c78', '#806c64']);
       const wall = pick(['#b98058', '#d4c6a9', '#dddac8']);
@@ -777,6 +860,7 @@ export function landscape(
         shade(x, -0.02, 0.26, 0.03);
         const height = 0.23 + detail() * 0.19;
         hall(add, x, height, wall, roof, !compact);
+        bayRoofs.push({ x, height });
       }
       if (bays === 2)
         for (const z of [-0.21, 0.04]) {
@@ -816,7 +900,7 @@ export function landscape(
           const height = 0.055 + detail() * 0.068;
           add(
             'fir',
-            winter ? '#a0a997' : blade ? '#739a39' : '#57883d',
+            winter ? '#a0a997' : tone(blade ? '#739a39' : '#57883d'),
             x + blade * 0.029,
             y + height * 0.4,
             z,
@@ -833,6 +917,7 @@ export function landscape(
         }
       }
     }
+    if (premium && developmentStage(t)) develop(developmentStage(t));
     if (t.flooded && !wet) add('flood', '#fff', 0, .083, 0, 1, 1, 1);
     // Shingle, reeds and a pale foam line follow only edges facing water.
     if (!wet)
@@ -873,11 +958,202 @@ export function landscape(
         }
       }
     return { tile: t, look, pieces, shades };
+
+    /** The pond of a premium polder: cracked ground when empty; a paused one keeps still water. */
+    function polderBed(still: boolean) {
+      const step = storeStep(t);
+      if (!step) {
+        add('disk', '#d6c498', 0, 0.056, 0, 0.56, 0.006, 0.49);
+        // A connected web of cracks: single strokes would read as sticks lying about.
+        const web = [
+          [-0.46, -0.02, -0.22, 0.05],
+          [-0.22, 0.05, -0.08, -0.13],
+          [-0.08, -0.13, 0.17, -0.1],
+          [0.17, -0.1, 0.27, -0.31],
+          [0.17, -0.1, 0.24, 0.12],
+          [0.24, 0.12, 0.48, 0.14],
+          [0.24, 0.12, 0.06, 0.24],
+          [0.06, 0.24, -0.19, 0.22],
+          [-0.22, 0.05, -0.19, 0.22],
+          [-0.19, 0.22, -0.3, 0.38],
+          [-0.08, -0.13, -0.18, -0.34],
+          [0.06, 0.24, 0.12, 0.4],
+        ];
+        for (const [ax, az, bx, bz] of web)
+          add('box', '#937c52', (ax + bx) / 2, 0.061, (az + bz) / 2, Math.hypot(bx - ax, bz - az), 0.004, 0.013, Math.atan2(az - bz, bx - ax));
+      } else if (still) {
+        const [r, y] = POND[step];
+        add('disk', '#37a7bc', 0, y - 0.008, 0, 0.62 * r, 0.016, 0.54 * r);
+      }
+    }
+
+    /**
+     * What a field grows into. Each stage adds to the one before and stays at a dozen or so
+     * small pieces. It draws no random numbers, so an undeveloped tile looks as it always did.
+     */
+    function develop(stage: number) {
+      const kind = developmentKind(t);
+      const green = winter ? '#dfe9ea' : season === 2 ? '#8f8a3a' : '#5f9a3e';
+      const blossom = winter ? '#eef4f4' : season === 2 ? '#e8a838' : '#ffe27a';
+      function shrub(x: number, y: number, z: number, r: number, paint = green) {
+        add('round', paint, x, y + r * 0.8, z, r, r, r);
+      }
+      function smallTree(x: number, y: number, z: number, s: number) {
+        add('stem', '#815134', x, y + 0.15 * s, z, 0.035 * s, 0.3 * s, 0.035 * s);
+        add('round', leaves[season][1], x, y + 0.37 * s, z, 0.17 * s, 0.2 * s, 0.17 * s);
+      }
+      function solar(x: number, y: number, z: number, w: number, d: number, yaw = 0, roll = 0) {
+        add('box', '#234e7e', x, y, z, w, 0.014, d, yaw, roll);
+      }
+      if (kind === 'town') {
+        /** A small new house of five parts, against sixty for the old cottages. */
+        const hut = (x: number, z: number, s: number, yaw: number) => {
+          const c = Math.cos(yaw),
+            n = Math.sin(yaw),
+            roof = winter ? '#e4f0f3' : theme.roofs[(t.x + t.y) % theme.roofs.length];
+          add('box', '#f3eddb', x, 0.14 * s, z, 0.34 * s, 0.28 * s, 0.36 * s, yaw);
+          add('box', '#f3eddb', x, 0.28 * s, z, 0.23 * s, 0.23 * s, 0.358 * s, yaw, Math.PI / 4);
+          for (const side of [-1, 1])
+            add('box', roof, x + 0.1 * side * s * c, 0.36 * s, z - 0.1 * side * s * n, 0.295 * s, 0.042 * s, 0.43 * s, yaw, (-side * Math.PI) / 4);
+          homes.push({ x, z, s, yaw });
+          if (glowing) pane(x, z, s, yaw, 0, 0.14, 0.182, 0.09, 0.09, 0.004);
+        };
+        hut(-0.54 * mirror, -0.27, 0.7, 0.5 * mirror);
+        // A fenced kitchen garden at the southern edge.
+        add('box', winter ? '#e6eef0' : '#8a6a45', 0.25 * mirror, 0.025, 0.63, 0.25, 0.03, 0.16);
+        for (const dx of [-0.065, 0.065]) shrub(0.25 * mirror + dx, 0.035, 0.63, 0.05, dx < 0 ? green : blossom);
+        if (stage >= 2) hut(-0.4 * mirror, 0.52, 0.62, -0.3 * mirror);
+        if (stage >= 3)
+          for (const home of homes.slice(-3)) {
+            // On the roof slope that faces the viewer.
+            const side = home.yaw > 0 ? -1 : 1,
+              out = 0.122 * side * home.s;
+            solar(
+              home.x + out * Math.cos(home.yaw),
+              0.383 * home.s,
+              home.z - out * Math.sin(home.yaw),
+              0.2 * home.s,
+              0.3 * home.s,
+              home.yaw,
+              (-side * Math.PI) / 4,
+            );
+          }
+      } else if (kind === 'industry') {
+        for (const x of [-0.65, 0.65]) for (const z of [-0.2, 0.17]) shrub(x, 0, z, 0.095);
+        if (placeAt(t.x, t.y)?.works) return;
+        if (stage >= 2)
+          for (const { x, height } of bayRoofs.slice(0, 2))
+            for (const z of [-0.19, 0.06]) solar(x + 0.02, height + 0.094, z, 0.22, 0.17, 0, -0.12);
+        if (stage >= 3) {
+          add('box', '#eef0e6', 0, 0.095, 0.57, 0.52, 0.17, 0.2);
+          add('box', winter ? '#edf6f2' : '#6f9e47', 0, 0.197, 0.57, 0.56, 0.035, 0.23);
+          add('box', '#7fc3d1', 0, 0.095, 0.672, 0.46, 0.075, 0.008);
+          if (glowing) add('lamp', '#ffd47d', 0.1, 0.095, 0.678, 0.14, 0.055, 0.002);
+        }
+      } else if (kind === 'nature') {
+        // On open water only reed beds along the edges; on land the grove grows denser too.
+        function reeds(x: number, z: number) {
+          for (let i = -1; i <= 1; i++)
+            add('fir', winter ? '#b8ab86' : i ? '#86a343' : '#5a8a45', x + i * 0.05, 0.11, z + Math.abs(i) * 0.03, 0.035, 0.24 - Math.abs(i) * 0.05, 0.035, 0, -i * 0.18);
+        }
+        function flowers(x: number, z: number) {
+          add('fir', winter ? '#a0a997' : '#739a39', x, 0.05, z, 0.07, 0.1, 0.07);
+          shrub(x + 0.035, 0.06, z + 0.03, 0.04, winter ? '#eef4f4' : '#fff6dc');
+          shrub(x - 0.05, 0.035, z - 0.01, 0.034, blossom);
+        }
+        reeds(0.58, 0.38);
+        if (wet) {
+          if (stage >= 2) reeds(-0.62, 0.3);
+          if (stage >= 3) reeds(0.1, -0.74);
+          return;
+        }
+        flowers(-0.62, 0.32);
+        flowers(0.02, 0.74);
+        if (stage >= 2) {
+          smallTree(-0.38, 0, -0.66, 1.25);
+          reeds(-0.66, -0.22);
+        }
+        if (stage >= 3) {
+          smallTree(0.4, 0, -0.64, 1.5);
+          smallTree(0.66, 0, -0.2, 1.05);
+        }
+      } else if (kind === 'leisure') {
+        // Everything leads towards the water.
+        let a = Math.PI / 2;
+        for (let i = 0; i < 6; i++) {
+          const angle = (i * Math.PI) / 3;
+          const row = t.y + Math.round(Math.sin(angle));
+          if (grid[row]?.[Math.round((cx + Math.cos(angle) * W) / W - (row % 2) / 2)]?.terrain !== 'Water') continue;
+          a = angle;
+          break;
+        }
+        const at = (r: number, side: number) => {
+          const x = Math.cos(a) * r - Math.sin(a) * side,
+            z = Math.sin(a) * r + Math.cos(a) * side;
+          return [x, z, lift(x, z)] as const;
+        };
+        const path = winter ? '#d9dcd2' : '#d2bd8c';
+        for (const r of [0.2, 0.4, 0.6]) {
+          const [x, z, y] = at(r, 0);
+          add('box', path, x, y + 0.018, z, 0.22, 0.03, 0.11, -a);
+        }
+        {
+          const [x, z, y] = at(0.36, 0.15);
+          add('box', '#865337', x, y + 0.06, z, 0.17, 0.025, 0.06, -a);
+          const [bx, bz] = at(0.36, 0.185);
+          add('box', '#6b412b', bx, y + 0.1, bz, 0.17, 0.06, 0.018, -a);
+        }
+        if (stage >= 2)
+          for (const [r, side, paint] of [
+            [0.33, -0.25, '#de5d2f'],
+            [0.57, -0.23, '#2c8fa8'],
+          ] as const) {
+            const [x, z, y] = at(r, side);
+            add('stem', '#f3eddb', x, y + 0.11, z, 0.012, 0.22, 0.012);
+            // Folded away in winter.
+            add('fir', paint, x, y + (winter ? 0.17 : 0.23), z, winter ? 0.035 : 0.12, winter ? 0.12 : 0.065, winter ? 0.035 : 0.12);
+          }
+        if (stage >= 3) {
+          const [x, z, y] = at(0.46, 0.3);
+          add('box', '#f3eddb', x, y + 0.075, z, 0.17, 0.15, 0.14, -a);
+          add('box', winter ? '#e4f0f3' : '#c35138', x, y + 0.17, z, 0.22, 0.04, 0.19, -a);
+          // The jetty reaches from the level rim out over the edge.
+          const [jx, jz] = at(0.86, 0);
+          add('box', '#a8774d', jx, 0.035, jz, 0.34, 0.03, 0.13, -a);
+          for (const side of [-0.055, 0.055]) {
+            const [px, pz] = at(1.0, side);
+            add('box', '#6b412b', px, (0.06 - h) / 2, pz, 0.028, h + 0.06, 0.028);
+          }
+        }
+      } else if (kind === 'farm') {
+        // Margin, hedge and orchard keep to three edges, turned per field so that no pattern runs across the valley.
+        const turn = (((t.x * 3 + t.y * 5) % 6) * Math.PI) / 3;
+        const edge = (a: number, side: number, r = 0.76) =>
+          [Math.cos(a) * r - Math.sin(a) * side, Math.sin(a) * r + Math.cos(a) * side] as const;
+        const south = (2 * Math.PI) / 3 + turn;
+        const [mx, mz] = edge(south, 0);
+        add('box', green, mx, 0.045, mz, 0.72, 0.05, 0.1, -south - Math.PI / 2);
+        for (let i = 0; i < 4; i++) {
+          const [x, z] = edge(south, (i - 1.5) * 0.17);
+          shrub(x, 0.06, z, 0.036, winter ? '#eef4f4' : i % 2 ? '#f4785c' : '#fff6dc');
+        }
+        if (stage >= 2)
+          for (let i = 0; i < 4; i++) {
+            const [x, z] = edge(turn - Math.PI / 3, (i - 1.5) * 0.17, 0.78);
+            shrub(x, 0.02, z, 0.095, winter ? '#c9d6d1' : '#3f7a39');
+          }
+        if (stage >= 3)
+          for (const side of [-0.22, 0.2]) {
+            const [x, z] = edge(turn + Math.PI, side, 0.72);
+            smallTree(x, 0.02, z, 0.95);
+          }
+      }
+    }
   }
   function assemble(shape: Shape, part: Piece[]) {
     const geometry: T.BufferGeometry = shapes[shape];
     const material =
-      shape === 'flood' ? floodWater : shape === 'river'
+      shape === 'flood' ? floodWater : shape === 'lamp' ? lampMat : shape === 'river'
         ? water
         : shape === 'shadow'
           ? contact
@@ -919,7 +1195,8 @@ export function landscape(
       batch.setMatrixAt(i, matrix);
       if (shape !== 'river') batch.setColorAt(i, color);
     });
-    batch.castShadow = batch.receiveShadow = shape !== 'river' && shape !== 'flood' && shape !== 'shadow';
+    batch.castShadow = batch.receiveShadow =
+      shape !== 'river' && shape !== 'flood' && shape !== 'shadow' && shape !== 'lamp';
     if (premium) {
       batch.computeBoundingBox();
       // Shader relief can lift a meadow by up to 0.21 world units.
@@ -973,6 +1250,13 @@ export function landscape(
       t.buildingId === 'factory' && mode,
       premium && (t.terrain === 'Water' ? t.wrrl_quality : t.moisture),
       t.terrain === 'Water' && waterDrop,
+      premium && developmentStage(t),
+      premium && t.terrain !== 'Water' && vigorOf(t),
+      premium && hasWindows(t) && lit(),
+      // The living layer is renewed with the tile, so its operating state belongs here too.
+      premium && !!t.buildingId && working(t),
+      premium && !!t.buildingId && operatingLevel(t),
+      premium && t.buildingId === 'polder' && storeStep(t),
     ].join();
   const plots = grid.flat().map((t) => describe(t, lookOf(t)));
   fill();
@@ -1182,7 +1466,7 @@ export function landscape(
       phase: number;
       speed: number;
     }[] = [];
-    const basinWaters: { mesh: T.Mesh; baseY: number; baseScale: number; phase: number }[] = [];
+    const basinWaters: { mesh: T.Mesh; baseY: number; baseScale: number; squash: number; phase: number }[] = [];
     const riverEddies: {
       mesh: T.Mesh;
       mat: T.MeshBasicMaterial;
@@ -1305,6 +1589,24 @@ export function landscape(
         phase: i * 1.47,
       });
     }
+
+    // Birds settle over fully grown nature sites, a handful in the whole valley.
+    const grown = grid.flat().filter((t) => developmentKind(t) === 'nature' && developmentStage(t) === 3);
+    grown.slice(0, compact ? 3 : 6).forEach((t, i) => {
+      const [x, z] = center(t.x, t.y);
+      for (let k = 0; k < (compact ? 1 : 2); k++) {
+        const bird = new T.Group();
+        const left = new T.Mesh(wingGeo, swallowMat);
+        left.position.set(-0.08, 0, 0);
+        const right = new T.Mesh(wingGeo, swallowMat);
+        right.position.set(0.08, 0, 0);
+        bird.add(new T.Mesh(bodyGeo, swallowMat), left, right);
+        bird.scale.setScalar(0.8);
+        living.add(bird);
+        const speed = 0.7 + k * 0.15;
+        birds.push({ group: bird, left, right, cx: x, cz: z, rx: 0.55, rz: 0.42, y: level(t) + 0.85 + k * 0.16, speed, phase: i + k * 2.6 });
+      }
+    });
 
     // 3. Expanding fish / salmon ripple rings on healthy river tiles and fish measures.
     const rippleTiles = waterTiles
@@ -1676,7 +1978,7 @@ export function landscape(
         }
         millWheel.position.set(fx - 0.56, fh + 0.1, fz + 0.02);
         living.add(millWheel);
-        const speed = mode === 'Vollbetrieb' ? 1.55 : mode === 'Umrüstung' ? 0.75 : 0;
+        const speed = ft.flooded ? 0 : mode === 'Vollbetrieb' ? 1.55 : mode === 'Umrüstung' ? 0.75 : 0;
         wheels.push({ group: millWheel, speed, phase: 0.2 });
         if (speed > 0) {
           for (let k = 0; k < 2; k++) {
@@ -1841,7 +2143,8 @@ export function landscape(
         hub.scale.setScalar(0.086);
         rotor.add(hub);
         living.add(rotor);
-        turbines.push({ rotor, speed: (1.3 + (idx % 3) * 0.2) * windSeasonMul, phase: seed });
+        const speed = t.flooded ? 0 : (1.3 + (idx % 3) * 0.2) * windSeasonMul;
+        turbines.push({ rotor, speed, phase: seed });
       } else if (bid === 'wasserkraft') {
         const [wx, wy, wz] = [0.4, 0.3, 0.1];
         const wheel = new T.Group();
@@ -1869,8 +2172,11 @@ export function landscape(
           wheel.add(paddle);
         }
         living.add(wheel);
-        wheels.push({ group: wheel, speed: 1.25 + (idx % 2) * 0.25, phase: seed });
-        for (let k = 0; k < (compact ? 2 : 3); k++) {
+        // A dry or flooded plant stands; a better turbine runs a little faster.
+        const runs = working(t);
+        const speed = runs ? (1.25 + (idx % 2) * 0.25) * (1 + 0.15 * (operatingLevel(t) - 1)) : 0;
+        wheels.push({ group: wheel, speed, phase: seed });
+        for (let k = 0; runs && k < (compact ? 2 : 3); k++) {
           const smat = new T.MeshBasicMaterial({
             color: '#eafaff',
             transparent: true,
@@ -1914,9 +2220,17 @@ export function landscape(
           living.add(arm);
           scrapers.push({
             group: arm,
-            speed: (0.28 + k * 0.06) * (k === 1 ? -1 : 1),
+            speed: t.flooded ? 0 : (0.28 + k * 0.06) * (k === 1 ? -1 : 1),
             phase: seed + ox * 3,
           });
+          // A slow ring spreading from the inlet shows the water moving. Phones get one basin.
+          if (t.flooded || (compact && k !== 2)) return;
+          const mat = new T.MeshBasicMaterial({ color: '#e4fbff', transparent: true, opacity: 0, depthWrite: false });
+          livingDisposables.push(mat);
+          const ring = new T.Mesh(eddyGeo, mat);
+          ring.position.set(bx + ox, bh + 0.271, bz + oz);
+          living.add(ring);
+          riverEddies.push({ mesh: ring, mat, phase: 0.4 + k * 0.23, speed: 0.3, maxScale: 1.6, peakOpacity: 0.65 });
         });
         // Downstream purification ribbon clearing nearby river tiles.
         const downstream = allTiles
@@ -2224,17 +2538,21 @@ export function landscape(
           grazingCows.push({ head: headPivot, body, phase: seed + k * 2.3, speed: 0.72 + k * 0.18 });
         });
       } else if (bid === 'intensiv_farm') {
-        if (season === 1) {
-          // Summer irrigation sprinkler jets curving out over the crops.
-          for (let k = 0; k < (compact ? 4 : 6); k++) {
+        if (season === 1 || drought) {
+          // Irrigation jets curving out over the crops, far fewer once the farm drips.
+          const drip = operatingLevel(t) >= 3;
+          const jets = working(t) ? (drip ? (compact ? 1 : 3) : compact ? 3 : 6) : 0;
+          for (let k = 0; k < jets; k++) {
             const smat = new T.MeshBasicMaterial({
-              color: '#dcf5ff',
+              color: '#c4ecff',
               transparent: true,
               opacity: 0,
               depthWrite: false,
             });
             livingDisposables.push(smat);
             const drop = new T.Mesh(dropGeo, smat);
+            // Large enough to read against ripe, pale crops.
+            drop.scale.setScalar(1.4);
             living.add(drop);
             sprinklers.push({
               mesh: drop,
@@ -2242,7 +2560,7 @@ export function landscape(
               bx: bx - 0.25,
               by: bh + 0.14,
               bz: bz + 0.1,
-              angle: (k * Math.PI * 2) / (compact ? 4 : 6),
+              angle: (k * Math.PI * 2) / jets,
               phase: (seed + k * 0.19) % 1,
             });
           }
@@ -2337,20 +2655,22 @@ export function landscape(
           }
         });
       } else if (bid === 'polder' || bid === 'regenbecken') {
-        const droughtDip = drought ? 0.022 : 0;
-        const wetLevel = Math.max(
-          0.024,
-          (season === 0 || season === 2 ? 0.072 : season === 3 ? 0.058 : 0.036) - droughtDip,
-        );
+        // Never below the bed, whose top lies at 0.055: a low pond is narrower instead.
+        const wetLevel = drought ? 0.06 : season === 0 || season === 2 ? 0.072 : season === 3 ? 0.066 : 0.062;
         const wScale = Math.max(
           0.56,
           (season === 0 || season === 2 ? 0.99 : season === 3 ? 0.92 : 0.78) - (drought ? 0.18 : 0),
         );
+        // A polder is as full as the storage of its reach; the drought only matters to the rain basin.
+        const step = bid === 'polder' ? storeStep(t) : -1;
+        if (!step) return;
+        const [scale, y] = step > 0 ? POND[step] : [wScale, wetLevel];
         const waterDisk = new T.Mesh(basinGeo, basinMat);
-        waterDisk.position.set(bx, bh + wetLevel, bz);
-        waterDisk.scale.setScalar(wScale);
+        waterDisk.position.set(bx, bh + y, bz);
+        const squash = step > 0 ? 0.88 : 1;
+        waterDisk.scale.set(scale, scale, scale * squash);
         living.add(waterDisk);
-        basinWaters.push({ mesh: waterDisk, baseY: bh + wetLevel, baseScale: wScale, phase: seed });
+        basinWaters.push({ mesh: waterDisk, baseY: bh + y, baseScale: scale, squash, phase: seed });
         // Flood attenuation wave rings inside retention basins.
         const wMat = new T.MeshBasicMaterial({
           color: '#b8f8ff',
@@ -2360,14 +2680,14 @@ export function landscape(
         });
         livingDisposables.push(wMat);
         const wMesh = new T.Mesh(eddyGeo, wMat);
-        wMesh.position.set(bx, bh + wetLevel + 0.008, bz);
+        wMesh.position.set(bx, bh + y + 0.008, bz);
         living.add(wMesh);
         riverEddies.push({
           mesh: wMesh,
           mat: wMat,
           phase: seed % 1,
           speed: 0.34,
-          maxScale: 5.2,
+          maxScale: step > 0 ? 5.2 * scale : 5.2,
           peakOpacity: 0.48,
         });
         // Overflow foam plume on regenbecken in wet seasons.
@@ -2918,8 +3238,9 @@ export function landscape(
       }
       for (const bw of basinWaters) {
         const wave = Math.sin(seconds * 1.4 + bw.phase);
-        bw.mesh.position.y = bw.baseY + wave * 0.008;
+        bw.mesh.position.y = bw.baseY + wave * 0.003;
         bw.mesh.scale.setScalar(bw.baseScale * (1 + wave * 0.025));
+        bw.mesh.scale.z *= bw.squash;
       }
       for (const ed of riverEddies) {
         const t = (seconds * ed.speed + ed.phase) % 1;
@@ -3179,6 +3500,7 @@ export function landscape(
       contact.dispose();
       fieldMap?.texture.dispose();
       floodWater.dispose();
+      lampMat.dispose();
       water.dispose();
     },
   };

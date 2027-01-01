@@ -20,9 +20,15 @@ import {
   type Goals,
 } from './gameData';
 import { center, COLS, DAM, FACTORY, isDam, isLake, PLACES, reach, riverAt, ROWS, terrainAt } from './rurtal';
-import { ageFacility, damRelease, facility, maintenanceCost, needsMoreWater, operatingLevel,
+import { ageFacility, damBoost, damRelease, facility, maintenanceCost, needsMoreWater, operatingLevel,
   productionBonus, runningCost, upgradePrice, type FacilityAction } from './facilities';
 import { emptyStores, floodEffect, inundated, nextStores, reaches, riverFlow, transport, type River } from './river';
+import { assessContract } from './regional';
+import { developmentKind, developmentStage, grow, quarterOf, regionalDevelopment } from './development';
+import { natureFunding, natureWork, waterFee } from './funding';
+
+/** Water quality for the third star. The hardest level asks for less than a clean river. */
+export const starWater = (difficulty: Difficulty) => DIFFICULTIES[difficulty].starWater ?? BALANCE.stars.three.water;
 
 export const LAST_YEAR = BALANCE.stages[BALANCE.stages.length - 1].year;
 /** What decides the game at the end of the last stage. */
@@ -147,13 +153,13 @@ const count = (grid: TileData[][], ...ids: string[]) =>
 /** What one more measure of this kind would earn per quarter. */
 export const extraIncome = (grid: TileData[][], id: string) =>
   count(grid, id) < BALANCE.earningCopies ? (income[id] ?? 0) : 0;
-export function facilityAccounts(grid: TileData[][]) {
+export function facilityAccounts(grid: TileData[][], stats: GameStats = initialStats()) {
   const best = new Map<string,number>();
   let upkeep = 0, research = 0;
   for (const row of grid) for (const t of row) {
     const id = t.buildingId;
     if (!id || t.paused) continue;
-    upkeep += runningCost(t);
+    upkeep += runningCost(t, stats);
     if (income[id]) best.set(id,Math.max(best.get(id) ?? 0, income[id]+productionBonus(t)));
     if (id==='besucherzentrum' && operatingLevel(t)===3 && !t.flooded) research = 1;
   }
@@ -186,14 +192,16 @@ export function manageFacility(grid:TileData[][],stats:GameStats,tile:TileData,a
   } else {
     cost=2;
     const id=t.buildingId!;
-    state.citizenAcceptance=percent(state.citizenAcceptance-(acceptance[id]??0));
-    state.renewableEnergy=percent(state.renewableEnergy-(energy[id]??0));
+    if (acceptance[id]) state.citizenAcceptance=percent(state.citizenAcceptance-(t.creditedBonus ?? acceptance[id]));
+    if (energy[id]) state.renewableEnergy=percent(state.renewableEnergy-(t.creditedBonus ?? energy[id]));
+    delete next.creditedBonus;
     if (id==='klaerwerk_upgrade') next.treated=true;
     if (id==='polder') {
       const [cx,cz]=center(x,y);
       next.flood_risk=(t.impound??0)>=35 || Math.abs(riverAt(cx,cz))>=4.2 ? 'Niedrig':'Mittel';
     }
     next.buildingId=null;
+    delete next.growth;
     delete next.level;
     delete next.wear;
     delete next.paused;
@@ -295,7 +303,7 @@ export function starCount(grid: TileData[][], stats: GameStats, quests: Quest[])
   const { two, three } = BALANCE.stars;
   if (!goalsMet(grid, stats.citizenAcceptance)) return 0;
   if (!stats.stages.every(Boolean) || questsDone(quests) < two.quests) return 1;
-  return questsDone(quests) >= three.quests && waterScore(grid) >= three.water ? 3 : 2;
+  return questsDone(quests) >= three.quests && waterScore(grid) >= starWater(stats.difficulty) ? 3 : 2;
 }
 
 export const fundingReward = (card: ActionCard) => BALANCE.fundingBase + card.strength;
@@ -469,7 +477,7 @@ export type DamAction = NonNullable<GameStats['damAction']>;
 export function operateDam(stats: GameStats, action: DamAction): GameStats {
   if (stats.damAction) return stats;
   if (action === 'release') {
-    const { boost } = BALANCE.dam;
+    const boost = damBoost(stats.damLevel);
     const release = damRelease(stats.damLevel);
     if (!stats.droughtRounds || stats.reservoir < release) return stats;
     const gain = Math.min(boost, 100 - (stats.waterLevel ?? 100));
@@ -510,7 +518,8 @@ export function riverLosses(grid: TileData[][], stats: GameStats, river: River) 
   let homes = 0, industry = 0, crops = 0, habitat = 0, flooded = 0;
   const lost = new Set<string>();
   const producers = new Map<string,number>();
-  const operating = new Map<string,number>();
+  const operating = new Map<string,TileData>();
+  const earningsOf = (t?: TileData) => t ? income[t.buildingId!] + productionBonus(t) : 0;
   let shortage = 0;
   for (const row of grid) for (const t of row) {
     const id = t.buildingId;
@@ -528,11 +537,11 @@ export function riverLosses(grid: TileData[][], stats: GameStats, river: River) 
     producers.set(id,Math.max(producers.get(id)??0,earnings));
     const dry = needsMoreWater(t,volume);
     if (dry) lost.add(id);
-    if (!t.flooded && !dry) operating.set(id,Math.max(operating.get(id)??0,earnings));
+    if (!t.flooded && !dry && earnings > earningsOf(operating.get(id))) operating.set(id,t);
   }
   let business = 0;
   for (const [id,gross] of producers) {
-    const loss=gross-(operating.get(id)??0);
+    const loss=gross-earningsOf(operating.get(id));
     if (lost.has(id)) shortage += loss;
     else business += loss;
   }
@@ -543,38 +552,68 @@ export function riverLosses(grid: TileData[][], stats: GameStats, river: River) 
   const repairs = Math.ceil(Math.min(10, homes / 2) * scale);
   const production = Math.ceil(Math.min(8, industry / 2 + crops / 3) * scale) + business;
   const acceptance = Math.ceil(Math.min(8, homes / 3) * scale);
-  return { flooded, habitat, repairs, production, shortage, acceptance, cost: repairs + production + shortage };
+  return { flooded, habitat, repairs, production, shortage, acceptance, cost: repairs + production + shortage, operating };
+}
+
+/** Recurring cash flow, excluding one-off rewards, purchases and repairs to facilities. */
+export function quarterAccounts(grid: TileData[][], stats: GameStats) {
+  const mode = FACTORY_MODES[stats.paperFactoryMode];
+  const { baseIncome } = DIFFICULTIES[stats.difficulty];
+  const { measures, upkeep, research } = facilityAccounts(grid, stats);
+  const protest = (stats.year > 2026 || stats.season === 3) && stats.citizenAcceptance < 40 ? 2 : 0;
+  const irrigationCost = irrigationSurcharge(grid, stats);
+  const river = riverFlow(grid, stats);
+  const losses = riverLosses(grid, stats, river);
+  const filtered = new Map<TileData, number>();
+  const plume = transport(grid, stats, river, filtered);
+  const grants = new Map<TileData, number>();
+  for (const [plant, amount] of filtered) {
+    if (amount >= 0.05 && operatingLevel(plant) > 1) grants.set(plant, runningCost(plant, stats));
+  }
+  const subsidy = Array.from(grants.values()).reduce((sum, n) => sum + n, 0);
+  const nature = natureFunding(grid).reduce((sum, f) => sum + f.amount, 0);
+  const drinking = waterFee(operatingLevel(grid[DAM.y][DAM.x]), stats);
+  const development = regionalDevelopment(grid).reduce((sum, d) => sum + d.income, 0);
+  const recurring = baseIncome + mode.roundIncome + measures + subsidy + nature + drinking + development -
+    upkeep - protest - irrigationCost - losses.cost;
+  return { nature, drinking, development, mode, baseIncome, measures, upkeep, research, protest, irrigationCost, river, losses, plume, filtered, grants, subsidy, recurring };
+}
+
+export function facilityBalance(t: TileData, stats: GameStats, accounts: ReturnType<typeof quarterAccounts>) {
+  const id = t.buildingId!;
+  const earned = id === 'dam' ? accounts.drinking
+    : accounts.losses.operating.get(id) === t ? income[id] + productionBonus(t) : 0;
+  const cost = runningCost(t, stats);
+  const grant = accounts.grants.get(t) ?? 0;
+  return { earned, cost, grant, net: earned + grant - cost };
 }
 
 export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNode[]) {
-  const mode = FACTORY_MODES[stats.paperFactoryMode];
-  const { baseIncome, pressure } = DIFFICULTIES[stats.difficulty];
+  const accounts = quarterAccounts(grid, stats);
+  const { mode, research, river, losses, plume, recurring } = accounts;
+  const { pressure } = DIFFICULTIES[stats.difficulty];
   const season = (stats.season + 1) % 4;
   const year = stats.year + Number(season === 0);
-  const {measures,upkeep,research} = facilityAccounts(grid);
-  const protest = year > 2026 && stats.citizenAcceptance < 40 ? 2 : 0;
-  const irrigationCost = irrigationSurcharge(grid, stats);
   const droughtActive = (stats.droughtRounds ?? 0) > 0;
   const nextDroughtRounds = Math.max(0, (stats.droughtRounds ?? 0) - 1);
   const prevWaterLevel = (stats.waterLevel ?? 100) - stats.releaseBoost;
   const nextWaterLevel = droughtActive
     ? Math.min(100, prevWaterLevel + BALANCE.weather.recovery.dry)
     : Math.min(100, prevWaterLevel + BALANCE.weather.recovery.wet);
-  const river = riverFlow(grid, stats);
-  const losses = riverLosses(grid, stats, river);
-  const net = baseIncome + mode.roundIncome + measures - upkeep - protest - irrigationCost - losses.cost;
-  // Damage nobody can pay for stays visible, and people resent it.
-  const unpaid = Math.min(losses.cost, Math.max(0, -(stats.budget + net)));
-  const acceptance = percent(stats.citizenAcceptance - losses.acceptance - unpaid);
-  const plume = transport(grid, stats, river);
   // Climate stress wears down river tiles without a measure. The factory discharges into the river at Düren.
   // Mature beaver backwaters buffer summer drought stress on impounded river tiles.
   const stress = stats.climateRisk * BALANCE.riverPressure * pressure;
   // Harder levels already lose more money. Only the easy one spares the river itself.
   const mercy = Math.min(1, DIFFICULTIES[stats.difficulty].pollution);
+  // What a treatment plant filters out lets the next rows downstream recover.
+  const recovery = Array<number>(ROWS).fill(0);
+  for (const [plant, amount] of accounts.filtered) {
+    if (amount < 0.05) continue;
+    for (let d = 1; d <= BALANCE.plant.rows && plant.y >= d; d++)
+      recovery[plant.y - d] = Math.max(recovery[plant.y - d], BALANCE.plant.recovery * operatingLevel(plant));
+  }
   const weathered = grid.map((row, y) =>
-    row.map((original) => {
-      const t=ageFacility(original);
+    row.map((t) => {
       if (t.terrain !== 'Water') {
         if (t.flooded) {
           return { ...t, flooded: false, moisture: 100, ffh_value: percent(t.ffh_value + (floodEffect(t)==='habitat' ? 3 : 0)) };
@@ -592,19 +631,45 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
         : 0;
       const silt = stats.surge ? (Math.max(0, volume - 110) / 100) * BALANCE.weather.silt * mercy : 0;
       const pollution = plume[y] * .012 * DIFFICULTIES[stats.difficulty].pollution * (100 / volume) ** 2;
-      const change =
+      const grown = natureWork.includes(t.buildingId ?? '') ? BALANCE.development.water * developmentStage(t) : 0;
+      const change = -recovery[y] - grown +
         (t.buildingId && !t.paused && t.buildingId !== 'dam' ? 0 : stress * droughtBuffer + droughtExtra + silt) +
         (dischargeAt(y) ? mode.wrrlEffectPerTurn * (mode.wrrlEffectPerTurn > 0 ? 100 / volume : 1) : 0) + pollution;
       return change ? { ...t, wrrl_quality: quality(t.wrrl_quality + change) } : t;
     }),
   );
+  // Growth belongs to the quarter just played: its floods, its water and its visitors.
+  const quarter = quarterOf(grid, stats, river, nodes.filter((n) => n.unlocked).length);
   const next = advanceBeaverBackwaters(weathered, season, nodes);
+  for (const row of next)
+    for (const t of row) {
+      const growth = grow(grid[t.y][t.x], quarter);
+      if (growth) t.growth = growth;
+      else delete t.growth;
+    }
   const climateRisk = nextRisk(grid, nodes, year);
   const over = year > LAST_YEAR;
   const current = stageOf(stats);
   const settled = year > current.year;
-  const met = settled && goalsMet(next, acceptance, current.goals);
+  const continuity = continuityScore(next);
   const nextWater = waterScore(next);
+  const order = assessContract(stats, grid, river, plume, nextWater, continuity);
+  let net = recurring + (order?.budget ?? 0);
+  const unpaid = Math.min(losses.cost, Math.max(0, -(stats.budget + net)));
+  const acceptance = percent(stats.citizenAcceptance - losses.acceptance - unpaid);
+  const met = settled && goalsMet(next, acceptance, current.goals);
+  // The completed quarter counts at its operating level, including the final score.
+  let service = 0;
+  if (!over) for (const row of next) for (const t of row) {
+    const aged = ageFacility(t);
+    row[t.x] = aged;
+    if (aged.wear !== 100 || aged.paused || stats.serviceReserve === undefined) continue;
+    const cost = maintenanceCost(aged);
+    if (stats.budget + net - cost < stats.serviceReserve) continue;
+    row[t.x] = { ...aged, wear: 0 };
+    service += cost;
+    net -= cost;
+  }
   const nextFfh = avgFfh(next);
   const nextBudget = Math.max(0, stats.budget + net);
   const nextHistory = [
@@ -618,7 +683,8 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
     round: stats.round + 1,
     budget: nextBudget,
     citizenAcceptance: acceptance,
-    researchPoints: stats.researchPoints + mode.researchPerRound + research,
+    researchPoints: stats.researchPoints + mode.researchPerRound + research + (order?.research ?? 0),
+    region: order?.region ?? stats.region,
     damLevel: operatingLevel(next[DAM.y][DAM.x]),
     climateRisk,
     co2Footprint: emissions(grid, nodes),
@@ -645,7 +711,7 @@ export function endTurn(grid: TileData[][], stats: GameStats, nodes: ResearchNod
     grid: next,
     stats: nextStats,
     over,
-    report: { mode, baseIncome, measures, upkeep, research, protest, irrigationCost, waterLevel: nextWaterLevel, net, stage, flooded: losses.flooded, losses, unpaid, river },
+    report: { ...accounts, order, service, waterLevel: nextWaterLevel, net, stage, continuity, flooded: losses.flooded, unpaid },
   };
 }
 
@@ -780,7 +846,10 @@ export function preview(
   if (refund) synergies.push('Rurtalbahn-Rabatt +1 €');
   const next = grid.map((row) => row.map((t) => ({ ...t })));
   const target = next[y][x];
+  const before = developmentKind(target);
   target.buildingId = b.id;
+  // A farm on a field keeps what has grown there. Anything else starts anew.
+  if (developmentKind(target) !== before) delete target.growth;
   if (b.category === 'ecology') {
     target.ffh_value = percent(target.ffh_value + 15);
     if (target.hasRiverConnection) improveWater(next, target, 0.8);
@@ -872,6 +941,8 @@ export function preview(
     biosecurity: percent(stats.biosecurity + (b.id === 'regenbecken' ? 5 : 0)),
     co2Footprint: emissions(next, nodes),
   };
+  if (b.id === 'besucherzentrum') target.creditedBonus = changes.citizenAcceptance - stats.citizenAcceptance;
+  if (b.id === 'wasserkraft') target.creditedBonus = changes.renewableEnergy - stats.renewableEnergy;
   return { next, changes, cost, refund, target, synergies };
 }
 

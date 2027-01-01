@@ -4,7 +4,6 @@
   padding-block: 4px 12px;
 }
 .facility-head,
-.facility-strip,
 .facility-tools,
 .facility-tools button {
   display: flex;
@@ -12,24 +11,15 @@
   gap: 6px;
   flex-wrap: wrap;
 }
-.facility-head,
-.facility-strip {
+.facility-head {
   justify-content: space-between;
 }
 .facility-head strong {
   font-size: 1rem;
 }
-.facility-strip {
-  font-size: 0.8rem;
-  margin-block: 8px;
-}
-.facility-strip span:first-child {
-  font-weight: 700;
-}
 .facility progress {
   width: 100%;
   height: 9px;
-  accent-color: currentColor;
 }
 .facility .facility-next img {
   width: 76px;
@@ -60,6 +50,210 @@
 .facility .facility-next {
   margin-bottom: 8px;
 }
+.regional-orders,
+.service-options {
+  border-block: 1px solid color-mix(in srgb, currentColor 19%, transparent);
+  padding-block: 6px;
+  margin-block: 12px;
+  font-size: .9rem;
+}
+.regional-orders summary,
+.service-options label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  flex-wrap: wrap;
+  font-weight: 600;
+}
+.regional-orders summary b,
+.service-options label > :last-child {
+  margin-inline-start: auto;
+}
+.regional-orders summary::after {
+  content: '+';
+  font-size: 1.2rem;
+}
+.regional-orders[open] summary::after {
+  content: '−';
+}
+.regional-orders .regional-order {
+  padding-block: 12px 4px;
+  border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+.regional-orders progress {
+  width: 100%;
+  height: 10px;
+}
+.regional-orders small,
+.service-options small {
+  display: block;
+  opacity: .85;
+  line-height: 1.4;
+}
+.service-options input {
+  width: 22px;
+  height: 22px;
+  accent-color: #39947f;
+}
+.service-options select {
+  border: 1px solid color-mix(in srgb, currentColor 35%, transparent);
+  border-radius: 5px;
+  min-height: 40px;
+  padding: 4px 10px;
+  background: transparent;
+}
+.service-options option {
+  background: Canvas;
+  color: CanvasText;
+}
+.facility-figures {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 12px;
+  margin-block: 8px;
+  font-size: 0.82rem;
+  line-height: 1.35;
+}
+.facility-figures dt,
+.regional-funding dt {
+  opacity: 0.75;
+}
+.facility-figures dd,
+.regional-funding dd {
+  margin: 0;
+}
+.facility-warn {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  margin-block: 8px;
+  padding: 8px 10px;
+  border: 2px solid currentColor;
+  border-radius: 6px;
+  font-weight: 700;
+}
+.facility-warn svg,
+.plant-list .rur-row > svg {
+  flex: none;
+}
+.facility-note {
+  margin-block: 8px;
+}
+.facility-levels {
+  list-style: none;
+  padding: 0;
+  margin-block: 8px;
+}
+.facility-levels li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  gap: 0 8px;
+  padding: 4px 8px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+}
+.facility-levels li[aria-current] {
+  border-color: color-mix(in srgb, currentColor 30%, transparent);
+  background: color-mix(in srgb, currentColor 8%, transparent);
+}
+.facility-levels li.top {
+  border-color: color-mix(in srgb, currentColor 60%, transparent);
+  margin-top: 4px;
+}
+.facility-levels li small {
+  flex-basis: 100%;
+  opacity: 0.85;
+  line-height: 1.3;
+}
+.facility-more summary,
+.plant-list summary {
+  min-height: 44px;
+  cursor: pointer;
+  align-content: center;
+  font-weight: 600;
+}
+.facility-more p {
+  margin-block: 4px;
+}
+.plant-list summary b {
+  display: inline-flex;
+  gap: 4px;
+  align-items: center;
+  margin-inline-start: 8px;
+  white-space: nowrap;
+}
+.plant-list .rur-row {
+  min-height: 44px;
+}
+.regional-funding ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.regional-funding li {
+  padding-block: 6px;
+  border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+.regional-orders small.funding-block {
+  display: flex;
+  gap: 5px;
+  align-items: center;
+  font-weight: 700;
+}
+.regional-funding dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 2px 12px;
+  margin-block: 8px;
+  font-size: 0.82rem;
+}
+.development {
+  border-block: 1px solid color-mix(in srgb, currentColor 19%, transparent);
+  padding-block: 6px;
+  margin-block: 12px;
+  font-size: 0.9rem;
+}
+.development summary {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  align-items: center;
+  min-height: 44px;
+  cursor: pointer;
+  font-weight: 600;
+}
+.development summary b {
+  margin-inline-start: auto;
+}
+.development summary::after {
+  content: '+';
+  font-size: 1.2rem;
+}
+.development[open] summary::after {
+  content: '−';
+}
+.development ul {
+  list-style: none;
+  padding: 0;
+  margin: 0;
+}
+.development li {
+  padding-block: 8px;
+  border-top: 1px solid color-mix(in srgb, currentColor 15%, transparent);
+}
+.development progress {
+  display: block;
+  width: 100%;
+  height: 8px;
+}
+.development small {
+  display: block;
+  opacity: 0.85;
+  line-height: 1.4;
+}
 @media (max-width: 650px) {
   .facility .facility-next img {
     width: 58px;
@@ -69,7 +263,23 @@
     font-size: 0.77rem;
     line-height: 1.25;
   }
-  .facility-strip {
-    margin-block: 5px;
-  }
+}
+
+/* Drawn here because the browser ignores accent-color once a size is set. */
+:is(.facility, .regional-orders, .development) progress,
+:is(.facility, .regional-orders, .development) progress::-webkit-progress-bar {
+  appearance: none;
+  overflow: hidden;
+  border: 0;
+  border-radius: 4px;
+  background: color-mix(in srgb, currentColor 16%, transparent);
+}
+:is(.facility, .regional-orders, .development) progress::-webkit-progress-bar {
+  background: none;
+}
+:is(.facility, .regional-orders, .development) progress::-webkit-progress-value {
+  background: #39947f;
+}
+:is(.facility, .regional-orders, .development) progress::-moz-progress-bar {
+  background: #39947f;
 }

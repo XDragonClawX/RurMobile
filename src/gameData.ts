@@ -71,6 +71,27 @@ export const BALANCE = {
     inflow: 10,
     /** The most a single flood wave can lose to free storage. */
     hold: 30,
+    /** From this level on the waterworks buy drinking water from an extended dam: € per quarter at level 1, 2 and 3. */
+    drinking: 50,
+    fee: [0, 2, 3],
+  },
+  /**
+   * Environmental funding per reach without intensive farming: 1 € per quarter for the first `kinds` different
+   * nature measures and for each further kind, up to `most`, as long as the reach has this water quality.
+   */
+  nature: { kinds: 8, quality: 55, most: 2 },
+  /** Quality class that a working treatment plant wins back per quarter and level just downstream. */
+  plant: { recovery: 0.016, rows: 3 },
+  /** Regional development: every field grows or shrinks between 0 and 100 per quarter. */
+  development: {
+    rate: { town: 2, farm: 2, industry: 2.5, leisure: 2, nature: 2.5 },
+    flood: 12,
+    /** Water quality of a reach in % from which visitors come. */
+    clean: 60,
+    /** Average growth of a kind at which the region earns another 1 € per quarter. */
+    income: { town: [75], leisure: [90], farm: [90], industry: [90], nature: [] as number[] },
+    /** Quality class a river field with a nature measure wins per quarter and development stage. */
+    water: 0.0005,
   },
 };
 
@@ -93,6 +114,8 @@ export const DIFFICULTIES: Record<
     floodLoss: number;
     pollution: number;
     heatWeight: number;
+    /** Replaces the water quality of the third star. */
+    starWater?: number;
   }
 > = {
   easy: {
@@ -126,6 +149,7 @@ export const DIFFICULTIES: Record<
     baseIncome: 0,
     pressure: 6,
     floodLoss: 1.5, pollution: 1.7, heatWeight: 4,
+    starWater: 76,
   },
 };
 
@@ -1319,7 +1343,7 @@ export const TUTORIAL_STEPS = [
   },
   {
     title: 'Missionen und Sterne',
-    text: `Für erfüllte Missionen rücken neue nach. Was du schon gebaut hast, zählt mit. Ein Sieg bringt einen Stern. Den zweiten gibt es, wenn du alle Etappen und ${BALANCE.stars.two.quests} Missionen schaffst, den dritten für ${BALANCE.stars.three.quests} Missionen und ${BALANCE.stars.three.water} % Gewässergüte.`
+    text: `Für erfüllte Missionen rücken neue nach. Was du schon gebaut hast, zählt mit. Ein Sieg bringt einen Stern. Den zweiten gibt es, wenn du alle Etappen und ${BALANCE.stars.two.quests} Missionen schaffst, den dritten für ${BALANCE.stars.three.quests} Missionen und ${BALANCE.stars.three.water} % Gewässergüte (Experte ${DIFFICULTIES.expert.starWater} %).`
   },
   {
     title: 'Einführung',
@@ -1347,11 +1371,23 @@ export const TUTORIAL_STEPS = [
   },
   {
     title: 'Stausee Obermaubach',
-    text: `Der See startet mit 70 % und gewinnt ohne Dürre je Quartal 10 Prozentpunkte. Ab 50 % schützt er seine Seefelder vor zusätzlichem Güteverlust durch Dürre. An der Staumauer ist eine Entscheidung je Quartal frei: Bei Dürre hebt eine Abgabe von ${BALANCE.dam.release} Speicherpunkten für ein Quartal den Pegel ab dem Mittellauf um bis zu ${BALANCE.dam.boost} Punkte und spart 1 € bei der Bewässerung. Sonst kannst du auf ${BALANCE.dam.reserve} % absenken. Freier Platz nimmt jeder Flutwelle unterhalb der Mauer bis zu ${BALANCE.dam.hold} Punkte, den Oberlauf schützt er nicht. Ein voller See reicht für zwei Abgaben, ein abgesenkter nur für eine: Vergleiche vor jedem Quartal die Prognose für Regen und Dürre.`
+    text: `Der See startet mit 70 % und gewinnt ohne Dürre je Quartal 10 Prozentpunkte. Ab 50 % schützt er seine Seefelder vor zusätzlichem Güteverlust durch Dürre. An der Staumauer ist eine Entscheidung je Quartal frei: Bei Dürre hebt eine Abgabe von ${BALANCE.dam.release} Speicherpunkten für ein Quartal den Pegel ab dem Mittellauf um bis zu ${BALANCE.dam.boost} Punkte und spart 1 € bei der Bewässerung. Sonst kannst du auf ${BALANCE.dam.reserve} % absenken. Freier Platz nimmt jeder Flutwelle unterhalb der Mauer bis zu ${BALANCE.dam.hold} Punkte, den Oberlauf schützt er nicht. Ein voller See reicht für zwei Abgaben, ein abgesenkter nur für eine. Der Ausbau senkt den Verbrauch je Abgabe. Vergleiche vor jedem Quartal die Prognose für Regen und Dürre.`
   },
   {
     title: 'Kosten und Einnahmen',
-    text: 'Jede weitere gleiche Maßnahme kostet 3 € mehr. Je Typ zählt der höchste aktive Ertrag. Ausbau und Rückbau bewegen die Baukarte. Stufe 2 kostet 1 € pro Quartal, Stufe 3 kostet 2 €. Nach 20 Betriebsquartalen ist Wartung nötig. Pausierte Anlagen verursachen weder Betriebskosten noch Verschleiß.'
+    text: 'Jede weitere gleiche Maßnahme kostet 3 € mehr. Je Typ zählt der höchste aktive Ertrag. Ausbau und Rückbau bewegen die Baukarte.'
+  },
+  {
+    title: 'Ausbau und Wartung',
+    text: `Höfe, Wasserkraft und Besucherzentrum kosten pro Quartal 1 € auf Stufe 2 und 2 € auf Stufe 3. Beim Polder trägt das Land die Hälfte, beim Klärwerk werden die Kosten erstattet, solange es Schadstoffe filtert. Ein arbeitendes Klärwerk verbessert auch die nächsten ${BALANCE.plant.rows} Flussreihen dahinter. Die Staumauer kostet im Winter 1 oder 2 € und 1 € je Schleusenaktion. Ab ${BALANCE.dam.drinking} % Füllung verkauft eine ausgebaute Mauer Trinkwasser: ${BALANCE.dam.fee[1]} € pro Quartal auf Stufe 2, ${BALANCE.dam.fee[2]} € auf Stufe 3. Nach 20 Betriebsquartalen ist Wartung fällig, sonst arbeitet die Anlage wie auf Stufe 1. Ab 85 % Verschleiß kommt eine Warnung. In der Bilanz kannst du die automatische Wartung einschalten. Pausierte Anlagen kosten nichts und verschleißen nicht.`
+  },
+  {
+    title: 'Aufträge und Förderung',
+    text: `Unter „Missionen“ nimmst du Regionalaufträge mit Frist an, immer nur einen zur Zeit. Umweltförderung gibt es je Flussabschnitt: ${BALANCE.nature.kinds} verschiedene Naturmaßnahmen bringen dort 1 € pro Quartal, jede weitere Art 1 € mehr, höchstens ${BALANCE.nature.most} €. Dafür braucht der Abschnitt ${BALANCE.nature.quality} % Gewässergüte und darf keinen laufenden Intensivbetrieb haben.`
+  },
+  {
+    title: 'Die Region entwickelt sich',
+    text: `Orte wachsen, wenn genug Wasser da ist und die Akzeptanz bei 60 % oder höher liegt. An sauberen Abschnitten ab ${BALANCE.development.clean} % Güte kommen Ausflügler ans Ufer, mit Tourismusangebot schneller. Felder brauchen Wasser, Gewerbe braucht Forschung und erneuerbare Energie, Naturflächen brauchen Zeit; im Fluss verbessern gereifte Maßnahmen die Gewässergüte. Ein Hochwasser wirft alle anderen betroffenen Felder zurück. Ist ein Bereich im Durchschnitt weit genug, bringt er 1 € pro Quartal. Den Stand siehst du in der Bilanz.`
   },
   {
     title: 'Das Hex-Spielfeld',

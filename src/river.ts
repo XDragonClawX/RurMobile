@@ -64,7 +64,9 @@ export function riverFlow(grid: TileData[][], stats: GameStats): River {
       incoming -= dam;
     }
     const limit = Math.min(35, limits[r]);
-    const stored = Math.min(stats.retention[r], limit);
+    // A worn polder keeps its contents, but cannot take more until it drains.
+    const stored = stats.retention[r];
+    const space = Math.max(0, limit - stored);
     const available = Math.max(30, incoming - demand[r]);
     // At normal flow the storage drains gradually; never empty into a passing flood.
     const discharge = Math.min(
@@ -73,7 +75,7 @@ export function riverFlow(grid: TileData[][], stats: GameStats): River {
       !stats.surge && available >= 100 && available <= 102 ? 2 : Math.max(0, 100 - available),
     );
     const evaporation = stats.season === 1 && !stats.storm ? Math.min(1, stored - discharge) : 0;
-    const captured = Math.min(limit - stored, stats.surge ? Math.max(0, available - 100) : 0);
+    const captured = Math.min(space, stats.surge ? Math.max(0, available - 100) : 0);
     const volume = available + discharge - captured;
     const speed = Math.round((gradient[r] * volume * 100) / (100 + 0.65 * limit));
     result[r] = {
@@ -85,8 +87,8 @@ export function riverFlow(grid: TileData[][], stats: GameStats): River {
       discharge,
       captured,
       evaporation,
-      polder: Math.min(polder[r], limit - stored),
-      regenbecken: Math.min(regenbecken[r], limit - stored),
+      polder: Math.min(polder[r], space),
+      regenbecken: Math.min(regenbecken[r], space),
       dam,
     };
     incoming = volume;
@@ -132,7 +134,7 @@ export function floodEffect(t: TileData): keyof typeof floodLabels {
 }
 
 /** Advection uses only the previous quarter, never an already updated downstream row. */
-export function transport(grid: TileData[][], stats: GameStats, river: River) {
+export function transport(grid: TileData[][], stats: GameStats, river: River, filtered?: Map<TileData, number>, naturalOnly = false) {
   const plume = Array<number>(ROWS).fill(0);
   for (const row of grid) {
     const y = row[0].y;
@@ -147,11 +149,19 @@ export function transport(grid: TileData[][], stats: GameStats, river: River) {
     for (let d = 1; d <= distance && y >= d; d++) {
       const row = grid[y - d];
       let removal = 12;
-      for (const t of row) {
+      let plant: TileData | undefined;
+      let background = 12;
+      if (!naturalOnly) for (const t of row) {
         if (t.paused) continue;
-        if (t.buildingId === 'klaerwerk_upgrade') removal = Math.max(removal,filterRate(t));
-        if (t.hasRiverConnection && ['altarm','auenwald'].includes(t.buildingId ?? '')) removal = Math.max(removal,52);
+        if (t.buildingId === 'klaerwerk_upgrade' && filterRate(t) > removal) {
+          removal = filterRate(t);
+          plant = t;
+        }
+        if (t.hasRiverConnection && ['altarm','auenwald'].includes(t.buildingId ?? '')) background = 52;
       }
+      if (filtered && plant && removal > background)
+        filtered.set(plant, (filtered.get(plant) ?? 0) + load * (removal - background) / 100);
+      removal = Math.max(removal, background);
       load *= (100-removal)/100;
       // Faster currents spread the same pulse over more cells.
       plume[y - d] += load * (d === distance ? 0.58 : 0.32 / distance);
