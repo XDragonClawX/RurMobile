@@ -43,6 +43,7 @@ import {
   beaverFloodStats,
   choiceAvailable,
   riverLosses,
+  irrigationSurcharge,
   freeStorage,
   continuityScore,
   createGrid,
@@ -835,12 +836,19 @@ export default function App() {
     entry('Bewässerungskosten (Dürre)', -irrigationCost);
     entry('Reparaturen nach Hochwasser', -losses.repairs);
     entry('Ernte- und Produktionsausfall', -losses.production);
-    entry('Ernteausfall bei Niedrigwasser', -losses.shortage);
+    entry('Ausfälle bei Niedrigwasser', -losses.shortage);
     const details: GameNotificationDetail[] = [];
     if (turn.report.flooded) details.push({
       label: 'Überflutete Felder',
       value: String(turn.report.flooded) + (losses.acceptance ? ' · Akzeptanz −' + losses.acceptance : ''),
       changeType: losses.cost || losses.acceptance ? 'negative' : 'neutral',
+    });
+    if (turn.report.unpaid) details.push({
+      label: 'Unbezahlte Schäden', value: turn.report.unpaid + ' € · Akzeptanz −' + turn.report.unpaid, changeType: 'negative',
+    });
+    const held = turn.report.river.Mittellauf.dam;
+    if (held) details.push({
+      label: 'Flut in Obermaubach gehalten', value: held + ' Punkte', changeType: 'positive',
     });
     if (losses.habitat) details.push({
       label: 'Überflutete Auen', value: losses.habitat + ' · je +3 Biotoppunkte', changeType: 'positive',
@@ -856,7 +864,7 @@ export default function App() {
     const reached = {
       water: waterScore(turn.grid),
       continuity: continuityScore(turn.grid),
-      acceptance: Math.max(0, stats.citizenAcceptance - losses.acceptance),
+      acceptance: Math.max(0, stats.citizenAcceptance - losses.acceptance - turn.report.unpaid),
     };
     if (stage) {
       const goal = (label: string, value: number, target: number) =>
@@ -1035,12 +1043,18 @@ export default function App() {
         <EventModal
           event={activeEvent}
           storageSpace={100 - stats.reservoir}
-          floodImpact={(choice) => {
+          impact={(choice) => {
             const next = resolveChoice(grid, stats, choice);
-            const loss = riverLosses(next.grid, next.stats, riverFlow(next.grid,next.stats));
+            const flow = riverFlow(next.grid, next.stats);
+            const loss = riverLosses(next.grid, next.stats, flow);
+            if (choice.effect.droughtRounds) {
+              const cost = loss.shortage + irrigationSurcharge(next.grid, next.stats);
+              return `Rur-Pegel ${next.stats.waterLevel} % · anfangs −${cost} € je Quartal für Bewässerung und Ausfälle`;
+            }
             const space = freeStorage(grid,stats,choice);
             return [
               'Überflutete Felder: ' + loss.flooded,
+              flow.Mittellauf.dam && 'Obermaubach hält ' + flow.Mittellauf.dam + ' Punkte zurück',
               space && space + ' Speicherpunkte frei',
               loss.cost && 'Ausfälle und Reparaturen: −' + loss.cost + ' €',
               loss.acceptance && 'Akzeptanz −' + loss.acceptance,

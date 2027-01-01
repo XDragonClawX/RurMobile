@@ -619,7 +619,7 @@ export function Playfield(p: Props) {
                 <span>
                   <strong>{droughtActive ? 'Dürre' : 'Niedrigwasser'}</strong> · Pegel {s.waterLevel ?? 100} %
                   {(s.droughtRounds ?? 0) > 0
-                    ? ` · +${irrigationCost} € Bewässerung (${s.droughtRounds} Q)`
+                    ? ` · −${irrigationCost + loss.shortage} € je Quartal (${s.droughtRounds} Q)`
                     : ' · Pegel steigt'}
                 </span>
               </div>
@@ -809,7 +809,7 @@ export function Playfield(p: Props) {
                   )}
                 </>
               )}
-              {panel === 'dam' && <DamPanel stats={s} onOperate={p.onDam} />}
+              {panel === 'dam' && <DamPanel stats={s} grid={p.grid} onOperate={p.onDam} />}
               {panel === 'river' && <RiverPanel stats={s} grid={p.grid} nodes={nodes} river={river} openDam={openDam} />}
               {panel === 'stats' && <StatsPanel stats={s} openFactory={() => setPanel('factory')} openDam={openDam} openRiver={() => setPanel('river')} />}
               {panel === 'factory' && (

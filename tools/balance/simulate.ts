@@ -41,12 +41,14 @@ import {
   questMeasures,
   rememberEvent,
   resolveChoice,
+  riverLosses,
   settleQuests,
   stageOf,
   starCount,
   switchFactory,
   waterScore,
 } from '../../src/rules';
+import { riverFlow } from '../../src/river';
 import type {
   ActionCardType,
   BuildingType,
@@ -83,6 +85,9 @@ class Game {
     low: 0,
     damage: 0,
     shortage: 0,
+    unpaid: 0,
+    /** Everything weather costs in €: damage, shortage, irrigation and the answers to weather events. */
+    bill: 0,
     release: 0,
     caught: 0,
     stored: 0,
@@ -168,6 +173,8 @@ class Game {
     m.low += Number(river.Unterlauf.volume < 80);
     m.damage += losses.repairs + losses.production;
     m.shortage += losses.shortage;
+    m.unpaid += turn.report.unpaid;
+    m.bill += losses.cost + turn.report.irrigationCost;
     m.release += Number(this.stats.damAction === 'release');
     for (const f of Object.values(river)) {
       m.stored += f.captured;
@@ -190,6 +197,7 @@ class Game {
       if (!options.length) throw new Error('Keine bezahlbare Antwort: ' + event.id);
       const choice = choose(options);
       if (choice.requiredStorageSpace) m.caught++;
+      if (choice.effect.surge || choice.effect.droughtRounds) m.bill += choice.cost;
       Object.assign(this, resolveChoice(this.grid, this.stats, choice));
     }
     return true;
@@ -287,7 +295,15 @@ const exactWater = (grid: TileData[][]) => {
 };
 
 const sensible = (g: Game) => (options: ClimateEventChoice[]) => {
-  const value = ({ cost, researchCost, effect: e }: ClimateEventChoice) =>
+  // The dialog shows what each answer lets the water do.
+  const damage = (c: ClimateEventChoice) => {
+    if (!c.effect.surge && !c.effect.droughtRounds) return 0;
+    const next = resolveChoice(g.grid, g.stats, c);
+    const loss = riverLosses(next.grid, next.stats, riverFlow(next.grid, next.stats));
+    return (loss.cost + loss.acceptance) * (c.effect.droughtRounds ?? 1);
+  };
+  const value = (c: ClimateEventChoice) => worth(c) - damage(c) * 0.5;
+  const worth = ({ cost, researchCost, effect: e }: ClimateEventChoice) =>
     (e.wrrlChange || 0) * (g.water < g.aim.water + 3 ? 2 : 0.5) +
     (e.acceptanceChange || 0) * (g.acceptance < g.aim.acceptance + 8 ? 1 : 0.3) +
     (e.ffhChange || 0) * 0.3 +
@@ -394,11 +410,27 @@ export const strategies = {
   },
 } satisfies Record<string, Strategy>;
 
+/**
+ * Paired trials play the same weather. They differ in how the dam is used: never (paired), only to release
+ * water in a drought (keep), lowered whenever possible (empty) or after a look at the forecast (dam).
+ */
+type Trial = 'paired' | 'keep' | 'empty' | 'dam';
+function operate(g: Game, trial: Exclude<Trial, 'paired'>) {
+  if (g.stats.droughtRounds) {
+    if (riverFlow(g.grid, g.stats).Mittellauf.volume < BALANCE.weather.lowWater + 5)
+      g.stats = operateDam(g.stats, 'release');
+    return;
+  }
+  const next = forecast(g.grid, g.stats, g.nodes);
+  if (trial === 'empty' || (trial === 'dam' && next && next.rain + next.flood > next.heat))
+    g.stats = operateDam(g.stats, 'reserve');
+}
+
 export function simulate(
   name: keyof typeof strategies,
   games = 300,
   difficulty: Difficulty = 'normal',
-  trial?: 'paired' | 'dam',
+  trial?: Trial,
 ) {
   const { label, turn, choose }: Strategy = strategies[name];
   const runs = Array.from({ length: games }, (_, i) => {
@@ -406,16 +438,9 @@ export function simulate(
     let first = 0;
     do {
       turn(g);
-      if (trial === 'dam') {
-        if (g.stats.droughtRounds) g.stats = operateDam(g.stats, 'release');
-        else if (forecast(g.grid, g.stats, g.nodes)?.rain) g.stats = operateDam(g.stats, 'reserve');
-      }
+      if (trial && trial !== 'paired') operate(g, trial);
       if (!first && g.met) first = g.stats.round;
-    } while (
-      g.next(
-        (options) => (trial === 'dam' && options.find((c) => c.requiredStorageSpace)) || choose(g)(options),
-      )
-    );
+    } while (g.next(choose(g)));
     return {
       ...g.river,
       hit: Number(g.river.floods > 0) * 100,
@@ -450,6 +475,8 @@ export function simulate(
       low: mean('low'),
       damage: mean('damage'),
       shortage: mean('shortage'),
+      unpaid: mean('unpaid'),
+      bill: mean('bill'),
       release: mean('release'),
       caught: mean('caught'),
       stored: mean('stored'),

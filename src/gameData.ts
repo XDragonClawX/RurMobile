@@ -47,9 +47,31 @@ export const BALANCE = {
   /** Quality class lost per quarter and % climate risk on river tiles without a measure. */
   riverPressure: 0.00005,
   /** Extra wear per quarter of a drought. Climate risk alone costs 0.002 to 0.005. */
-  droughtWear: 0.005,
+  droughtWear: 0.01,
   /** Chance of an event per quarter: base + climate risk (in %) * perRisk. */
   events: { base: 0.15, perRisk: 0.004 },
+  weather: {
+    /** Floods, heavy rain and droughts count this often among the possible events, and rest only briefly. */
+    weight: 3,
+    memory: 2,
+    /** Below this discharge (%) businesses at the river stand still and the paper mill earns less. */
+    lowWater: 80,
+    millLoss: 2,
+    /** How fast the gauge recovers per quarter during a drought and after it. */
+    recovery: { dry: 3, wet: 18 },
+    /** Quality class lost on river tiles without a measure, per 100 points of water above 110 %. */
+    silt: 0.06,
+  },
+  dam: {
+    /** Storage points one release costs, and by how much it lifts the gauge below the dam. */
+    release: 40,
+    boost: 25,
+    /** Lowering leaves this level. Inflow adds the rest until the next quarter. */
+    reserve: 60,
+    inflow: 10,
+    /** The most a single flood wave can lose to free storage. */
+    hold: 30,
+  },
 };
 
 /**
@@ -303,7 +325,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'tourism',
     icon: '🛶',
     description: 'Gesteuerte Wässerungsstelle mit ausgewiesenen Schongebieten.',
-    effect: '+1 €/Quartal, Akzeptanz +4 Punkte.',
+    effect: '+1 €/Quartal, nicht bei Abfluss unter 80 %. Akzeptanz +4 Punkte.',
     allowedTerrain: ['Water', 'Auwald', 'Wiese'] as TerrainType[]
   },
 
@@ -315,7 +337,7 @@ export const BUILDINGS_CATALOG: BuildingType[] = [
     category: 'economy',
     icon: '☀️',
     description: 'Zerstörungsfreie Fischschnecken-Turbine am Wehr.',
-    effect: '+2 €/Quartal, Erneuerbare +10, lokale Gewässergüte sinkt.',
+    effect: '+2 €/Quartal, nicht bei Abfluss unter 80 %. Erneuerbare +10, lokale Gewässergüte sinkt.',
     allowedTerrain: ['Water'] as TerrainType[]
   },
   {
@@ -527,8 +549,8 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
       {
         text: 'Notdeiche errichten lassen (6 €)',
         cost: 6,
-        effectText: 'Schützt bebaute Ufer. Tiefliegende Flächen können überflutet werden.',
-        effect: { budgetChange: -6, surge: 32 }
+        effectText: 'Schützt bebaute Ufer. Tiefliegende Felder und Auen werden trotzdem überflutet.',
+        effect: { budgetChange: -6, surge: 42 }
       },
       {
         text: 'Eigene Flutpolder aktivieren (2 €)',
@@ -549,21 +571,21 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
       {
         text: 'Tiefenwasser-Zuleitung anordnen (5 €)',
         cost: 5,
-        effectText: 'Pegel −20 Punkte, 2 Quartale Dürre. Gewässergüte +1 Punkt.',
-        effect: { budgetChange: -5, wrrlChange: 1, waterLevelChange: -20, droughtRounds: 2 }
+        effectText: 'Pegel −28 Punkte, 2 Quartale Dürre. Gewässergüte +1 Punkt.',
+        effect: { budgetChange: -5, wrrlChange: 1, waterLevelChange: -28, droughtRounds: 2 }
       },
       {
         text: 'Wasserentnahme beschränken (kostenlos)',
         cost: 0,
-        effectText: 'Pegel −30 Punkte, 3 Quartale Dürre. Akzeptanz −7, FFH +1.',
-        effect: { acceptanceChange: -7, ffhChange: 1, waterLevelChange: -30, droughtRounds: 3 }
+        effectText: 'Pegel −38 Punkte, 3 Quartale Dürre. Akzeptanz −7, FFH +1.',
+        effect: { acceptanceChange: -7, ffhChange: 1, waterLevelChange: -38, droughtRounds: 3 }
       },
       {
         text: 'Not-Abfischung & Beschattung (3 Forschungspunkte)',
         cost: 0,
         researchCost: 3,
-        effectText: 'Pegel −40 Punkte, 4 Quartale Dürre. FFH +1, 5 Naturpunkte.',
-        effect: { researchChange: -3, ffhChange: 1, natureChange: 5, waterLevelChange: -40, droughtRounds: 4 }
+        effectText: 'Pegel −45 Punkte, 4 Quartale Dürre. FFH +1, 5 Naturpunkte.',
+        effect: { researchChange: -3, ffhChange: 1, natureChange: 5, waterLevelChange: -45, droughtRounds: 4 }
       }
     ]
   },
@@ -577,21 +599,21 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
       {
         text: 'Hitze aussitzen (kostenlos)',
         cost: 0,
-        effectText: 'Pegel −35 %, erhöhte Bewässerungskosten für 3 Quartale. Akzeptanz −4 Punkte, Risiko +6.',
-        effect: { acceptanceChange: -4, riskChange: 6, droughtRounds: 3, waterLevelChange: -35 }
+        effectText: 'Pegel −40 Punkte, erhöhte Bewässerungskosten für 3 Quartale. Akzeptanz −4 Punkte, Risiko +6.',
+        effect: { acceptanceChange: -4, riskChange: 6, droughtRounds: 3, waterLevelChange: -40 }
       },
       {
         text: 'Not-Bewässerung & Wasserlogistik (4 €)',
         cost: 4,
-        effectText: 'Pegel −20 %, erhöhte Bewässerungskosten nur für 2 Quartale.',
-        effect: { budgetChange: -4, droughtRounds: 2, waterLevelChange: -20 }
+        effectText: 'Pegel −28 Punkte, erhöhte Bewässerungskosten nur für 2 Quartale.',
+        effect: { budgetChange: -4, droughtRounds: 2, waterLevelChange: -28 }
       },
       {
         text: 'Biber-Rückstau & Talsperren nutzen (2 €)',
         cost: 2,
         requiredBuildingId: 'biber_station',
-        effectText: 'Gespeicherte Rückstaus federn die Dürre ab: Pegel −10 %, nur 1 Quartal Aufpreis, Akzeptanz +3, FFH +1.',
-        effect: { budgetChange: -2, acceptanceChange: 3, ffhChange: 1, droughtRounds: 1, waterLevelChange: -10 }
+        effectText: 'Gespeicherte Rückstaus federn die Dürre ab: Pegel −15 Punkte, nur 1 Quartal Aufpreis, Akzeptanz +3, FFH +1.',
+        effect: { budgetChange: -2, acceptanceChange: 3, ffhChange: 1, droughtRounds: 1, waterLevelChange: -15 }
       }
     ]
   },
@@ -606,7 +628,7 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
         text: 'Ohne Zusatzmaßnahmen abwarten (kostenlos)',
         cost: 0,
         effectText: 'Gewässergüte −1, Akzeptanz −5, Risiko +6 (Pegel +20 Punkte).',
-        effect: { wrrlChange: -1, acceptanceChange: -5, riskChange: 6, waterLevelChange: 20, surge: 36 }
+        effect: { wrrlChange: -1, acceptanceChange: -5, riskChange: 6, waterLevelChange: 20, surge: 48 }
       },
       {
         text: 'Starkregen in Obermaubach auffangen (kostenlos)',
@@ -618,15 +640,15 @@ export const CLIMATE_EVENTS_DATA: ClimateEvent[] = [
       {
         text: 'Mobile Pumpwerke & Absperrungen (4 €)',
         cost: 4,
-        effectText: 'Hält Straßen und Gewerbe weitgehend trocken. Akzeptanz +1, Risiko +1 (Pegel +15 %).',
-        effect: { budgetChange: -4, acceptanceChange: 1, riskChange: 1, waterLevelChange: 15, surge: 23 }
+        effectText: 'Hält Orte und Gewerbe trocken, Felder nur zum Teil. Akzeptanz +1, Risiko +1 (Pegel +15 %).',
+        effect: { budgetChange: -4, acceptanceChange: 1, riskChange: 1, waterLevelChange: 15, surge: 36 }
       },
       {
         text: 'Regenrückhaltebecken fluten (2 €)',
         cost: 2,
         requiredBuildingId: 'regenbecken',
         effectText: 'Deine Becken fangen den Schmutzstoß ab: Gewässergüte +1, FFH +2, Akzeptanz +3, Risiko −4 (Pegel +18 %).',
-        effect: { budgetChange: -2, wrrlChange: 1, ffhChange: 2, acceptanceChange: 3, riskChange: -4, waterLevelChange: 18, surge: 36 }
+        effect: { budgetChange: -2, wrrlChange: 1, ffhChange: 2, acceptanceChange: 3, riskChange: -4, waterLevelChange: 18, surge: 48 }
       }
     ]
   },
@@ -1321,11 +1343,11 @@ export const TUTORIAL_STEPS = [
   },
   {
     title: 'Fluss und Wetter',
-    text: 'Wasser und Schadstoffe fließen nach Norden. Bei Niedrigwasser steigt die Belastung. Unter 80 % Abfluss fällt die Ernte im Intensivbetrieb aus, unter 60 % auf Weiden. Überschwemmungen verursachen Reparaturen, Produktionsausfälle und Unmut in Siedlungen. Auen gewinnen bis zu 3 Biotoppunkte. Polder brauchen Uferanschluss und freien Speicher. Bei Normalpegel fließen bis zu 2 Punkte pro Abschnitt zurück, bei Niedrigwasser bis zu 7. Im Sommer verdunstet ohne Regen bis zu 1 Punkt.'
+    text: `Wasser und Schadstoffe fließen nach Norden. Bei Niedrigwasser steigt die Belastung. Unter ${BALANCE.weather.lowWater} % Abfluss stehen Intensivbetrieb, Kanuverleih und Wasserkraft still, und die Papierfabrik verdient bis zu ${BALANCE.weather.millLoss} € weniger. Unter 60 % fällt auch die Ernte auf Weiden aus. Überschwemmungen verursachen Reparaturen, Produktionsausfälle und Unmut in Siedlungen und spülen Schlamm in unbebaute Flussfelder. Schäden, die du nicht bezahlen kannst, kosten je 1 € einen Punkt Akzeptanz. Auen gewinnen bis zu 3 Biotoppunkte. Polder brauchen Uferanschluss und freien Speicher. Bei Normalpegel fließen bis zu 2 Punkte pro Abschnitt zurück, bei Niedrigwasser bis zu 7. Im Sommer verdunstet ohne Regen bis zu 1 Punkt.`
   },
   {
     title: 'Stausee Obermaubach',
-    text: 'Der See startet mit 70 % und gewinnt ohne Dürre je Quartal 10 Prozentpunkte. Ab 50 % schützt er seine Seefelder vor zusätzlichem Güteverlust durch Dürre. An der Staumauer ist eine Entscheidung je Quartal frei: Bei Dürre hebt eine Abgabe von 25 Speicherpunkten für ein Quartal den Pegel ab dem Mittellauf um bis zu 12 Punkte und spart 1 € bei der Bewässerung. Sonst kannst du auf 60 % absenken. Mit 30 freien Punkten lässt sich eine Starkregen-Welle ohne Schäden auffangen.'
+    text: `Der See startet mit 70 % und gewinnt ohne Dürre je Quartal 10 Prozentpunkte. Ab 50 % schützt er seine Seefelder vor zusätzlichem Güteverlust durch Dürre. An der Staumauer ist eine Entscheidung je Quartal frei: Bei Dürre hebt eine Abgabe von ${BALANCE.dam.release} Speicherpunkten für ein Quartal den Pegel ab dem Mittellauf um bis zu ${BALANCE.dam.boost} Punkte und spart 1 € bei der Bewässerung. Sonst kannst du auf ${BALANCE.dam.reserve} % absenken. Freier Platz nimmt jeder Flutwelle unterhalb der Mauer bis zu ${BALANCE.dam.hold} Punkte, den Oberlauf schützt er nicht. Ein voller See reicht für zwei Abgaben, ein abgesenkter nur für eine: Vergleiche vor jedem Quartal die Prognose für Regen und Dürre.`
   },
   {
     title: 'Kosten und Einnahmen',

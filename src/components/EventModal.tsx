@@ -11,7 +11,8 @@ interface EventModalProps {
   event: ClimateEvent;
   budget: number;
   storageSpace: number;
-  floodImpact: (choice: ClimateEventChoice) => string;
+  /** What the water does after this answer. */
+  impact: (choice: ClimateEventChoice) => string;
   researchPoints: number;
   available: (choice: ClimateEventChoice) => boolean;
   onChoice: (choice: ClimateEventChoice) => void;
@@ -19,7 +20,7 @@ interface EventModalProps {
   hint?: string;
 }
 
-export const EventModal: React.FC<EventModalProps> = ({ event, budget, storageSpace, floodImpact, researchPoints, available, onChoice, hint }) => {
+export const EventModal: React.FC<EventModalProps> = ({ event, budget, storageSpace, impact, researchPoints, available, onChoice, hint }) => {
   const ref = React.useRef<HTMLDialogElement>(null);
   React.useEffect(() => {
     const dialog = ref.current!;
@@ -51,8 +52,8 @@ export const EventModal: React.FC<EventModalProps> = ({ event, budget, storageSp
           <span>
             <strong>{c.text}</strong>
             <small>{c.effectText}</small>
-            {c.effect.surge !== undefined && available(c) && (
-              <small>{floodImpact(c)}</small>
+            {(c.effect.surge !== undefined || !!c.effect.droughtRounds) && available(c) && (
+              <small>{impact(c)}</small>
             )}
             {c.requiredStorageSpace && (
               <small>Obermaubach: {storageSpace} % frei · benötigt {c.requiredStorageSpace} %</small>

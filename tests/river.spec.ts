@@ -68,17 +68,18 @@ test('Entnahme und Abgabe ändern den Durchfluss nur ab ihrem Abschnitt', () => 
   const release = riverFlow(grid, operateDam(stats, 'release'));
   expect(low.Mittellauf.volume).toBeLessThan(low.Oberlauf.volume);
   expect(release.Oberlauf).toEqual(low.Oberlauf);
-  expect(release.Unterlauf.volume).toBe(low.Unterlauf.volume + 12);
+  expect(release.Unterlauf.volume).toBe(low.Unterlauf.volume + 25);
   expect(release.Unterlauf.speed).toBeGreaterThan(low.Unterlauf.speed);
   const after = endTurn(grid, operateDam(stats, 'release'), []);
-  expect(after.stats.waterLevel).toBe(71);
+  expect(after.stats.waterLevel).toBe(68);
   expect(after.stats.releaseBoost).toBe(0);
   expect(riverFlow(grid, after.stats)).toEqual(riverFlow(grid, endTurn(grid, stats, []).stats));
 });
 
 test('Nur Uferpolder mit freiem Speicher wirken, nie flussaufwärts', () => {
   const grid = createGrid();
-  const stats = rememberEvent(initialStats(), 'hochwasser');
+  // A full lake leaves the lower reaches to the polder.
+  const stats = { ...rememberEvent(initialStats(), 'hochwasser'), reservoir: 100 };
   const inland = grid.flat().find((t) => !t.hasRiverConnection && t.terrain === 'Wiese')!;
   expect(placementProblem(inland, polder)).toContain('Anschluss');
   inland.buildingId = 'polder'; // legacy save
@@ -122,7 +123,7 @@ test('Beide Dürreereignisse senken bei jeder Antwort den Pegel, Prognose steigt
 
 test('Flutschäden, Auenbonus und Ernteausfall werden einmal abgerechnet', () => {
   const grid = createGrid();
-  const stats = rememberEvent(initialStats(), 'hochwasser');
+  const stats = { ...rememberEvent(initialStats(), 'hochwasser'), reservoir: 100 };
   const wave = resolveChoice(grid, stats, flood.choices[0]);
   const habitat = wave.grid.flat().find((t) => t.flooded && t.terrain === 'Auwald')!;
   expect(placementProblem(habitat, polder)).toContain('Hochwasser');
@@ -144,7 +145,8 @@ test('Flutschäden, Auenbonus und Ernteausfall werden einmal abgerechnet', () =>
 test('Eine Abgabe rettet eine Ernte im Mittellauf, nicht im Oberlauf', () => {
   for (const r of ['Oberlauf', 'Mittellauf']) {
     const grid = createGrid();
-    const dry = { ...initialStats(), waterLevel: 75, droughtRounds: 2 };
+    // Without the mill, which would also suffer from low water.
+    const dry = { ...initialStats(), paperFactoryMode: 'Stilllegung' as const, waterLevel: 75, droughtRounds: 2 };
     grid.flat().find((t) => reach(t.y) === r && t.terrain === 'Wiese')!.buildingId = 'intensiv_farm';
     const before = endTurn(grid, dry, []);
     const after = endTurn(grid, operateDam(dry, 'release'), []);

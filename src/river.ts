@@ -1,4 +1,5 @@
 import type { GameStats, TileData } from './types';
+import { BALANCE } from './gameData';
 import { FACTORY, ROWS, reach, type Reach } from './rurtal';
 
 export const reaches: Reach[] = ['Oberlauf', 'Mittellauf', 'Unterlauf'];
@@ -24,6 +25,8 @@ export type Flow = {
   evaporation: number;
   polder: number;
   regenbecken: number;
+  /** Points of a flood wave that the reservoir keeps back before this reach. */
+  dam: number;
 };
 export type River = Record<Reach, Flow>;
 
@@ -55,7 +58,12 @@ export function riverFlow(grid: TileData[][], stats: GameStats): River {
   // The Rur gauge already includes the dam release. Apply that boost only below Obermaubach.
   let incoming = (stats.waterLevel ?? 100) - stats.releaseBoost + stats.surge;
   for (const r of reaches) {
-    if (r === 'Mittellauf') incoming += stats.releaseBoost;
+    let dam = 0;
+    if (r === 'Mittellauf') {
+      incoming += stats.releaseBoost;
+      if (stats.surge) dam = Math.max(0, Math.min(BALANCE.dam.hold, 100 - stats.reservoir, incoming - 100));
+      incoming -= dam;
+    }
     const limit = Math.min(35, limits[r]);
     const stored = Math.min(stats.retention[r], limit);
     const available = Math.max(30, incoming - demand[r]);
@@ -80,6 +88,7 @@ export function riverFlow(grid: TileData[][], stats: GameStats): River {
       evaporation,
       polder: Math.min(polder[r], limit - stored),
       regenbecken: Math.min(regenbecken[r], limit - stored),
+      dam,
     };
     incoming = volume;
   }

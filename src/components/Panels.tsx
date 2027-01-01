@@ -19,6 +19,8 @@ import { BALANCE, FACTORY_MODES } from '../gameData';
 import {
   endTurn,
   forecast,
+  irrigationSurcharge,
+  riverLosses,
   type DamAction,
   nextStorage,
   operateDam,
@@ -35,7 +37,7 @@ import {
   waterScore,
 } from '../rules';
 import type { Filter } from './BuildCatalog';
-import { reaches, type River } from '../river';
+import { reaches, riverFlow, type River } from '../river';
 import { seasonYear } from '../seasons';
 
 export type Mode = GameStats['paperFactoryMode'];
@@ -279,7 +281,7 @@ export function MetricPanel({ metric, stats: s, grid, nodes, openCatalog, openFa
         )}
         {turn!.report.losses.repairs > 0 && <Line label="Reparaturen">−{turn!.report.losses.repairs} €</Line>}
         {turn!.report.losses.production > 0 && <Line label="Flutausfälle">−{turn!.report.losses.production} €</Line>}
-        {turn!.report.losses.shortage > 0 && <Line label="Ernteausfall bei Niedrigwasser">−{turn!.report.losses.shortage} €</Line>}
+        {turn!.report.losses.shortage > 0 && <Line label="Ausfälle bei Niedrigwasser">−{turn!.report.losses.shortage} €</Line>}
         <Line label="Zusammen">{signed(turn!.report.net)} €</Line>
         <p className="hint">Jede Art von Maßnahme bringt nur einmal Einnahmen.</p>
         {factory}
@@ -417,12 +419,22 @@ function Sparkline({
   );
 }
 
-export function DamPanel({ stats, onOperate }: { stats: GameStats; onOperate: (action: DamAction) => void }) {
+/** What a drought costs in this quarter. */
+const dryCost = (grid: TileData[][], stats: GameStats) =>
+  irrigationSurcharge(grid, stats) + riverLosses(grid, stats, riverFlow(grid, stats)).shortage;
+
+export function DamPanel({ stats, grid, onOperate }: {
+  stats: GameStats;
+  grid: TileData[][];
+  onOperate: (action: DamAction) => void;
+}) {
+  const { release, hold } = BALANCE.dam;
   const dry = !!stats.droughtRounds;
   const action = dry ? 'release' : 'reserve';
   const after = operateDam(stats, action);
   const level = stats.waterLevel ?? 100;
   const space = 100 - stats.reservoir;
+  const held = riverFlow(grid, stats).Mittellauf.dam;
   const protectedLake = stats.reservoir >= 50;
   return (
     <>
@@ -432,7 +444,7 @@ export function DamPanel({ stats, onOperate }: { stats: GameStats; onOperate: (a
       </div>
       {stats.damAction ? (
         <p role="status">
-          {stats.damAction === 'release' ? 'Wasser abgegeben · 1 € weniger Bewässerung.' : 'Hochwasserraum geschaffen.'}
+          {stats.damAction === 'release' ? 'Wasser abgegeben, der Pegel ist für dieses Quartal gestützt.' : 'Hochwasserraum geschaffen.'}
           {' '}Neue Entscheidung im nächsten Quartal.
         </p>
       ) : (
@@ -442,10 +454,12 @@ export function DamPanel({ stats, onOperate }: { stats: GameStats; onOperate: (a
             <strong>{dry ? 'Wasser abgeben' : 'Hochwasserraum schaffen'}</strong>
             <small>
               {after === stats
-                ? dry ? 'Mindestens 25 % Füllstand nötig' : 'Bereits genug Platz für Starkregen'
+                ? dry
+                  ? `Mindestens ${release} % Füllstand nötig`
+                  : stats.surge ? 'Während der Flutwelle bleibt die Mauer geschlossen' : 'Bereits genug Platz für eine Flutwelle'
                 : dry
-                  ? `See auf ${after.reservoir} % · Pegel +${(after.waterLevel ?? 100) - level} · 1 € gespart`
-                  : `See auf ${after.reservoir} % absenken · nach Zufluss ${nextStorage(after)} %`}
+                  ? `See auf ${after.reservoir} % · Pegel +${(after.waterLevel ?? 100) - level} · spart ${dryCost(grid, stats) - dryCost(grid, after)} €`
+                  : `See auf ${after.reservoir} % absenken · nach Zufluss ${nextStorage(after)} % · bei Dürre weniger Reserve`}
             </small>
             {protectedLake && after.reservoir < 50 && <small>Der Dürreschutz des Sees entfällt.</small>}
           </span>
@@ -453,8 +467,9 @@ export function DamPanel({ stats, onOperate }: { stats: GameStats; onOperate: (a
         </button>
       )}
       <Line label="Freier Speicher">{space} %</Line>
-      <Line label="Prognose zum Quartalsende">{nextStorage(stats)} %</Line>
-      <p>Bei Starkregen fangen 30 freie Speicherpunkte die Welle ohne Schäden auf.</p>
+      <Line label="Prognose zum Quartalsende">{nextStorage(stats, held)} %</Line>
+      {held > 0 && <p role="status">Die Mauer hält gerade {held} Punkte der Flutwelle zurück.</p>}
+      <p>Freier Platz nimmt jeder Flutwelle unterhalb der Mauer bis zu {hold} Punkte. Eine Abgabe bei Dürre braucht {release}.</p>
       <p>{protectedLake ? 'Seefelder vor zusätzlichem Dürreschaden geschützt.' : 'Dürreschutz der Seefelder inaktiv.'}
         {' '}Der Schutz gilt ab 50 % Füllstand.</p>
       <p className="hint">Eine Entscheidung je Quartal. Abgaben stützen Mittel- und Unterlauf nur im laufenden Quartal. Ohne Dürre fließen 10 Speicherpunkte nach.</p>
@@ -488,7 +503,7 @@ export function RiverPanel({ stats, grid, nodes, river, openDam }: {
         <Waves />
         <span>
           <strong>Staumauer Obermaubach</strong>
-          <small>{stats.reservoir} % gefüllt · nach Zufluss {100 - nextStorage(stats)} % frei</small>
+          <small>{stats.reservoir} % gefüllt · nach Zufluss {100 - nextStorage(stats, river.Mittellauf.dam)} % frei</small>
         </span>
         <ChevronRight />
       </button>
@@ -514,6 +529,7 @@ export function RiverPanel({ stats, grid, nodes, river, openDam }: {
         const f = river[r];
         const effects = [
           f.demand && 'Entnahme −' + f.demand,
+          f.dam && 'Obermaubach −' + f.dam,
           f.captured && 'Rückhalt −' + f.captured,
           f.discharge && 'Abgabe +' + f.discharge,
           f.evaporation && 'Verdunstung −' + f.evaporation,

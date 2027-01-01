@@ -274,7 +274,9 @@ for (const [width, height] of [
     expect(covered).toEqual([]);
     await stat(page, 'Budget').click();
     await expect(sheet(page).locator('.rur-line', { hasText: 'Bewässerung' })).toContainText('−1 €');
-    await expect(sheet(page).locator('.rur-line', { hasText: 'Zusammen' })).toContainText('+8 €');
+    // The paper mill earns 2 € less at low water.
+    await expect(sheet(page).locator('.rur-line', { hasText: 'Ausfälle' })).toContainText('−2 €');
+    await expect(sheet(page).locator('.rur-line', { hasText: 'Zusammen' })).toContainText('+6 €');
   });
 
 test('Die Vorschau für Budget und Güte trifft ein', async ({ page }) => {

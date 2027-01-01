@@ -10,6 +10,7 @@ import {
   resolveChoice,
   placementProblem,
 } from '../src/rules';
+import { riverFlow } from '../src/river';
 import { DAM, LAKE } from '../src/rurtal';
 
 test.use({
@@ -46,17 +47,38 @@ test('Bei Dürre kostet die Pegelstützung Reserve und kann den Seeschutz aufheb
   const grid = createGrid();
   const dry = { ...initialStats(), waterLevel: 65, droughtRounds: 2 };
   const release = operateDam(dry, 'release');
-  expect(release).toMatchObject({ reservoir: 45, waterLevel: 77 });
+  expect(release).toMatchObject({ reservoir: 30, waterLevel: 90 });
   expect(operateDam(release, 'release')).toBe(release);
   expect(operateDam(dry, 'reserve')).toBe(dry);
   const normal = endTurn(grid, dry, []);
   const next = endTurn(grid, release, []);
-  expect(next.stats.reservoir).toBe(45);
-  expect(next.stats.budget).toBe(normal.stats.budget + 1);
+  expect(next.stats.reservoir).toBe(30);
+  // 1 € of irrigation and the 2 € that the mill loses at low water.
+  expect(next.stats.budget).toBe(normal.stats.budget + 3);
   expect(next.grid[LAKE.y][LAKE.x].wrrl_quality).toBeGreaterThan(normal.grid[LAKE.y][LAKE.x].wrrl_quality);
-  expect(next.grid[0][2].wrrl_quality).toBe(normal.grid[0][2].wrrl_quality);
-  const low = { ...dry, reservoir: 24 };
+  // Further down the released water spares the river. A lower class is better.
+  expect(next.grid[0][2].wrrl_quality).toBeLessThan(normal.grid[0][2].wrrl_quality);
+  const low = { ...dry, reservoir: 39 };
   expect(operateDam(low, 'release')).toBe(low);
+});
+
+test('Freier Speicher bremst jede Flutwelle unterhalb der Mauer', () => {
+  const grid = createGrid();
+  const flood = CLIMATE_EVENTS_DATA.find((e) => e.id === 'hochwasser')!.choices[0];
+  const wave = (reservoir: number) => {
+    const { grid: wet, stats } = resolveChoice(grid, { ...initialStats(), reservoir }, flood);
+    return { wet, stats, river: riverFlow(wet, stats), end: endTurn(wet, stats, []) };
+  };
+  const full = wave(100);
+  const empty = wave(70);
+  expect(full.river.Mittellauf.dam).toBe(0);
+  expect(empty.river.Mittellauf.dam).toBe(30);
+  expect(empty.river.Oberlauf.volume).toBe(full.river.Oberlauf.volume);
+  expect(empty.river.Unterlauf.volume).toBe(full.river.Unterlauf.volume - 30);
+  expect(empty.end.report.losses.cost).toBeLessThan(full.end.report.losses.cost / 2);
+  // The water stays in the lake, and nobody lowers it during the flood.
+  expect(empty.end.stats.reservoir).toBe(100);
+  expect(operateDam(empty.stats, 'reserve')).toBe(empty.stats);
 });
 
 for (const [width, height] of [
@@ -161,8 +183,8 @@ test('Am Handy sind der freie Regenraum und das Risiko einer Abgabe sichtbar', a
   await expect(release).toContainText('Dürreschutz des Sees entfällt');
   await release.tap();
   await page.screenshot({ path: info.outputPath('release.png') });
-  await expect(page.locator('.dam-levels')).toContainText('45 %');
-  await expect(page.locator('.dam-levels')).toContainText('77 %');
+  await expect(page.locator('.dam-levels')).toContainText('30 %');
+  await expect(page.locator('.dam-levels')).toContainText('90 %');
 });
 
 for (const [width, height] of [

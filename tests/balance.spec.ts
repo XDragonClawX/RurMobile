@@ -75,6 +75,19 @@ test('Schwer verlangt einen Plan', () => {
   expect(simulate('planner', games, 'hard').winRate).toBeGreaterThan(0.9);
 });
 
+test('Wetter kostet spürbar, und die Talsperre verlangt Abwägen', () => {
+  const bill = (trial: 'paired' | 'keep' | 'empty' | 'dam') => simulate('casual', games, 'normal', trial).river.bill;
+  const unused = bill('paired');
+  const weighed = bill('dam');
+  // About one and a half years of income on a level that starts with 25 €.
+  expect(unused).toBeGreaterThan(40);
+  expect(unused).toBeLessThan(80);
+  expect(weighed).toBeLessThan(unused * 0.7);
+  // Neither a lake that is always full nor one that is always lowered does as well as reading the forecast.
+  expect(weighed).toBeLessThan(bill('keep'));
+  expect(weighed).toBeLessThan(bill('empty'));
+});
+
 test('Experte verlangt frühe Einnahmen, ist damit aber schaffbar', () => {
   expect(simulate('casual', games, 'expert').winRate).toBeLessThan(0.05);
   expect(simulate('planner', games, 'expert').winRate).toBeLessThan(0.75);
