@@ -34,6 +34,7 @@ import { developmentNames } from './components/Development';
 import { regionalDevelopment } from './development';
 import { EventModal } from './components/EventModal';
 import { MainMenu } from './components/MainMenu';
+import { PlayerFeedback } from './components/PlayerFeedback';
 import { Intro } from './components/Intro';
 import { remember, seen } from './seen';
 import { SALMON_CALL, SCENES, stageCall, valleys } from './story';
@@ -136,6 +137,8 @@ export default function App() {
     color: string;
   } | null>(null);
   const [pendingFeedback, setPendingFeedback] = useState<GameNotification | null>(null);
+  const [feedbackOpen, setFeedbackOpen] = useState(false);
+  const openFeedback = () => setFeedbackOpen(true);
   const [stagedAction, setStagedAction] = useState<
     | {
         type: 'play_card';
@@ -1002,7 +1005,8 @@ export default function App() {
     <div className="game" data-design={design}>
       {grid.length > 0 && (
         <Playfield
-          calm={!pendingFeedback && !activeEvent && !menu && !intro}
+          onFeedback={openFeedback}
+          calm={!feedbackOpen && !pendingFeedback && !activeEvent && !menu && !intro}
           film={film && { ...SCENES[scene], grid: film[SCENES[scene].valley] }}
           onMenu={openMenu}
           design={design}
@@ -1136,6 +1140,7 @@ export default function App() {
 
       {menu && (
         <MainMenu
+          onFeedback={openFeedback}
           design={design}
           chooseDesign={chooseDesign}
           game={offer?.stats ?? (started ? stats : null)}
@@ -1170,6 +1175,7 @@ export default function App() {
 
       {(stats.gamePhase === 'end_win' || stats.gamePhase === 'end_collapse') && (
         <GameEndScreen
+          onFeedback={openFeedback}
           won={stats.gamePhase === 'end_win'}
           stats={stats}
           speciesList={speciesList}
@@ -1178,6 +1184,8 @@ export default function App() {
           onRestart={() => newGame(stats.difficulty)}
         />
       )}
+      {feedbackOpen && <PlayerFeedback stats={offer?.stats ?? (started || menu !== 'start' ? stats : null)} design={design}
+        close={() => setFeedbackOpen(false)} />}
     </div>
   );
 }

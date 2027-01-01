@@ -57,6 +57,7 @@ import { SEASONS, seasonYear } from '../seasons';
 import { RurMap, type Flight } from './RurMap';
 import { designs, type Design } from '../design';
 import { Brand } from './Brand';
+import { MessageSquareText } from 'lucide-react';
 import { FishRamp, Flood } from './Icons';
 import { BuildCatalog, type Filter } from './BuildCatalog';
 import { FacilityPanel, wearWarning, type Manage } from './FacilityPanel';
@@ -114,6 +115,7 @@ interface Props {
   onUndo: () => void;
   canUndo: boolean;
   onMenu: () => void;
+  onFeedback: () => void;
   /** No dialog covers the map. */
   calm: boolean;
   confirming: boolean;
@@ -673,6 +675,9 @@ export function Playfield(p: Props) {
               {short}
             </button>
           ))}
+          {!building && !panel && <button className="map-feedback" title="Feedback geben" onClick={p.onFeedback}>
+            <MessageSquareText />
+          </button>}
         </div>
         {overlay !== 'none' && !building && !panel && (
           <div className="rur-key">

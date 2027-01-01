@@ -1,0 +1,90 @@
+.game .player-feedback {
+  color: var(--text);
+  background: var(--surface);
+  border: 1px solid var(--edge);
+  border-radius: 8px;
+  width: min(440px, 96vw);
+  max-height: 94dvh;
+  margin: auto;
+  padding: 0;
+  overscroll-behavior: contain;
+  box-shadow: 0 15px 50px #092f3355;
+}
+.player-feedback::backdrop { background: #0c262b88; }
+.player-feedback header, .player-feedback footer, .feedback-stars,
+.player-feedback .feedback-check {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.player-feedback header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--edge);
+  padding: 8px 10px 8px 20px;
+  position: sticky;
+  top: 0;
+  touch-action: none;
+}
+.player-feedback h2, .player-feedback h3 { font: 700 1.3rem var(--title-font); }
+.player-feedback header button { margin-left: auto; }
+.player-feedback form, .feedback-sent { padding: 16px 20px max(18px, env(safe-area-inset-bottom)); }
+.player-feedback fieldset { min-width: 0; }
+.player-feedback label, .player-feedback legend { display: block; font-weight: 600; }
+.player-feedback label { margin-top: 12px; }
+.player-feedback label span { float: right; color: var(--muted); font-weight: 400; }
+.player-feedback :is(select, textarea, input[type=email]) {
+  display: block;
+  width: 100%;
+  min-height: 44px;
+  font: inherit;
+  font-size: 16px;
+  font-weight: 400;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: var(--raised);
+  margin-top: 5px;
+  padding: 8px;
+  resize: vertical;
+}
+.player-feedback input[type=checkbox] { width: 20px; height: 20px; accent-color: var(--mint); }
+.player-feedback .feedback-check { min-height: 40px; margin-block: 4px; }
+.game .player-feedback .feedback-stars button {
+  background: transparent;
+  color: #b8790e;
+  opacity: 1;
+}
+.game .feedback-stars button:hover { color: #ebac37; }
+.game .feedback-stars svg { width: 27px; height: 27px; }
+.player-feedback p { color: var(--muted); margin: 10px 0; font-size: .82rem; }
+.player-feedback p[role=status] { font-weight: 600; color: var(--text); }
+.player-feedback footer button { flex: 1 1 auto; padding: 0 12px; background: var(--raised); }
+.feedback-sent { text-align: center; }
+.feedback-sent > svg { width: 36px; height: 36px; margin: 5px auto 15px; color: var(--mint); }
+.feedback-sent button { width: 100%; }
+.game .map-feedback { border-top: 1px solid var(--edge); }
+@media (max-width: 600px) {
+  .game .player-feedback {
+    margin: auto 0 0;
+    width: 100%;
+    max-width: 100%;
+    max-height: 82dvh;
+    border-radius: 8px 8px 0 0;
+  }
+  .game .player-feedback[data-expanded=true] { max-height: 96dvh; }
+  .player-feedback header::before {
+    content: '';
+    position: absolute;
+    top: 5px;
+    left: calc(50% - 20px);
+    width: 40px;
+    height: 4px;
+    background: var(--edge);
+    border-radius: 3px;
+  }
+  .player-feedback form { padding: 10px 14px max(12px, env(safe-area-inset-bottom)); }
+  .feedback-stars { gap: 2px; }
+}
+@media (max-height: 520px) {
+  .game .rur-tools button.map-feedback { display: none; }
+}

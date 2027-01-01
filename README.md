@@ -18,3 +18,7 @@ View your app in AI Studio: https://ai.studio/apps/ec9b6571-9779-4c44-87bd-58e2c
 2. Set the `GEMINI_API_KEY` in [.env.local](.env.local) to your Gemini API key
 3. Run the app:
    `npm run dev`
+
+## RurNova Feedback
+
+[Firebase Spark, Telegram und Gmail einrichten und testen](tools/feedback/README.md). Ohne Konfiguration bleibt der Versand deaktiviert.

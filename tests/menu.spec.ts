@@ -129,7 +129,10 @@ for (const [width, height] of [
     await start(page, width, height);
     const stage = page.locator('.rur-goal');
     await expect(stage).toHaveText(/Etappe 1 bis 2028/);
-    await expect(page.locator('.rur-tools.layers button')).toHaveText(['Karte', 'Güte', 'Biotop', 'Flut']);
+    await expect(page.locator('.rur-tools.layers button[aria-pressed]')).toHaveText(['Karte', 'Güte', 'Biotop', 'Flut']);
+    const feedback = page.locator('.rur-tools.layers').getByTitle('Feedback geben');
+    if (height > 520) await expect(feedback).toBeVisible();
+    else await expect(feedback).toBeHidden();
     await expect(page.locator('.rur-tools.zoom button')).toHaveText(['Tal', 'Neigen', '', 'Mitte', '']);
     const map = (await page.locator('.rur-world').boundingBox())!;
     const parts = await Promise.all(
@@ -141,7 +144,7 @@ for (const [width, height] of [
     }
     expect(parts[0]!.height).toBeGreaterThanOrEqual(43.5);
     expect(parts[0]!.y + parts[0]!.height).toBeLessThanOrEqual(parts[1]!.y);
-    for (const button of await page.locator('.rur-tools button').all()) {
+    for (const button of await page.locator('.rur-tools button:visible').all()) {
       const { width: w, height: h } = (await button.boundingBox())!;
       expect(Math.min(w, h)).toBeGreaterThanOrEqual(43.5);
       expect(await button.evaluate((b) => b.scrollWidth - b.clientWidth)).toBeLessThanOrEqual(0);

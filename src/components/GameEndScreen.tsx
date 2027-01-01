@@ -13,6 +13,7 @@ import {
   Droplets,
   Factory,
   Handshake,
+  MessageSquareText,
   RotateCcw,
   Sprout,
   Star,
@@ -37,6 +38,7 @@ interface Props {
   /** 0 without a victory, otherwise 1 to 3. */
   stars: number;
   onRestart: () => void;
+  onFeedback: () => void;
 }
 
 interface ScoreRow {
@@ -46,7 +48,7 @@ interface ScoreRow {
   icon: LucideIcon;
 }
 
-export function GameEndScreen({ won, stats, speciesList, quests, stars, onRestart }: Props) {
+export function GameEndScreen({ won, stats, speciesList, quests, stars, onRestart, onFeedback }: Props) {
   const unlockedSpecies = speciesList.filter(s => !s.locked && s.pct >= 30);
 
   const scoreRows: ScoreRow[] = [
@@ -245,7 +247,8 @@ export function GameEndScreen({ won, stats, speciesList, quests, stars, onRestar
         </div>
 
         {/* CTA */}
-        <div className="px-5 pb-6 flex gap-3 justify-center">
+        <div className="px-5 pb-6 flex flex-wrap gap-3 justify-center">
+          <button className="ru-btn" onClick={onFeedback}><MessageSquareText /> Feedback geben</button>
           <button
             className="ru-btn primary"
             style={{ minWidth: 160 }}
