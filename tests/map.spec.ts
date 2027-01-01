@@ -103,3 +103,32 @@ for (const [width, height] of [
     await map.click();
     await expect(field).toBeVisible();
   });
+
+test('Kompass und Maßstab entfallen auf Handys im Querformat und bleiben am Rechner', async ({ page }) => {
+  await page.addInitScript(() => {
+    const labels: string[] = [];
+    Object.assign(window, { labels });
+    const write = CanvasRenderingContext2D.prototype.fillText;
+    CanvasRenderingContext2D.prototype.fillText = function (...args) {
+      labels.push(args[0]);
+      write.apply(this, args);
+    };
+  });
+  await page.setViewportSize({ width: 1366, height: 800 });
+  await page.goto('http://127.0.0.1:3000/?design=premium');
+  await enter(page);
+  /** Whether zooming in once draws the compass and the scale. */
+  const drawn = async () => {
+    await page.evaluate(() => void ((window as Window & { labels?: string[] }).labels!.length = 0));
+    await page.getByTitle('Vergrößern').click();
+    await page.waitForTimeout(300);
+    const labels = await page.evaluate(() => (window as Window & { labels?: string[] }).labels!);
+    expect(labels.length).toBeGreaterThan(0);
+    return [labels.includes('N'), labels.some((l) => / km$/.test(l))];
+  };
+  expect(await drawn()).toEqual([true, true]);
+  await page.setViewportSize({ width: 844, height: 390 });
+  expect(await drawn()).toEqual([false, false]);
+  await page.setViewportSize({ width: 1366, height: 800 });
+  expect(await drawn()).toEqual([true, true]);
+});

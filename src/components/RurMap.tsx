@@ -114,6 +114,8 @@ function createView(
   const ctx = hud.getContext('2d')!,
     mc = mini.getContext('2d')!;
   const motion = matchMedia('(prefers-reduced-motion: reduce)');
+  // The same limit as in the style sheets: a phone held sideways.
+  const flat = matchMedia('(max-height: 560px)');
   const events = new AbortController();
   const opts = { signal: events.signal };
   let air = -1;
@@ -658,7 +660,7 @@ function createView(
       (height / scale / sin / 1.5) * c,
     );
     // Subtle atlas cartography details: compass rose & dynamic km scale bar beside left layers dock.
-    if (width >= 600 && !props.infoOpen && !props.selectedBuilding) {
+    if (width >= 600 && !flat.matches && !props.infoOpen && !props.selectedBuilding) {
       const layerDock = hud.parentElement?.querySelector('.rur-tools.layers')?.getBoundingClientRect();
       const baseLeft = layerDock ? layerDock.right - hud.getBoundingClientRect().left + 34 : 112;
       const cx = baseLeft;
