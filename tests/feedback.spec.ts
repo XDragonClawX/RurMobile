@@ -49,7 +49,7 @@ for (const width of [390, 1366]) test('Feedback in Menü und Karte ' + width, as
   await expect(dialog.getByRole('tab')).toHaveCount(0);
   await dialog.getByTitle('Feedback schließen').click();
   await enter(page);
-  await page.getByTitle('Feedback geben', { exact: true }).click();
+  await page.getByTitle('Feedback geben (F)').click();
   await dialog.getByTitle('4 Sterne').click();
   await dialog.getByLabel('Kategorie').selectOption({ label: 'Balancing' });
   await dialog.locator('textarea').fill('Die Staumauer ist im ersten Jahr teuer.');
@@ -71,6 +71,17 @@ for (const width of [390, 1366]) test('Feedback in Menü und Karte ' + width, as
   await dialog.getByText('Fertig').click();
   expect(errors).toEqual([]);
 });
+
+for (const [width, height] of [[320, 640], [390, 844], [844, 390], [1366, 800]])
+  test('Auf der Karte gibt es genau einen Feedback-Knopf ' + width, async ({ page }) => {
+    await page.setViewportSize({ width, height });
+    await page.goto('http://127.0.0.1:3000/?design=premium');
+    await enter(page);
+    const button = page.locator('.map-feedback, .head-feedback').filter({ visible: true });
+    await expect(button).toHaveCount(1);
+    await button.click();
+    await expect(page.locator('.player-feedback')).toBeVisible();
+  });
 
 test('Telegram, Ersatzmail und Quittung nach unterbrochenem Rückschreiben', () => {
   const source = readFileSync('tools/feedback/Code.gs', 'utf8');

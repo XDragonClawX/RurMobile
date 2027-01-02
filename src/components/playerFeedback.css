@@ -85,8 +85,12 @@
   .player-feedback form { padding: 10px 14px max(12px, env(safe-area-inset-bottom)); }
   .feedback-stars { gap: 2px; }
 }
+/* One button at a time: beside the map, or in the header where a flat screen has no room there. */
 @media (max-height: 520px) {
   .game .rur-tools button.map-feedback { display: none; }
+}
+@media not all and (max-height: 520px) {
+  .game .rur-options button.head-feedback { display: none; }
 }
 .feedback-auth {
   display: flex;

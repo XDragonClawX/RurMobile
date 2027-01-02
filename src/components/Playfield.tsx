@@ -594,6 +594,7 @@ export function Playfield(p: Props) {
             <CircleHelp />
           </button>
           <button
+            className="head-feedback"
             title="Feedback senden (F)"
             aria-label="Feedback senden"
             onClick={p.onFeedback}
@@ -683,7 +684,7 @@ export function Playfield(p: Props) {
               {short}
             </button>
           ))}
-          {!building && !panel && <button className="map-feedback" title="Feedback geben" onClick={p.onFeedback}>
+          {!building && !panel && <button className="map-feedback" title="Feedback geben (F)" aria-label="Feedback geben" onClick={p.onFeedback}>
             <MessageSquareText />
           </button>}
         </div>
