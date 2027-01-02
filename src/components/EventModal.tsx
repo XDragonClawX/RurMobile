@@ -4,6 +4,7 @@
  */
 
 import React from 'react';
+import { MessageSquarePlus } from 'lucide-react';
 import { BUILDINGS_CATALOG } from '../gameData';
 import { ClimateEvent, ClimateEventChoice } from '../types';
 
@@ -16,11 +17,13 @@ interface EventModalProps {
   researchPoints: number;
   available: (choice: ClimateEventChoice) => boolean;
   onChoice: (choice: ClimateEventChoice) => void;
+  /** Opens the tester feedback dialog on top of the event. */
+  onFeedback?: () => void;
   /** Explains the dialog during the introduction. */
   hint?: string;
 }
 
-export const EventModal: React.FC<EventModalProps> = ({ event, budget, storageSpace, impact, researchPoints, available, onChoice, hint }) => {
+export const EventModal: React.FC<EventModalProps> = ({ event, budget, storageSpace, impact, researchPoints, available, onChoice, onFeedback, hint }) => {
   const ref = React.useRef<HTMLDialogElement>(null);
   React.useEffect(() => {
     const dialog = ref.current!;
@@ -65,6 +68,14 @@ export const EventModal: React.FC<EventModalProps> = ({ event, budget, storageSp
           </span>
         </button>
       ))}
+      {onFeedback && (
+        <div className="rur-fb-event-row">
+          <button type="button" className="rur-fb-link" onClick={onFeedback}>
+            <MessageSquarePlus size={15} aria-hidden />
+            <span>Feedback zu diesem Ereignis</span>
+          </button>
+        </div>
+      )}
     </dialog>
   );
 };

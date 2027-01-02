@@ -1,6 +1,6 @@
 import { useLayoutEffect, useRef, useState } from 'react';
 import { MessageSquareText } from 'lucide-react';
-import { ArrowLeft, BookOpen, ChevronRight, CircleHelp, Palette, Play, RotateCcw, X } from 'lucide-react';
+import { ArrowLeft, BookOpen, ChevronRight, CircleHelp, MessageSquarePlus, Palette, Play, RotateCcw, X } from 'lucide-react';
 import type { Difficulty, GameStats } from '../types';
 import type { Design } from '../design';
 import { DIFFICULTIES } from '../gameData';

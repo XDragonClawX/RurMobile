@@ -76,6 +76,8 @@ import {
   starCount,
   withReward,
   switchFactory,
+  terrainName,
+  tileName,
   waterScore,
 } from './rules';
 import {
@@ -139,6 +141,24 @@ export default function App() {
   const [pendingFeedback, setPendingFeedback] = useState<GameNotification | null>(null);
   const [feedbackOpen, setFeedbackOpen] = useState(false);
   const openFeedback = () => setFeedbackOpen(true);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const target = e.target as HTMLElement | null;
+      const typing =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (typing || e.metaKey || e.ctrlKey || e.altKey) return;
+      if ((e.key === 'f' || e.key === 'F') && !feedbackOpen) {
+        e.preventDefault();
+        setFeedbackOpen(true);
+      }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [feedbackOpen]);
   const [stagedAction, setStagedAction] = useState<
     | {
         type: 'play_card';
@@ -1134,6 +1154,7 @@ export default function App() {
           researchPoints={stats.researchPoints}
           available={(choice) => choiceAvailable(grid, stats, choice)}
           onChoice={handleResolveEvent}
+          onFeedback={openFeedback}
           hint={tour ? tourHints.event : undefined}
         />
       )}

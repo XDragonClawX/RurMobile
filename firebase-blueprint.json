@@ -1,0 +1,131 @@
+{
+  "entities": {
+    "Feedback": {
+      "title": "Feedback",
+      "description": "A tester feedback submission sent from inside RurNova. Contains PII (authorEmail, optional contact email) and is readable only by the verified admin.",
+      "type": "object",
+      "properties": {
+        "topic": {
+          "type": "string",
+          "description": "Feedback category selected by the player.",
+          "enum": [
+            "Fehler melden",
+            "Verbesserungsvorschlag",
+            "Balancing",
+            "Grafik und Performance",
+            "Bedienung",
+            "Sonstiges"
+          ]
+        },
+        "rating": {
+          "type": "integer",
+          "description": "Star rating from 0 (none) to 5."
+        },
+        "message": {
+          "type": "string",
+          "description": "Main feedback message written by the player.",
+          "minLength": 3,
+          "maxLength": 1000
+        },
+        "contact": {
+          "type": "string",
+          "description": "Optional reply email address provided by the player.",
+          "maxLength": 160,
+          "pattern": "^$|^[^@\\s]+@[^@\\s]+[.][^@\\s]+$"
+        },
+        "context": {
+          "type": "string",
+          "description": "Optional diagnostic summary of design, browser, and current game state.",
+          "maxLength": 300
+        },
+        "version": {
+          "type": "string",
+          "description": "Game version string sent with the report.",
+          "maxLength": 40
+        },
+        "authorUid": {
+          "type": "string",
+          "description": "Firebase Auth UID of the submitting user.",
+          "minLength": 1,
+          "maxLength": 128,
+          "pattern": "^[a-zA-Z0-9_\\-]+$"
+        },
+        "authorEmail": {
+          "type": "string",
+          "description": "Verified Google account email of the submitting user.",
+          "maxLength": 160
+        },
+        "authorName": {
+          "type": "string",
+          "description": "Optional display name of the submitting Google account.",
+          "maxLength": 120
+        },
+        "status": {
+          "type": "string",
+          "description": "Workflow status of the feedback entry.",
+          "enum": [
+            "pending",
+            "reviewed",
+            "done"
+          ]
+        },
+        "created": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the feedback entry was created."
+        },
+        "updatedAt": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp when the admin last updated the status."
+        }
+      },
+      "required": [
+        "topic",
+        "rating",
+        "message",
+        "contact",
+        "context",
+        "version",
+        "authorUid",
+        "authorEmail",
+        "authorName",
+        "status",
+        "created"
+      ]
+    },
+    "FeedbackLimit": {
+      "title": "FeedbackLimit",
+      "description": "Per-user rate-limit sentinel written atomically with each feedback submission to enforce a 60-second cooldown.",
+      "type": "object",
+      "properties": {
+        "entry": {
+          "type": "string",
+          "description": "Document ID of the paired feedback document created in the same write batch.",
+          "minLength": 20,
+          "maxLength": 20,
+          "pattern": "^[a-zA-Z0-9]{20}$"
+        },
+        "created": {
+          "type": "string",
+          "format": "date-time",
+          "description": "Server timestamp of the latest feedback submission by this user."
+        }
+      },
+      "required": [
+        "entry",
+        "created"
+      ]
+    }
+  },
+  "firestore": {
+    "/feedback/{feedbackId}": {
+      "schema": { "$ref": "#/entities/Feedback" },
+      "description": "Player feedback reports. Verified users may only create entries paired atomically with their feedbackLimits doc; only the verified admin can read, list, update status, or delete."
+    },
+    "/feedbackLimits/{uid}": {
+      "schema": { "$ref": "#/entities/FeedbackLimit" },
+      "description": "Per-user rate-limit marker enforcing at least 60 seconds between feedback creations."
+    }
+  }
+}

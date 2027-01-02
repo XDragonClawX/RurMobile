@@ -32,6 +32,7 @@ import {
   Flag,
   Repeat2,
   Zap,
+  MessageSquarePlus,
 } from 'lucide-react';
 import type { ActionCard, BuildingType, GameStats, Quest, ResearchNode, Species, TileData } from '../types';
 import { BALANCE, BUILDINGS_CATALOG, cardDiscount, getEffectiveCost } from '../gameData';
@@ -591,6 +592,13 @@ export function Playfield(p: Props) {
           </button>
           <button title="Spielregeln" onClick={() => open('help')}>
             <CircleHelp />
+          </button>
+          <button
+            title="Feedback senden (F)"
+            aria-label="Feedback senden"
+            onClick={p.onFeedback}
+          >
+            <MessageSquarePlus />
           </button>
         </div>
       </header>
