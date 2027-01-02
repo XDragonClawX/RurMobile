@@ -5,6 +5,7 @@
 
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { initialDesign, storeDesign, type Design } from './design';
+import { sfx } from './audio';
 import {
   BuildingType,
   ActionCard,
@@ -435,6 +436,7 @@ export default function App() {
       }
       if (milestone) {
         setSpeciesToast({ id: Date.now(), ...milestone });
+        sfx.milestone();
       }
     } else {
       const seed: Record<string, number> = {};
@@ -535,6 +537,7 @@ export default function App() {
     setLastImpact(null);
 
     setUndoHistory((prev) => prev.slice(0, -1));
+    sfx.undo();
   };
 
   // ── Arche Nova Action Cards Slide Handler ──
@@ -595,6 +598,7 @@ export default function App() {
     const reason = placementProblem(cell, building);
     if (reason) {
       setNotice(reason);
+      sfx.alert();
       return false;
     }
     if (
@@ -605,6 +609,7 @@ export default function App() {
     const result = preview(grid, stats, researchNodes, cell, building, activeBuildCard.strength);
     if (stats.budget < result.cost) {
       setNotice('Budget reicht nicht aus.');
+      sfx.alert();
       return false;
     }
     const { cost, refund, target, changes } = result;
@@ -645,6 +650,7 @@ export default function App() {
         .filter(Boolean)
         .join(' · ');
       setNotice(summary);
+      sfx.build(building.category);
       if (!repeat) {
         setSelectedBuilding(null);
         setSelectedCardId(null);
@@ -766,6 +772,7 @@ export default function App() {
         ),
       );
       setNotice(type === 'FUNDING' ? 'Förderung: +' + reward + ' €' : 'Forschungspunkte: +' + reward);
+      sfx.card(type);
     } else {
       recordUndo();
       const { next, changes, target } = stagedAction.payload;
@@ -776,7 +783,8 @@ export default function App() {
       setStats((prev) => ({ ...prev, ...changes }));
       const stamp = Date.now();
       setLastBuilt({ gx: target.x, gy: target.y, at: stamp });
-      const bName = BUILDINGS_CATALOG.find((b) => b.id === target.buildingId)?.name ?? 'Maßnahme';
+      const bInfo = BUILDINGS_CATALOG.find((b) => b.id === target.buildingId);
+      const bName = bInfo?.name ?? 'Maßnahme';
       const impactDeltas: MapImpact['deltas'] = [];
       if (prevTile) {
         const dw = Number((target.wrrl_quality - prevTile.wrrl_quality).toFixed(1));
@@ -798,6 +806,7 @@ export default function App() {
       repeat = series && !!selectedBuilding &&
         buildingPrice(selectedBuilding, strength, researchNodes, next).cost <= stagedAction.projectedBudget;
       setNotice(bName + ' errichtet');
+      sfx.build(bInfo?.category);
     }
     if (!repeat) {
       setSelectedBuilding(null);
@@ -866,6 +875,7 @@ export default function App() {
     });
 
     setNotice('Erforscht: ' + node.name);
+    sfx.unlock();
   };
 
   // ── Turn Change Loop (Season increment, budgets, climate storms trigger) ──
@@ -881,7 +891,13 @@ export default function App() {
     setNotice('');
     setGrid(turn.grid);
     setStats(turn.stats);
-    if (turn.over) return;
+    if (turn.over) {
+      if (turn.stats.gamePhase === 'end_win') sfx.win();
+      else sfx.loss();
+      return;
+    }
+    sfx.turn(turn.stats.season, turn.stats.storm || turn.report.flooded > 0);
+    if (stage?.met) setTimeout(() => sfx.milestone(), 260);
 
     // Trigger seasonal report popup
     const seasonIcons = ['🌸', '☀️', '🍂', '❄️'];
@@ -1044,6 +1060,7 @@ export default function App() {
       const event = pickEvent(turn.grid, turn.stats, pick);
       setStats(rememberEvent(turn.stats, event.id));
       setActiveEvent(event);
+      sfx.alert();
     }
   };
 
@@ -1055,6 +1072,7 @@ export default function App() {
     setGrid(result.grid);
     setStats(result.stats);
     setActiveEvent(null);
+    sfx.click();
   };
 
   const activeBuildCard =
@@ -1121,12 +1139,17 @@ export default function App() {
             if(action==='service' && nextTile) fDeltas.push({text:'Zustand 100%',tone:'pos'});
             setLastImpact({gx:tile.x,gy:tile.y,at:stamp,label:actionLabel,deltas:fDeltas});
             setNotice(actionLabel+(result.cost?' · −'+result.cost+' €':''));
+            if(action==='upgrade') sfx.upgrade();
+            else if(action==='service') sfx.service();
+            else if(action==='remove') sfx.remove();
+            else sfx.click();
           }}
           onDam={(action) => {
             const next = operateDam(stats, action);
             if (next === stats) return;
             recordUndo();
             setStats(next);
+            sfx.dam();
           }}
           onAction={handlePlayCard}
           onBuild={(b) => {

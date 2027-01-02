@@ -32,6 +32,8 @@ import {
   Flag,
   Lightbulb,
   Wrench,
+  Volume2,
+  VolumeX,
   Repeat2,
   Zap,
   MessageSquarePlus,
@@ -72,6 +74,7 @@ import { useSheet } from './useSheet';
 import { Tour } from './Tour';
 import { SpeciesMonitoring } from './SpeciesMonitoring';
 import { TurnPreview } from './TurnPreview';
+import { isMuted, sfx, subscribeMuted, toggleMuted } from '../audio';
 import {
   Bar,
   DamPanel,
@@ -282,6 +285,8 @@ export function Playfield(p: Props) {
   const [focusSite, setFocusSite] = useState<TileData | null>(null);
   const [tipOpen, setTipOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [muted, setMutedState] = useState(() => isMuted());
+  React.useEffect(() => subscribeMuted(() => setMutedState(isMuted())), []);
   const t = p.selected && p.grid[p.selected.gy][p.selected.gx];
   const openDam = () => {
     p.onNavigate(DAM.x, DAM.y);
@@ -349,6 +354,9 @@ export function Playfield(p: Props) {
         const next = order[(order.indexOf(overlay) + 1) % order.length];
         p.setOverlay(next);
         p.onBuild(null);
+      } else if (key === 'm') {
+        e.preventDefault();
+        toggleMuted();
       } else if (e.key === '?') {
         e.preventDefault();
         setPreviewOpen(false);
@@ -359,6 +367,7 @@ export function Playfield(p: Props) {
     return () => document.removeEventListener('keydown', onKey);
   });
   const open = (next: Panel) => {
+    sfx.click();
     p.onBuild(null);
     setPanel(panel === next ? null : next);
   };
@@ -860,6 +869,16 @@ export function Playfield(p: Props) {
             <CircleHelp />
           </button>
           <button
+            type="button"
+            className="head-sound"
+            aria-pressed={!muted}
+            aria-label={muted ? 'Ton einschalten' : 'Ton ausschalten'}
+            title={muted ? 'Ton einschalten (M)' : 'Ton ausschalten (M)'}
+            onClick={() => toggleMuted()}
+          >
+            {muted ? <VolumeX /> : <Volume2 />}
+          </button>
+          <button
             className="head-feedback"
             title="Feedback senden (F)"
             aria-label="Feedback senden"
@@ -1307,6 +1326,7 @@ export function Playfield(p: Props) {
                       <div><dt><kbd>T</kbd></dt><dd>Nächster Schritt (Tipp)</dd></div>
                       <div><dt><kbd>P</kbd></dt><dd>Quartals-Vorschau</dd></div>
                       <div><dt><kbd>V</kbd></dt><dd>Kartenebene wechseln</dd></div>
+                      <div><dt><kbd>M</kbd></dt><dd>Ton ein/aus</dd></div>
                       <div><dt><kbd>F</kbd></dt><dd>Feedback geben</dd></div>
                       <div><dt><kbd>Shift</kbd>+<kbd>Enter</kbd></dt><dd>Runde beenden</dd></div>
                       <div><dt><kbd>Esc</kbd></dt><dd>Ansicht schließen</dd></div>

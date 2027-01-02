@@ -24,19 +24,106 @@ import {
   MapPin,
 } from 'lucide-react';
 import type { ActionCard, BuildingType, GameStats, ResearchNode, TileData } from '../types';
-import { BUILDINGS_CATALOG, buildingPrice, cardDiscount } from '../gameData';
+import { BALANCE, BUILDINGS_CATALOG, buildingPrice, cardDiscount } from '../gameData';
 import {
   type Benefit,
   extraIncome,
   helps,
   highlights,
   income,
+  passages,
   placementProblem,
   terrainName,
   tileName,
 } from '../rules';
+import { facility } from '../facilities';
+import { natureWork } from '../funding';
 import { thumbnails } from '../measures';
 import { FishRamp } from './Icons';
+
+const carbonBonus: Record<string, number> = {
+  windkraft: 35,
+  solarpark: 25,
+  auenwald: 5,
+  rurtalbahn_halt: 10,
+};
+
+interface BuildingForecast {
+  eco: [string, 'pos' | 'warn' | 'neutral'][];
+  costs: [string, 'pos' | 'warn' | 'neutral'][];
+}
+
+function buildForecast(b: BuildingType, cost: number, grid: TileData[][]): BuildingForecast {
+  const eco: [string, 'pos' | 'warn' | 'neutral'][] = [];
+  const costs: [string, 'pos' | 'warn' | 'neutral'][] = [];
+  const mockTile = { x: 0, y: 0, terrain: 'Wiese', buildingId: b.id, level: 1 } as TileData;
+  const fac = facility(mockTile);
+
+  if (carbonBonus[b.id]) {
+    eco.push([`CO₂ −${carbonBonus[b.id]} t dauerhaft`, 'pos']);
+  }
+  if (passages.includes(b.id)) {
+    eco.push([`Durchgängigkeit +${BALANCE.continuityPerMeasure} % (Lachs-Korridor)`, 'pos']);
+  }
+  if (natureWork.includes(b.id)) {
+    eco.push(['Zählt für Umweltförderung im Abschnitt', 'pos']);
+    eco.push(['Reift über ~12–20 Q zu voller Auwirkung', 'neutral']);
+  }
+  if (b.id === 'intensiv_farm') {
+    eco.push(['Entnahme 3 (Dürre 6) · Dünger-Eintrag', 'warn']);
+    eco.push(['Blockiert Umweltförderung im Abschnitt', 'warn']);
+  } else if (b.id === 'extensive_weide') {
+    eco.push(['Entnahme 1 (Dürre 2) · schont Auen', 'pos']);
+  } else if (b.id === 'klaerwerk_upgrade') {
+    eco.push(['Filtert 52 % → 88 % Schadstofffracht', 'pos']);
+  } else if (b.id === 'polder') {
+    eco.push(['10 → 22 Speicherpunkte gegen Hochwasser', 'pos']);
+  } else if (b.id === 'biber_station') {
+    eco.push(['Rückstau dämpft Flut- & Dürrestress', 'pos']);
+  } else if (b.id === 'wasserkraft') {
+    eco.push(['Stufe 3: fischfreundlich (+8 % Durchg.)', 'pos']);
+  }
+  if (eco.length === 0) {
+    if (b.id === 'natura_zentrum' || b.id === 'besucherzentrum') {
+      eco.push(['Stärkt langfristig Umweltbildung & Akzeptanz', 'pos']);
+    } else if (b.id === 'oeko_tourismus' || b.id === 'campingplatz' || b.id === 'kanuverleih') {
+      eco.push(['Stärkt Naturerlebnis & Rückhalt im Rurtal', 'pos']);
+    } else {
+      eco.push([b.effect, 'neutral']);
+    }
+  }
+
+  const earn = income[b.id] ?? 0;
+  const earnsHere = earn > 0 && extraIncome(grid, b.id);
+  if (earnsHere) {
+    const net16 = earn * 16 - cost;
+    costs.push([`Einnahmen +${earn} € / Q`, 'pos']);
+    costs.push([
+      `16-Q-Bilanz (Basis): ${net16 >= 0 ? '+' : '−'}${Math.abs(net16)} €`,
+      net16 >= 0 ? 'pos' : 'neutral',
+    ]);
+    const payback = Math.ceil(cost / earn);
+    costs.push([`Amortisation: ca. ${payback} Q`, 'neutral']);
+  } else if (earn > 0) {
+    costs.push(['Kein Zusatzertrag (Limit im Tal)', 'warn']);
+  } else {
+    costs.push(['Keine laufenden Betriebskosten (Stufe 1)', 'neutral']);
+  }
+
+  if (fac) {
+    const upCost = fac.prices[0] + fac.prices[1];
+    costs.push([`Ausbau bis Stufe 3: ${fac.prices[0]} / ${fac.prices[1]} € (Σ ${upCost} €)`, 'neutral']);
+    if (b.id === 'polder') {
+      costs.push(['Wartung ab Stufe 2: ~0,5–1 € / Q', 'warn']);
+    } else if (b.id !== 'dam') {
+      costs.push(['Betrieb ab Stufe 2: 1–2 € / Q', 'warn']);
+    }
+    costs.push(['Verschleiß +5 % / Q → ca. 6 € Service / 20 Q', 'warn']);
+    costs.push([`Standortbonus: ${fac.site}`, 'neutral']);
+  }
+
+  return { eco, costs };
+}
 
 const categories = {
   all: [LayoutGrid, 'Alle'],
@@ -103,6 +190,19 @@ export function BuildCatalog({
 }: Props) {
   const [pics, setPics] = useState<Record<string, string>>({});
   const [pins, setPins] = useState(readPins);
+  const [hovered, setHovered] = useState<{
+    b: BuildingType;
+    cost: number;
+    before: number;
+    cheaper: boolean;
+    reason: string;
+    effect: string;
+    surcharge: number;
+    strDiscount: number;
+    researchDiscount: number;
+    top: number;
+    left: number;
+  } | null>(null);
   const { box, portrait, landscape, expanded, open, toggle, grip, style } = useSheet(close, true);
   const chips = landscape || portrait;
   useEffect(() => {
@@ -220,12 +320,32 @@ export function BuildCatalog({
                 reason,
                 effect,
                 b.allowedTerrain?.map(terrainName).join(' · '),
-                surcharge ? 'Wiederholung: +' + surcharge + ' €' : '',
-                strDiscount ? 'Karte: −' + strDiscount + ' €' : '',
-                researchDiscount ? 'Forschung: −' + researchDiscount + ' €' : '',
               ]
                 .filter(Boolean)
-                .join('\n');
+                .join(' · ');
+              const showTip = (el: HTMLElement) => {
+                if (window.matchMedia('(max-width: 760px), (hover: none)').matches) return;
+                const rect = el.getBoundingClientRect();
+                const tipW = 300;
+                const left =
+                  rect.right + 12 + tipW <= window.innerWidth
+                    ? rect.right + 12
+                    : Math.max(8, rect.left - tipW - 12);
+                const top = Math.max(12, Math.min(window.innerHeight - 310, rect.top - 8));
+                setHovered({
+                  b,
+                  cost,
+                  before,
+                  cheaper,
+                  reason,
+                  effect,
+                  surcharge,
+                  strDiscount,
+                  researchDiscount,
+                  top,
+                  left,
+                });
+              };
               return (
                 <div key={b.id} className="blueprint" data-tour={b.id}>
                   <button
@@ -240,7 +360,14 @@ export function BuildCatalog({
                       .join(', ')}
                     title={hint}
                     disabled={!!reason}
-                    onClick={() => choose(b)}
+                    onMouseEnter={(e) => showTip(e.currentTarget)}
+                    onMouseLeave={() => setHovered(null)}
+                    onFocus={(e) => showTip(e.currentTarget)}
+                    onBlur={() => setHovered(null)}
+                    onClick={() => {
+                      setHovered(null);
+                      choose(b);
+                    }}
                   >
                     {pics[b.id] ? <img src={pics[b.id]} alt="" draggable={false} /> : <Icon />}
                     <strong>{shortNames[b.id] ?? b.name}</strong>
@@ -276,6 +403,54 @@ export function BuildCatalog({
           </section>
         </>
       )}
+      {hovered && (() => {
+        const fc = buildForecast(hovered.b, hovered.cost, grid);
+        const terrain = hovered.b.allowedTerrain?.map(terrainName).join(' · ');
+        return (
+          <div
+            className="rur-bp-tip"
+            role="tooltip"
+            style={{ top: hovered.top, left: hovered.left }}
+          >
+            <header>
+              <strong>{hovered.b.name}</strong>
+              <b>
+                {hovered.cheaper && <s>{hovered.before} €</s>} {hovered.cost} €
+              </b>
+            </header>
+            <p className="rur-bp-effect">{hovered.effect}</p>
+            {(terrain || hovered.surcharge > 0 || hovered.strDiscount > 0 || hovered.researchDiscount > 0) && (
+              <p className="rur-bp-meta">
+                {[
+                  terrain,
+                  hovered.surcharge ? `Wiederholung +${hovered.surcharge} €` : '',
+                  hovered.strDiscount ? `Karte −${hovered.strDiscount} €` : '',
+                  hovered.researchDiscount ? `Forschung −${hovered.researchDiscount} €` : '',
+                ]
+                  .filter(Boolean)
+                  .join(' · ')}
+              </p>
+            )}
+            <div className="rur-bp-section">
+              <span>Langfristige Umweltwirkung</span>
+              <ul>
+                {fc.eco.map(([text, tone]) => (
+                  <li key={text} data-tone={tone}>{text}</li>
+                ))}
+              </ul>
+            </div>
+            <div className="rur-bp-section">
+              <span>Folgekosten &amp; Bilanz</span>
+              <ul>
+                {fc.costs.map(([text, tone]) => (
+                  <li key={text} data-tone={tone}>{text}</li>
+                ))}
+              </ul>
+            </div>
+            {hovered.reason && <p className="rur-bp-lock">{hovered.reason}</p>}
+          </div>
+        );
+      })()}
     </aside>
   );
 }

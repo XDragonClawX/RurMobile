@@ -2420,5 +2420,105 @@
   }
 }
 
+/* --- Rich building hover tooltip: long-term ecology & follow-up costs --- */
+.rur-bp-tip {
+  position: fixed;
+  z-index: 40;
+  width: 300px;
+  pointer-events: none;
+  display: grid;
+  gap: 7px;
+  padding: 10px 12px;
+  border-radius: 8px;
+  border: 1px solid var(--edge);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 12px 30px rgba(9, 28, 30, 0.3);
+  font-size: 0.74rem;
+  line-height: 1.35;
+  font-variant-numeric: tabular-nums;
+}
+.rur-bp-tip header {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  padding-bottom: 5px;
+  border-bottom: 1px solid var(--edge);
+}
+.rur-bp-tip header strong {
+  font-size: 0.82rem;
+}
+.rur-bp-tip header b {
+  white-space: nowrap;
+  font-size: 0.8rem;
+}
+.rur-bp-tip header s {
+  color: var(--muted);
+  font-weight: 400;
+  margin-right: 4px;
+}
+.rur-bp-effect,
+.rur-bp-meta,
+.rur-bp-lock {
+  margin: 0;
+}
+.rur-bp-meta {
+  font-size: 0.7rem;
+  color: var(--muted);
+}
+.rur-bp-section {
+  display: grid;
+  gap: 3px;
+}
+.rur-bp-section > span {
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--muted);
+}
+.rur-bp-section ul {
+  margin: 0;
+  padding-left: 14px;
+  display: grid;
+  gap: 2px;
+}
+.rur-bp-section li[data-tone='pos'] {
+  color: #0e704c;
+  font-weight: 600;
+}
+.rur-bp-section li[data-tone='warn'] {
+  color: #9e3214;
+  font-weight: 600;
+}
+.game:not([data-design='premium']):not([data-design='atlas']):not([data-design='morgen'])
+  .rur-bp-section
+  li[data-tone='pos'] {
+  color: #7ee3a2;
+}
+.game:not([data-design='premium']):not([data-design='atlas']):not([data-design='morgen'])
+  .rur-bp-section
+  li[data-tone='warn'] {
+  color: #ff9c87;
+}
+.rur-bp-lock {
+  padding-top: 5px;
+  border-top: 1px dashed var(--edge);
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: #9e3214;
+}
+.game:not([data-design='premium']):not([data-design='atlas']):not([data-design='morgen'])
+  .rur-bp-lock {
+  color: #ff9c87;
+}
+@media (max-width: 760px), (hover: none) {
+  .rur-bp-tip {
+    display: none;
+  }
+}
+
+
 
 
