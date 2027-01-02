@@ -20,6 +20,14 @@ import { BUILDINGS_CATALOG } from '../gameData';
 import { designs, type Design } from '../design';
 import type { River } from '../river';
 
+export type MapImpact = {
+  gx: number;
+  gy: number;
+  at: number;
+  label: string;
+  deltas: { text: string; tone: 'pos' | 'neg' | 'neutral' }[];
+  links?: { gx: number; gy: number }[];
+};
 /** Where the camera flies to: a tile and how close. */
 export type Flight = { x: number; y: number; zoom: number };
 type Props = React.ComponentProps<typeof IsometricMap> & {
@@ -38,6 +46,7 @@ type Props = React.ComponentProps<typeof IsometricMap> & {
   waterLevel?: number;
   drought?: boolean;
   lastBuilt?: { gx: number; gy: number; at: number } | null;
+  lastImpact?: MapImpact | null;
   stats?: GameStats;
   river?: River;
   alerts?: Map<TileData, string>;
@@ -86,6 +95,7 @@ function createView(
   mini: HTMLCanvasElement,
   spot: HTMLElement,
   forecast: HTMLElement,
+  impactEl: HTMLElement,
   props: Props,
   initialAngle: number,
   onTilt: (degrees: number | null) => void,
@@ -141,6 +151,8 @@ function createView(
     lastPanTime = 0,
     [x, z] = home;
   let lastBuildStamp = props.lastBuilt?.at ?? 0;
+  let lastImpactStamp = props.lastImpact?.at ?? 0;
+  let activeImpact: { data: MapImpact; started: number; rendered: boolean } | undefined;
   let pulse: { mesh: T.Mesh; mat: T.MeshBasicMaterial; echo: T.Mesh; echoMat: T.MeshBasicMaterial; started: number } | undefined;
   let burst:
     | {
@@ -464,6 +476,7 @@ function createView(
     const candidate = props.confirming && sel ? props.grid[sel.gy][sel.gx] : hover;
     placeGhost(candidate);
     updateForecast(candidate);
+    updateImpact();
     const labels: ((typeof projected)[number] & { major: boolean })[] = [];
     for (const entry of projected) {
       const t = entry.tile;
@@ -739,6 +752,77 @@ function createView(
       ctx.restore();
     }
   }
+  const IMPACT_DURATION = 2800;
+  function updateImpact(now = performance.now()) {
+    if (!activeImpact) {
+      if (!impactEl.hidden) impactEl.hidden = true;
+      return;
+    }
+    const elapsed = now - activeImpact.started;
+    if (elapsed >= IMPACT_DURATION) {
+      activeImpact = undefined;
+      impactEl.hidden = true;
+      return;
+    }
+    const { data } = activeImpact;
+    const entry = projected.find((item) => item.tile.x === data.gx && item.tile.y === data.gy);
+    if (!entry) {
+      impactEl.hidden = true;
+      return;
+    }
+    const progress = elapsed / IMPACT_DURATION;
+    const fade = motion.matches
+      ? 1
+      : progress > 0.68
+        ? Math.max(0, 1 - (progress - 0.68) / 0.32)
+        : 1;
+    const rise = motion.matches ? 0 : Math.min(28, progress * 34);
+
+    // Draw neighbor synergy/influence link pulses beneath floating tag
+    if (data.links?.length) {
+      ctx.save();
+      ctx.globalAlpha = fade * (0.85 - progress * 0.35);
+      ctx.lineWidth = 2;
+      ctx.strokeStyle = props.design === 'chronik' ? '#ffd683' : '#2dcca0';
+      ctx.setLineDash([5, 4]);
+      for (const link of data.links) {
+        const target = projected.find((item) => item.tile.x === link.gx && item.tile.y === link.gy);
+        if (!target) continue;
+        ctx.beginPath();
+        ctx.moveTo(entry.px, entry.py);
+        ctx.lineTo(target.px, target.py);
+        ctx.stroke();
+        const path = (target.path ??= hexPath(target));
+        ctx.save();
+        ctx.setLineDash([]);
+        ctx.lineWidth = 2.4;
+        ctx.strokeStyle = props.design === 'chronik' ? '#ffe2a0' : '#43e0b5';
+        ctx.stroke(path);
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+
+    if (!activeImpact.rendered) {
+      impactEl.textContent = '';
+      appendEl(impactEl, 'strong', undefined, data.label);
+      if (data.deltas.length) {
+        const row = appendEl(impactEl, 'div', 'rur-impact-deltas');
+        for (const d of data.deltas) {
+          appendEl(row, 'span', d.tone, d.text);
+        }
+      }
+      activeImpact.rendered = true;
+    }
+    impactEl.hidden = false;
+    const iw = impactEl.offsetWidth || 156;
+    const ih = impactEl.offsetHeight || 48;
+    const margin = 10;
+    const ix = clamp(entry.px - iw / 2, margin, Math.max(margin, width - iw - margin));
+    const iy = clamp(entry.py - ih - 24 - rise, margin, Math.max(margin, height - ih - margin));
+    impactEl.style.opacity = fade.toFixed(3);
+    impactEl.style.transform = `translate3d(${Math.round(ix)}px, ${Math.round(iy)}px, 0)`;
+  }
   let cullPending = true;
   function render(now = performance.now()) {
     const seconds = motion.matches ? 0 : now / 1000;
@@ -829,6 +913,16 @@ function createView(
         }
         pos.needsUpdate = true;
         burst.mat.opacity = (1 - elapsed / 0.65) * 0.92;
+        moving = true;
+      }
+    }
+    if (activeImpact) {
+      if (now - activeImpact.started >= IMPACT_DURATION) {
+        activeImpact = undefined;
+        impactEl.hidden = true;
+        drawHUD();
+      } else {
+        drawHUD();
         moving = true;
       }
     }
@@ -1040,6 +1134,13 @@ function createView(
     if (next.lastBuilt && next.lastBuilt.at !== lastBuildStamp) {
       lastBuildStamp = next.lastBuilt.at;
       spawnPulse(next.lastBuilt.gx, next.lastBuilt.gy);
+    }
+    if (next.lastImpact && next.lastImpact.at !== lastImpactStamp) {
+      lastImpactStamp = next.lastImpact.at;
+      activeImpact = { data: next.lastImpact, started: performance.now(), rendered: false };
+    } else if (!next.lastImpact && activeImpact) {
+      activeImpact = undefined;
+      impactEl.hidden = true;
     }
     if (next.grid !== props.grid) {
       hover = undefined;
@@ -1509,7 +1610,8 @@ export function RurMap(props: Props) {
     hud = useRef<HTMLCanvasElement>(null),
     mini = useRef<HTMLCanvasElement>(null),
     spot = useRef<HTMLElement>(null),
-    forecast = useRef<HTMLElement>(null);
+    forecast = useRef<HTMLElement>(null),
+    impact = useRef<HTMLElement>(null);
   const view = useRef<ReturnType<typeof createView>>(null);
   useEffect(() => {
     if (fallback) return;
@@ -1517,7 +1619,15 @@ export function RurMap(props: Props) {
     const lost = () => setFallback(true);
     surface.addEventListener('webglcontextlost', lost);
     view.current = createView(
-      surface, hud.current!, mini.current!, spot.current!, forecast.current!, props, angle, setPreferredTilt,
+      surface,
+      hud.current!,
+      mini.current!,
+      spot.current!,
+      forecast.current!,
+      impact.current!,
+      props,
+      angle,
+      setPreferredTilt,
     );
     if (!view.current) setFallback(true);
     return () => {
@@ -1559,6 +1669,7 @@ export function RurMap(props: Props) {
       />
       <i ref={spot} className="rur-spot" hidden />
       <aside ref={forecast} className="rur-forecast" hidden aria-hidden="true" />
+      <aside ref={impact} className="rur-impact" hidden aria-hidden="true" />
       <canvas ref={mini} width={mapWidth} height={mapHeight} className="rur-mini" aria-label="Minikarte" />
       <div className="rur-tools zoom">
         {!props.confirming && (

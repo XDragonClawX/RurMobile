@@ -1,23 +1,16 @@
 import { getApps, initializeApp } from 'firebase/app';
-import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
 import { GoogleAuthProvider, getAuth, onAuthStateChanged, signInAnonymously, signInWithPopup, signOut } from 'firebase/auth';
 import {
   collection, deleteDoc, doc, getDoc, getDocs, getFirestore, limit, orderBy, query,
   serverTimestamp, setLogLevel, updateDoc, writeBatch,
 } from 'firebase/firestore/lite';
 import {
-  config, siteKey, CONTACT_PATTERN, FEEDBACK_LIMITS, topics,
+  config, CONTACT_PATTERN, FEEDBACK_LIMITS, topics,
   type Feedback, type FeedbackEntry, type FeedbackStatus, type FeedbackUser,
 } from './feedback';
 
 function feedbackApp(name: string) {
   const app = getApps().find(existing => existing.name === name) ?? initializeApp(config, name);
-  if (siteKey) {
-    initializeAppCheck(app, {
-      provider: new ReCaptchaEnterpriseProvider(siteKey),
-      isTokenAutoRefreshEnabled: true,
-    });
-  }
   return { auth: getAuth(app), db: getFirestore(app, config.firestoreDatabaseId) };
 }
 

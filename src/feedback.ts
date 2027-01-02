@@ -33,8 +33,6 @@ export const config = {
   firestoreDatabaseId: env.VITE_FEEDBACK_DATABASE_ID?.trim() || firebaseConfig.firestoreDatabaseId,
 };
 
-export const siteKey = env.VITE_FEEDBACK_SITE_KEY?.trim() || firebaseConfig.recaptchaSiteKey?.trim();
-
 export const enabled = !!(config.apiKey && config.appId && config.projectId && config.firestoreDatabaseId);
 
 export function diagnostic(stats: GameStats | null, design: Design, ua: string) {

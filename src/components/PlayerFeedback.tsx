@@ -1,12 +1,14 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import {
   CheckCircle2,
   Copy,
+  Download,
   Inbox,
   LogIn,
   LogOut,
   MessageSquareText,
   RefreshCw,
+  Search,
   Send,
   Star,
   Trash2,
@@ -28,6 +30,7 @@ import './playerFeedback.css';
 
 type Props = { stats: GameStats | null; design: Design; close: () => void };
 type View = 'write' | 'inbox';
+type StatusFilter = 'all' | FeedbackStatus;
 let cooldown = 0;
 
 const STATUS_LABEL: Record<FeedbackStatus, string> = {
@@ -46,8 +49,21 @@ function parseErrorCode(error: unknown): string {
   }
   if (raw.includes('popup-closed-by-user')) return 'popup-closed';
   if (raw.includes('popup-blocked')) return 'popup-blocked';
-  if (raw.includes('Quota exceeded') || (error as {code?: string})?.code === 'resource-exhausted') return 'quota-exceeded';
+  if (raw.includes('Quota exceeded') || (error as { code?: string })?.code === 'resource-exhausted') {
+    return 'quota-exceeded';
+  }
   return (error as { code?: string })?.code ?? '';
+}
+
+function formatEntryText(entry: FeedbackEntry): string {
+  return [
+    `[RN-${entry.id.slice(0, 8)}] ${entry.topic} · ${STATUS_LABEL[entry.status]}${entry.rating > 0 ? ` · ${entry.rating}/5 ★` : ''}`,
+    entry.message,
+    entry.context ? `Kontext: ${entry.context}` : '',
+    entry.contact ? `Rückfrage: ${entry.contact}` : '',
+  ]
+    .filter(Boolean)
+    .join('\n');
 }
 
 export function PlayerFeedback({ stats, design, close }: Props) {
@@ -64,9 +80,17 @@ export function PlayerFeedback({ stats, design, close }: Props) {
   const [receipt, setReceipt] = useState('');
   const [notice, setNotice] = useState('');
   const [expanded, expand] = useState(false);
+
+  // Admin inbox state
   const [entries, setEntries] = useState<FeedbackEntry[]>([]);
   const [inboxLoading, setInboxLoading] = useState(false);
   const [inboxError, setInboxError] = useState('');
+  const [inboxNotice, setInboxNotice] = useState('');
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>('all');
+  const [topicFilter, setTopicFilter] = useState<string>('all');
+  const [searchQuery, setSearchQuery] = useState('');
+  const [confirmDeleteId, setConfirmDeleteId] = useState<string | null>(null);
+
   const context = include ? diagnostic(stats, design, navigator.userAgent) : '';
 
   useLayoutEffect(() => {
@@ -85,16 +109,19 @@ export function PlayerFeedback({ stats, design, close }: Props) {
     import('../feedbackFirebase')
       .then((mod) => {
         if (!active) return;
-        unsubscribe = mod.subscribeFeedbackAuth((nextUser) => {
-          if (!active) return;
-          setUser(nextUser);
-          setAuthReady(true);
-        }, () => {
-          if (active) {
+        unsubscribe = mod.subscribeFeedbackAuth(
+          (nextUser) => {
+            if (!active) return;
+            setUser(nextUser);
             setAuthReady(true);
-            setNotice('Kein Zugriff auf den Entwickler-Eingang. Google-Konto und Freigabe prüfen.');
-          }
-        });
+          },
+          () => {
+            if (active) {
+              setAuthReady(true);
+              setNotice('Kein Zugriff auf den Entwickler-Eingang. Google-Konto und Freigabe prüfen.');
+            }
+          },
+        );
       })
       .catch(() => {
         if (active) setAuthReady(true);
@@ -108,6 +135,8 @@ export function PlayerFeedback({ stats, design, close }: Props) {
   const loadInbox = async () => {
     setInboxLoading(true);
     setInboxError('');
+    setInboxNotice('');
+    setConfirmDeleteId(null);
     try {
       const { listFeedbackEntries } = await import('../feedbackFirebase');
       setEntries(await listFeedbackEntries());
@@ -129,8 +158,47 @@ export function PlayerFeedback({ stats, design, close }: Props) {
     } else if (!user) {
       setEntries([]);
       setView('write');
+      setConfirmDeleteId(null);
     }
   }, [view, user?.uid]);
+
+  const counts = useMemo(() => {
+    const next = { all: entries.length, pending: 0, reviewed: 0, done: 0 };
+    let ratingSum = 0;
+    let ratingCount = 0;
+    for (const entry of entries) {
+      next[entry.status]++;
+      if (entry.rating > 0) {
+        ratingSum += entry.rating;
+        ratingCount++;
+      }
+    }
+    return {
+      ...next,
+      avgRating: ratingCount > 0 ? (ratingSum / ratingCount).toFixed(1).replace('.', ',') : '–',
+    };
+  }, [entries]);
+
+  const filteredEntries = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+    return entries.filter((entry) => {
+      if (statusFilter !== 'all' && entry.status !== statusFilter) return false;
+      if (topicFilter !== 'all' && entry.topic !== topicFilter) return false;
+      if (!q) return true;
+      const haystack = [
+        `rn-${entry.id.slice(0, 8)}`,
+        entry.topic,
+        entry.message,
+        entry.context,
+        entry.contact,
+        entry.authorName,
+        entry.authorEmail,
+      ]
+        .join(' ')
+        .toLowerCase();
+      return haystack.includes(q);
+    });
+  }, [entries, statusFilter, topicFilter, searchQuery]);
 
   async function handleSignIn() {
     if (busy || !enabled) return;
@@ -206,6 +274,7 @@ export function PlayerFeedback({ stats, design, close }: Props) {
 
   async function handleStatus(id: string, status: FeedbackStatus) {
     setInboxError('');
+    setInboxNotice('');
     try {
       const { updateFeedbackStatus } = await import('../feedbackFirebase');
       await updateFeedbackStatus(id, status);
@@ -217,13 +286,59 @@ export function PlayerFeedback({ stats, design, close }: Props) {
 
   async function handleDelete(id: string) {
     setInboxError('');
+    setInboxNotice('');
     try {
       const { deleteFeedbackEntry } = await import('../feedbackFirebase');
       await deleteFeedbackEntry(id);
       setEntries((prev) => prev.filter((entry) => entry.id !== id));
+      setConfirmDeleteId(null);
+      setInboxNotice(`Meldung RN-${id.slice(0, 8)} gelöscht.`);
     } catch {
       setInboxError('Eintrag konnte nicht gelöscht werden.');
     }
+  }
+
+  async function handleCopyInbox() {
+    if (!filteredEntries.length) return;
+    const text = filteredEntries.map(formatEntryText).join('\n\n---\n\n');
+    try {
+      await navigator.clipboard.writeText(text);
+      setInboxNotice(`${filteredEntries.length} ${filteredEntries.length === 1 ? 'Meldung' : 'Meldungen'} kopiert.`);
+    } catch {
+      setInboxError('Zwischenablage nicht verfügbar.');
+    }
+  }
+
+  function handleExportJson() {
+    if (!filteredEntries.length) return;
+    const payload = {
+      exportedAt: new Date().toISOString(),
+      count: filteredEntries.length,
+      entries: filteredEntries.map((entry) => ({
+        id: entry.id,
+        ref: `RN-${entry.id.slice(0, 8)}`,
+        topic: entry.topic,
+        rating: entry.rating,
+        status: entry.status,
+        message: entry.message,
+        contact: entry.contact,
+        context: entry.context,
+        version: entry.version,
+        author: entry.authorName || entry.authorEmail || 'Anonym',
+        delivery: entry.delivery,
+        createdAt: entry.createdAt ? entry.createdAt.toISOString() : null,
+      })),
+    };
+    const blob = new Blob([JSON.stringify(payload, null, 2)], { type: 'application/json' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `rurnova-feedback-${new Date().toISOString().slice(0, 10)}.json`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    URL.revokeObjectURL(url);
+    setInboxNotice(`${filteredEntries.length} ${filteredEntries.length === 1 ? 'Meldung' : 'Meldungen'} exportiert.`);
   }
 
   async function copy() {
@@ -237,12 +352,15 @@ export function PlayerFeedback({ stats, design, close }: Props) {
     }
   }
 
+  const hasFilters = statusFilter !== 'all' || topicFilter !== 'all' || searchQuery.trim().length > 0;
+
   return (
     <dialog
       ref={ref}
       className="player-feedback"
       aria-labelledby="feedback-heading"
       data-expanded={expanded}
+      data-view={view}
       onCancel={(e) => {
         e.preventDefault();
         if (!busy) close();
@@ -281,7 +399,7 @@ export function PlayerFeedback({ stats, design, close }: Props) {
             aria-selected={view === 'inbox'}
             onClick={() => setView('inbox')}
           >
-            <Inbox aria-hidden /> Eingang{entries.length ? ` (${entries.length})` : ''}
+            <Inbox aria-hidden /> Eingang{counts.pending ? ` (${counts.pending})` : counts.all ? ` (${counts.all})` : ''}
           </button>
         </div>
       )}
@@ -293,25 +411,123 @@ export function PlayerFeedback({ stats, design, close }: Props) {
             <div>
               <button
                 type="button"
+                title="Gefilterte Meldungen kopieren"
+                aria-label="Gefilterte Meldungen kopieren"
+                onClick={() => void handleCopyInbox()}
+                disabled={!filteredEntries.length}
+              >
+                <Copy aria-hidden />
+              </button>
+              <button
+                type="button"
+                title="Als JSON exportieren"
+                aria-label="Als JSON exportieren"
+                onClick={handleExportJson}
+                disabled={!filteredEntries.length}
+              >
+                <Download aria-hidden />
+              </button>
+              <button
+                type="button"
                 title="Aktualisieren"
+                aria-label="Aktualisieren"
                 onClick={() => void loadInbox()}
                 disabled={inboxLoading}
               >
                 <RefreshCw aria-hidden />
               </button>
-              <button type="button" title="Abmelden" onClick={() => void handleSignOut()} disabled={busy}>
+              <button
+                type="button"
+                title="Abmelden"
+                aria-label="Abmelden"
+                onClick={() => void handleSignOut()}
+                disabled={busy}
+              >
                 <LogOut aria-hidden />
               </button>
             </div>
           </div>
+
+          <div className="feedback-summary" aria-label="Übersicht">
+            <div>
+              <strong>{counts.pending}</strong>
+              <span>Offen</span>
+            </div>
+            <div>
+              <strong>{counts.all}</strong>
+              <span>Gesamt</span>
+            </div>
+            <div>
+              <strong>{counts.avgRating}</strong>
+              <span>Ø Sterne</span>
+            </div>
+          </div>
+
+          <div className="feedback-filters">
+            <div className="feedback-status-pills" role="group" aria-label="Status filtern">
+              {(['all', 'pending', 'reviewed', 'done'] as StatusFilter[]).map((key) => {
+                const label = key === 'all' ? 'Alle' : STATUS_LABEL[key];
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    aria-pressed={statusFilter === key}
+                    onClick={() => setStatusFilter(key)}
+                  >
+                    {label} <b>{counts[key]}</b>
+                  </button>
+                );
+              })}
+            </div>
+            <div className="feedback-filter-row">
+              <label className="feedback-search">
+                <Search aria-hidden />
+                <input
+                  type="search"
+                  placeholder="Suchen (Text, RN-Nr., Kontext)…"
+                  aria-label="Meldungen durchsuchen"
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                />
+              </label>
+              <select
+                aria-label="Kategorie filtern"
+                value={topicFilter}
+                onChange={(e) => setTopicFilter(e.target.value)}
+              >
+                <option value="all">Alle Kategorien</option>
+                {topics.map((t) => (
+                  <option key={t} value={t}>
+                    {t}
+                  </option>
+                ))}
+              </select>
+            </div>
+          </div>
+
           {inboxError && <p role="status">{inboxError}</p>}
+          {inboxNotice && <p role="status" className="feedback-ok">{inboxNotice}</p>}
           {inboxLoading ? (
             <p className="feedback-empty">Meldungen werden geladen …</p>
-          ) : entries.length === 0 ? (
-            <p className="feedback-empty">Noch keine Meldungen im Eingang.</p>
+          ) : filteredEntries.length === 0 ? (
+            <div className="feedback-empty">
+              <p>{entries.length === 0 ? 'Noch keine Meldungen im Eingang.' : 'Keine Meldungen für diesen Filter.'}</p>
+              {hasFilters && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setStatusFilter('all');
+                    setTopicFilter('all');
+                    setSearchQuery('');
+                  }}
+                >
+                  Filter zurücksetzen
+                </button>
+              )}
+            </div>
           ) : (
             <ul className="feedback-list">
-              {entries.map((entry) => (
+              {filteredEntries.map((entry) => (
                 <li key={entry.id} data-status={entry.status}>
                   <div className="feedback-entry-top">
                     <strong>{entry.topic}</strong>
@@ -350,14 +566,29 @@ export function PlayerFeedback({ stats, design, close }: Props) {
                         </option>
                       ))}
                     </select>
-                    <button
-                      type="button"
-                      title="Meldung löschen"
-                      aria-label="Meldung löschen"
-                      onClick={() => void handleDelete(entry.id)}
-                    >
-                      <Trash2 aria-hidden />
-                    </button>
+                    {confirmDeleteId === entry.id ? (
+                      <div className="feedback-confirm-del">
+                        <button
+                          type="button"
+                          className="danger"
+                          onClick={() => void handleDelete(entry.id)}
+                        >
+                          Löschen
+                        </button>
+                        <button type="button" onClick={() => setConfirmDeleteId(null)}>
+                          Abbrechen
+                        </button>
+                      </div>
+                    ) : (
+                      <button
+                        type="button"
+                        title="Meldung löschen"
+                        aria-label="Meldung löschen"
+                        onClick={() => setConfirmDeleteId(entry.id)}
+                      >
+                        <Trash2 aria-hidden />
+                      </button>
+                    )}
                   </div>
                 </li>
               ))}

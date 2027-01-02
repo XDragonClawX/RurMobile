@@ -30,6 +30,9 @@ import {
   ChevronUp,
   ChevronDown,
   Flag,
+  Lightbulb,
+  Wrench,
+  CalendarClock,
   Repeat2,
   Zap,
   MessageSquarePlus,
@@ -46,8 +49,10 @@ import {
   income,
   endTurn,
   facilityBalance,
+  openQuests,
   passages,
   placementProblem,
+  questMeasures,
   stageOf,
   terrainName,
   tileName,
@@ -55,14 +60,13 @@ import {
 import { DAM, isDam, isLake, reach } from '../rurtal';
 import { floodEffect, floodLabels } from '../river';
 import { SEASONS, seasonYear } from '../seasons';
-import { RurMap, type Flight } from './RurMap';
+import { RurMap, type Flight, type MapImpact } from './RurMap';
 import { designs, type Design } from '../design';
 import { Brand } from './Brand';
-import { MessageSquareText } from 'lucide-react';
 import { FishRamp, Flood } from './Icons';
 import { BuildCatalog, type Filter } from './BuildCatalog';
-import { FacilityPanel, wearWarning, type Manage } from './FacilityPanel';
-import { facility } from '../facilities';
+import { FacilityPanel, wearNotice, wearWarning, type Manage } from './FacilityPanel';
+import { facility, maintenanceCost } from '../facilities';
 import { Rules } from './Rules';
 import { SalmonCascade } from './SalmonCascade';
 import { useSheet } from './useSheet';
@@ -74,12 +78,15 @@ import {
   FactoryPanel,
   Goals,
   MetricPanel,
+  NextMoveHint,
   QuestList,
   ResearchPanel,
   Stages,
+  stageStatus,
   stageTitle,
   Stars,
   StatsPanel,
+  type HintItem,
   type Metric,
   type Mode,
 } from './Panels';
@@ -125,6 +132,7 @@ interface Props {
   instantBuild: boolean;
   toggleInstantBuild: () => void;
   lastBuilt: { gx: number; gy: number; at: number } | null;
+  lastImpact?: MapImpact | null;
   /** Identifies the running introduction to the first quarter, 0 without one. */
   tour: number;
   /** What the map shows while the story is told. */
@@ -271,6 +279,9 @@ export function Playfield(p: Props) {
   const [site, setSite] = useState<{ gx: number; gy: number } | null>(null);
   const siteTile = site && p.grid[site.gy][site.gx];
   const [focusSite, setFocusSite] = useState<TileData | null>(null);
+  const [tipOpen, setTipOpen] = useState(false);
+  const [previewOpen, setPreviewOpen] = useState(false);
+  const [speciesFilter, setSpeciesFilter] = useState<'all' | 'endangered' | 'recovered'>('all');
   const t = p.selected && p.grid[p.selected.gy][p.selected.gx];
   const openDam = () => {
     p.onNavigate(DAM.x, DAM.y);
@@ -278,15 +289,74 @@ export function Playfield(p: Props) {
     setPanel('dam');
   };
   const installed = t?.buildingId && BUILDINGS_CATALOG.find((b) => b.id === t.buildingId);
-  // Works wherever the focus is. Dialogs and the tilt slider handle the key themselves.
+  // Keyboard ergonomics: Escape closes overlays cleanly, single-key shortcuts switch views safely.
   React.useEffect(() => {
-    const leave = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape' || document.querySelector('dialog[open]')) return;
-      if (panel) setPanel(null);
-      else if (building) p.onBuild(null);
+    const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return;
+      const target = e.target as HTMLElement | null;
+      const typing =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (e.key === 'Escape') {
+        if (previewOpen) setPreviewOpen(false);
+        else if (tipOpen) setTipOpen(false);
+        else if (panel) setPanel(null);
+        else if (building) p.onBuild(null);
+        return;
+      }
+      if (typing || e.metaKey || e.ctrlKey || e.altKey || p.confirming) return;
+      if (e.key === 'Enter' && e.shiftKey) {
+        e.preventDefault();
+        setPreviewOpen(false);
+        setTipOpen(false);
+        setPanel(null);
+        p.onTurn();
+        return;
+      }
+      const key = e.key.toLowerCase();
+      if (key === '1') {
+        e.preventDefault();
+        setPreviewOpen(false);
+        open('stats');
+      } else if (key === '2') {
+        e.preventDefault();
+        setPreviewOpen(false);
+        open('quests');
+      } else if (key === '3') {
+        e.preventDefault();
+        setPreviewOpen(false);
+        open('research');
+      } else if (key === 'b') {
+        e.preventDefault();
+        setPreviewOpen(false);
+        p.onAction('act_build');
+        setSite(null);
+        open('build');
+      } else if (key === 't') {
+        e.preventDefault();
+        setPreviewOpen(false);
+        setTipOpen((v) => !v);
+      } else if (key === 'p') {
+        e.preventDefault();
+        setTipOpen(false);
+        setPreviewOpen((v) => !v);
+      } else if (key === 'v') {
+        e.preventDefault();
+        const order: Overlay[] = ['none', 'wrrl', 'ffh', 'flood'];
+        const next = order[(order.indexOf(overlay) + 1) % order.length];
+        p.setOverlay(next);
+        p.onBuild(null);
+      } else if (e.key === '?') {
+        e.preventDefault();
+        setPreviewOpen(false);
+        open('help');
+      }
     };
-    document.addEventListener('keydown', leave);
-    return () => document.removeEventListener('keydown', leave);
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
   });
   const open = (next: Panel) => {
     p.onBuild(null);
@@ -325,9 +395,36 @@ export function Playfield(p: Props) {
       setPanel(null);
     };
   };
-  const accounts = React.useMemo(() => endTurn(p.grid, s, nodes).report, [p.grid, s, nodes]);
+  const nextTurn = React.useMemo(() => endTurn(p.grid, s, nodes), [p.grid, s, nodes]);
+  const accounts = nextTurn.report;
   const { mode, baseIncome, measures: measuresInc, upkeep, research, protest: protestCost,
     irrigationCost, river, losses: loss, net: netIncome, subsidy, service, order } = accounts;
+  const turnPreview = React.useMemo(() => {
+    const ns = nextTurn.stats;
+    const nextWater =
+      nextTurn.grid
+        .flat()
+        .filter((cell) => cell.terrain === 'Water')
+        .reduce((acc, cell, _, arr) => acc + (125 - 25 * cell.wrrl_quality) / (arr.length || 1), 0);
+    const waterDelta = Math.round(nextWater) - s.globalWrrl;
+    const acceptDelta = ns.citizenAcceptance - s.citizenAcceptance;
+    const researchGain = ns.researchPoints - s.researchPoints;
+    const newlyCritical = nextTurn.grid
+      .flat()
+      .filter((cell) => facility(cell) && (cell.level ?? 1) > 1 && !cell.paused && (cell.wear ?? 0) >= 85)
+      .filter((cell) => (p.grid[cell.y][cell.x].wear ?? 0) < 85).length;
+    return {
+      seasonLabel: seasonYear(ns),
+      net: accounts.net,
+      waterDelta,
+      acceptDelta,
+      researchGain,
+      serviceCost: accounts.service,
+      floodedCount: accounts.flooded,
+      stage: accounts.stage,
+      newlyCritical,
+    };
+  }, [nextTurn, p.grid, s.globalWrrl, s.citizenAcceptance, s.researchPoints, accounts]);
   const alerts = React.useMemo(() => {
     const result = new Map<TileData, string>();
     for (const cell of p.grid.flat()) {
@@ -339,6 +436,22 @@ export function Playfield(p: Props) {
   }, [p.grid, accounts, s]);
   const plants = p.grid.flat().filter(cell => facility(cell)).sort((a, b) => (b.wear ?? 0) - (a.wear ?? 0));
   const worn = plants.filter(cell => (cell.level ?? 1) > 1 && wearWarning(cell.wear)).length;
+  const wearAlerts = React.useMemo(
+    () =>
+      plants
+        .filter((cell) => (cell.level ?? 1) > 1 && !cell.paused)
+        .map((cell) => {
+          const info = wearNotice(cell.wear);
+          if (!info) return null;
+          return { cell, ...info, cost: maintenanceCost(cell) };
+        })
+        .filter((x): x is NonNullable<typeof x> => x !== null),
+    [plants],
+  );
+  const totalRepairCost = React.useMemo(
+    () => wearAlerts.reduce((sum, item) => sum + item.cost, 0),
+    [wearAlerts],
+  );
   const floodStats = beaverFloodStats(p.grid);
   const facilityView=(tile:TileData)=><FacilityPanel key={tile.x+':'+tile.y+':'+tile.buildingId}
     tile={tile} stats={s} grid={p.grid} accounts={accounts} strength={p.cards.find(c=>c.type==='BUILD')!.strength}
@@ -352,11 +465,164 @@ export function Playfield(p: Props) {
       }
     }} />;
   const flooded = React.useMemo(() => p.grid.flat().filter(cell => cell.flooded), [p.grid]);
+  const stageInfo = React.useMemo(() => stageStatus(s), [s]);
   const fishPassages = p.grid.flat().filter((tile) => passages.includes(tile.buildingId ?? '') ||
     (tile.buildingId==='wasserkraft' && tile.level===3 && !tile.paused && (tile.wear??0)<100)).length;
   const droughtActive = (s.droughtRounds ?? 0) > 0;
   const waterLevel = s.waterLevel ?? 100;
   const fmtSigned = (n: number, unit = '') => `${n > 0 ? '+' : n < 0 ? '−' : ''}${Math.abs(n)}${unit}`;
+
+  const nextHint = React.useMemo<HintItem>(() => {
+    const openBuild = (next: Filter) => () => {
+      p.onAction('act_build');
+      setFilter(next);
+      setSite(null);
+      setTipOpen(false);
+      setPanel('build');
+    };
+    if (flooded.length > 0) {
+      const bank = flooded[0];
+      return {
+        tone: 'alert',
+        title: `${flooded.length} ${flooded.length === 1 ? 'Uferfeld' : 'Uferfelder'} überflutet`,
+        body: 'Prüfe die Talsperre oder stärke Auen und Polder, damit das Hochwasser schneller abfließt.',
+        actionLabel: 'Feld ansehen',
+        onAction: () => {
+          p.onNavigate(bank.x, bank.y);
+          setFocusSite({ ...bank });
+          setTipOpen(false);
+          setPanel('field');
+        },
+      };
+    }
+    const topWear = wearAlerts[0];
+    if (topWear && topWear.severity !== 'early') {
+      const repairTotalNote =
+        wearAlerts.length > 1 ? ` Insgesamt drohen ca. ${totalRepairCost} € Reparaturkosten.` : '';
+      return {
+        tone: 'alert',
+        title:
+          topWear.severity === 'critical'
+            ? `Wartung fällig: ${tileName(topWear.cell)}`
+            : `Wartung bald nötig: ${tileName(topWear.cell)}`,
+        body:
+          topWear.severity === 'critical'
+            ? `Die Anlage arbeitet nur noch auf Stufe 1. Ein Service kostet ca. ${topWear.cost} €.${repairTotalNote}`
+            : `Verschleiß bei ${Math.round(topWear.cell.wear ?? 0)} % (ca. ${topWear.quartersLeft} Q bis Abfall). Reparatur ca. ${topWear.cost} €.${repairTotalNote}`,
+        actionLabel: 'Anlage öffnen',
+        onAction: () => {
+          p.onNavigate(topWear.cell.x, topWear.cell.y);
+          setFocusSite({ ...topWear.cell });
+          setTipOpen(false);
+          setPanel(topWear.cell.buildingId === 'dam' ? 'dam' : 'field');
+        },
+      };
+    }
+    const gapHint = (): HintItem | null => {
+      const w = stageInfo.weakest;
+      if (!w) return null;
+      if (w.metric === 'water') {
+        if (s.paperFactoryMode === 'Vollbetrieb') {
+          return {
+            tone: 'goal',
+            title: `Güte noch ${w.gap} % unter Etappenziel`,
+            body: 'Das Werk Schoellershammer läuft noch auf Vollbetrieb – ein sauberer Betrieb hebt die Gewässergüte deutlich.',
+            actionLabel: 'Werk öffnen',
+            onAction: () => {
+              setTipOpen(false);
+              setPanel('factory');
+            },
+          };
+        }
+        return {
+          tone: 'goal',
+          title: `Güte noch ${w.gap} % unter Etappenziel`,
+          body: 'Klärstufen, Kiesbetten oder Uferrandstreifen senken die Belastung in den Flussabschnitten.',
+          actionLabel: 'Passende Maßnahmen',
+          onAction: openBuild('goal:water'),
+        };
+      }
+      if (w.metric === 'continuity') {
+        const needed = Math.ceil(w.gap / BALANCE.continuityPerMeasure);
+        return {
+          tone: 'goal',
+          title: `Durchgängigkeit noch ${w.gap} % offen`,
+          body: `Noch etwa ${needed} ${needed === 1 ? 'Maßnahme' : 'Maßnahmen'}: Fischpass, Sohlgleite oder Altarm.`,
+          actionLabel: 'Passende Maßnahmen',
+          onAction: openBuild('goal:continuity'),
+        };
+      }
+      return {
+        tone: 'goal',
+        title: `Akzeptanz noch ${w.gap} % unter Etappenziel`,
+        body: 'Besucherzentren, Radwege oder gepflegte Naherholung stärken den Rückhalt im Kreis Düren.',
+        actionLabel: 'Passende Maßnahmen',
+        onAction: openBuild('goal:acceptance'),
+      };
+    };
+    if (stageInfo.urgency === 'urgent') {
+      const urgent = gapHint();
+      if (urgent) return urgent;
+    }
+    const unlockable = nodes.find(
+      (n) => !n.unlocked && n.cost <= s.researchPoints && n.requirements.every((id) => nodes.some((x) => x.id === id && x.unlocked)),
+    );
+    if (unlockable) {
+      return {
+        tone: 'tip',
+        title: `Forschung bereit: ${unlockable.name}`,
+        body: `Du hast ${s.researchPoints} FP frei – damit lässt sich diese Technologie direkt freischalten.`,
+        actionLabel: 'Forschung öffnen',
+        onAction: () => {
+          setTipOpen(false);
+          setPanel('research');
+        },
+      };
+    }
+    const activeQuest = openQuests(p.quests, s.year)[0];
+    if (activeQuest) {
+      const measures = questMeasures(activeQuest, p.grid);
+      const ready = measures.filter((b) => !b.researchRequired || nodes.some((n) => n.id === b.researchRequired && n.unlocked));
+      const go = ready.length ? guide(activeQuest, ready) : null;
+      return {
+        tone: 'tip',
+        title: `Mission: ${activeQuest.title}`,
+        body: activeQuest.description,
+        actionLabel: go ? 'Bauplatz zeigen' : 'Missionen öffnen',
+        onAction: () => {
+          setTipOpen(false);
+          if (go) go();
+          else setPanel('quests');
+        },
+      };
+    }
+    if (topWear) {
+      return {
+        tone: 'goal',
+        title: `Wartung einplanen: ${tileName(topWear.cell)}`,
+        body: `Frühwarnung: ${Math.round(topWear.cell.wear ?? 0)} % Verschleiß (ca. ${topWear.quartersLeft} Q). Geschätzte Reparatur: ca. ${totalRepairCost} € (${wearAlerts.length} ${wearAlerts.length === 1 ? 'Anlage' : 'Anlagen'}).`,
+        actionLabel: 'Anlage ansehen',
+        onAction: () => {
+          p.onNavigate(topWear.cell.x, topWear.cell.y);
+          setFocusSite({ ...topWear.cell });
+          setTipOpen(false);
+          setPanel(topWear.cell.buildingId === 'dam' ? 'dam' : 'field');
+        },
+      };
+    }
+    return (
+      gapHint() ?? {
+        tone: 'ok',
+        title: 'Etappenziel aktuell gesichert',
+        body: 'Alle Werte liegen im Soll. Nutze die verbleibenden Quartale für Forschung, Reserve oder Artenvielfalt.',
+        actionLabel: 'Missionen ansehen',
+        onAction: () => {
+          setTipOpen(false);
+          setPanel('quests');
+        },
+      }
+    );
+  }, [flooded, wearAlerts, totalRepairCost, stageInfo, s, nodes, p, guide]);
 
   type Trend = 'up' | 'down' | 'flat';
   type TipRow = [label: string, value: string];
@@ -626,6 +892,7 @@ export function Playfield(p: Props) {
           waterLevel={s.waterLevel ?? 100}
           drought={(s.droughtRounds ?? 0) > 0}
           lastBuilt={p.lastBuilt}
+          lastImpact={p.lastImpact}
           activeOverlay={p.film ? 'none' : overlay}
           stats={s}
           river={p.film ? undefined : river}
@@ -641,11 +908,42 @@ export function Playfield(p: Props) {
         <SeasonBanner season={s.season} year={s.year} calm={p.calm && !panel} />
         {!panel && !building && (
           <div className="rur-goal-stack">
-            <button className="rur-goal" onClick={() => open('quests')}>
-              <strong>
-                <Flag size={18} /> {stageTitle(s)} <ChevronRight size={16} />
-              </strong>
-            </button>
+            <div className="rur-goal-row">
+              <button
+                className="rur-goal"
+                data-urgency={stageInfo.urgency}
+                onClick={() => {
+                  setTipOpen(false);
+                  open('quests');
+                }}
+              >
+                <strong>
+                  {stageInfo.allMet ? <Check size={17} /> : <Flag size={17} />}
+                  <span>{stageTitle(s)}</span>
+                  <span className="rur-goal-q" title="Verbleibende Quartale bis zum Etappenende">
+                    {stageInfo.quartersLeft} Q
+                  </span>
+                  <ChevronRight size={15} />
+                </strong>
+                <small className="rur-goal-gap">
+                  {stageInfo.allMet
+                    ? 'Etappenziel erreicht'
+                    : `${stageInfo.weakest!.short} −${stageInfo.weakest!.gap} %`}
+                </small>
+              </button>
+              <button
+                type="button"
+                className="rur-tip-toggle"
+                aria-expanded={tipOpen}
+                aria-label="Nächsten Schritt anzeigen"
+                title="Nächster Schritt"
+                onClick={() => setTipOpen((v) => !v)}
+              >
+                <Lightbulb size={16} />
+                <span>Tipp</span>
+              </button>
+            </div>
+            {tipOpen && <NextMoveHint hint={nextHint} compact />}
             {flooded.length > 0 ? (
               <button className="river-alert" onClick={() => {
                 const bank = flooded[0];
@@ -667,6 +965,39 @@ export function Playfield(p: Props) {
                 </span>
               </div>
             )}
+            {wearAlerts.length > 0 && (() => {
+              const first = wearAlerts[0];
+              const count = wearAlerts.length;
+              const headline =
+                first.severity === 'critical'
+                  ? `${count} ${count === 1 ? 'Anlage wartungsfällig' : 'Anlagen wartungsfällig'}`
+                  : first.severity === 'urgent'
+                    ? `${count} ${count === 1 ? 'Wartung bald nötig' : 'Wartungen bald nötig'}`
+                    : `${count}× Verschleiß steigt`;
+              const sub =
+                first.severity === 'critical'
+                  ? `ca. ${totalRepairCost} €`
+                  : `ca. ${totalRepairCost} € · ${first.quartersLeft} Q`;
+              return (
+                <button
+                  type="button"
+                  className="rur-wear-alert"
+                  data-severity={first.severity}
+                  onClick={() => {
+                    p.onNavigate(first.cell.x, first.cell.y);
+                    setFocusSite({ ...first.cell });
+                    setTipOpen(false);
+                    setPanel(first.cell.buildingId === 'dam' ? 'dam' : 'field');
+                  }}
+                >
+                  <Wrench size={15} aria-hidden />
+                  <span>
+                    <strong>{headline}</strong> · {sub}
+                  </span>
+                  <ChevronRight size={15} aria-hidden />
+                </button>
+              );
+            })()}
           </div>
         )}
         <div className="rur-tools layers" hidden={p.confirming}>
@@ -684,9 +1015,6 @@ export function Playfield(p: Props) {
               {short}
             </button>
           ))}
-          {!building && !panel && <button className="map-feedback" title="Feedback geben (F)" aria-label="Feedback geben" onClick={p.onFeedback}>
-            <MessageSquareText />
-          </button>}
         </div>
         {overlay !== 'none' && !building && !panel && (
           <div className="rur-key">
@@ -866,17 +1194,23 @@ export function Playfield(p: Props) {
                 <StatsPanel stats={s} openFactory={() => setPanel('factory')} openDam={openDam} openRiver={() => setPanel('river')} />
                 <Development grid={p.grid} />
                 <ServiceOptions reserve={s.serviceReserve} change={p.onReserve} />
-                <details className="plant-list" open={worn > 0}>
+                <details className="plant-list" open={wearAlerts.length > 0}>
                   <summary>
                     <span>Anlagen · {upkeep} € Betriebskosten / Q</span>
-                    {worn > 0 && (
+                    {wearAlerts.length > 0 && (
                       <b>
-                        <TriangleAlert size={16} aria-hidden /> {worn} {worn === 1 ? 'Wartung' : 'Wartungen'}
+                        <TriangleAlert size={16} aria-hidden />{' '}
+                        {worn > 0
+                          ? `${worn} ${worn === 1 ? 'Wartung' : 'Wartungen'}`
+                          : `${wearAlerts.length} Frühwarnung${wearAlerts.length === 1 ? '' : 'en'}`}{' '}
+                        · ca. {totalRepairCost} €
                       </b>
                     )}
                   </summary>
                   {plants.map(cell=>{
-                    const warning = (cell.level ?? 1) > 1 ? wearWarning(cell.wear) : '';
+                    const notice = (cell.level ?? 1) > 1 && !cell.paused ? wearNotice(cell.wear) : null;
+                    const warning = notice?.text ?? ((cell.level ?? 1) > 1 ? wearWarning(cell.wear) : '');
+                    const repairCost = notice ? maintenanceCost(cell) : 0;
                     return <button className="rur-row" key={cell.y+':'+cell.x} onClick={()=>{
                       p.onNavigate(cell.x,cell.y);
                       setFocusSite({...cell});
@@ -889,7 +1223,7 @@ export function Playfield(p: Props) {
                           {!warning && (cell.level ?? 1) > 1 && ` · ${cell.wear ?? 0} % Verschleiß`}
                           {alerts.get(cell) === 'Verlust' && ' · Verlust'}
                         </small>
-                        {warning && <small><b>{warning}</b></small>}
+                        {warning && <small><b>{warning}{repairCost > 0 ? ` · ca. ${repairCost} € Reparatur` : ''}</b></small>}
                       </span>
                       <ChevronRight/>
                     </button>;
@@ -916,7 +1250,8 @@ export function Playfield(p: Props) {
               )}
               {panel === 'quests' && (
                 <>
-                  <h3>{stageTitle(s)}</h3>
+                  <NextMoveHint hint={nextHint} />
+                  <h3>{stageTitle(s)} · {stageInfo.quartersLeft} Q</h3>
                   <Goals stats={s} />
                   <Stages stats={s} />
                   {s.continuity < goals.continuity && (
@@ -939,114 +1274,169 @@ export function Playfield(p: Props) {
                   <h3>Sterne</h3>
                   <Stars quests={p.quests} grid={p.grid} stats={s} />
                   <h3>Artenmonitoring</h3>
-                  {p.species.map((sp) => {
-                    const cells = p.grid.flat();
-                    const countId = (id: string) => cells.filter((c) => c.buildingId === id).length;
-                    const upper = cells.filter((c) => reach(c.y) === 'Oberlauf' && c.terrain === 'Water');
-                    const upperAvg = upper.reduce((sum, c) => sum + c.wrrl_quality, 0) / (upper.length || 1);
-                    const forestCount = cells.filter((c) => c.terrain === 'Auwald').length;
-                    const salmonResearch = nodes.some((n) => n.id === 'lachs_nrw' && n.unlocked);
-                    const beaverResearch = nodes.some((n) => n.id === 'biber_management' && n.unlocked);
-                    const zuchtBuilt = countId('lachs_zucht') > 0;
-                    const factoryClean = s.paperFactoryMode !== 'Vollbetrieb';
-                    const openCat = (cat: Filter) => {
-                      p.onAction('act_build');
-                      setFilter(cat);
-                      setSite(null);
-                      setPanel('build');
-                    };
-                    let factors: [string, boolean][] = [];
-                    let cta: [string, () => void] | null = null;
-                    let note: string | null = null;
-                    if (sp.name.includes('Bachforelle')) {
-                      factors = [
-                        ['Oberlauf-Güte < 2,5', upperAvg < 2.5],
-                        [`Kieslaichbetten (${countId('kiesbett')})`, countId('kiesbett') > 0],
-                      ];
-                      cta = ['Kieslaichbett anlegen', () => openCat('ecology')];
-                    } else if (sp.name.includes('Biber')) {
-                      const flood = beaverFloodStats(p.grid);
-                      factors = [
-                        [`Auwald (${forestCount}/5)`, forestCount >= 5],
-                        [`Biber-Station (${countId('biber_station')})`, countId('biber_station') > 0],
-                        ['Forschung Biber-Management', beaverResearch],
-                      ];
-                      if (flood.dams > 0) {
-                        note = `Rückstau-Schutz: ${flood.protectedTiles} Felder lokal entlastet (Ø ${flood.avgImpound} %)`;
-                      }
-                      cta = beaverResearch
-                        ? ['Biber-Schutz bauen', () => openCat('fauna')]
-                        : ['Technologien ansehen', () => setPanel('research')];
-                    } else if (sp.name.includes('Feuerfalter')) {
-                      factors = [
-                        [`Insektenhotels (${countId('insektenhotel')})`, countId('insektenhotel') > 0],
-                        [`Extensive Weiden (${countId('extensive_weide')})`, countId('extensive_weide') > 0],
-                      ];
-                      cta = ['Blühflächen planen', () => openCat('fauna')];
-                    } else if (sp.name.includes('Eisvogel')) {
-                      factors = [
-                        [`Nisthilfen (${countId('eisvogel_nist')})`, countId('eisvogel_nist') > 0],
-                        [`Ufer-Entfesselung (${countId('ufer_entfesselung')})`, countId('ufer_entfesselung') > 0],
-                      ];
-                      cta = ['Nisthilfe bauen', () => openCat('fauna')];
-                    } else if (sp.name.includes('Lachs')) {
-                      factors = [
-                        [`Durchgängigkeit (${s.continuity}/60 %)`, s.continuity >= 60],
-                        ['Forschung Lachsprogramm', salmonResearch],
-                        ['Lachs-Zuchtstation', zuchtBuilt],
-                        ['Fabrik nicht im Vollbetrieb', factoryClean],
-                      ];
-                      if (!sp.locked) {
-                        note = 'Wanderung aktiv: Lachse ziehen flussaufwärts über deine Fischpässe.';
-                      }
-                      cta = !factoryClean
-                        ? ['Fabrik umstellen', () => setPanel('factory')]
-                        : !salmonResearch
-                          ? ['Technologien ansehen', () => setPanel('research')]
-                          : s.continuity < 60
-                            ? ['Fischpass bauen', () => openCat('goal:continuity')]
-                            : !zuchtBuilt
-                              ? ['Zuchtstation bauen', () => openCat('fauna')]
-                              : null;
-                    }
-                    return (
-                      <article key={sp.name} className="species-card">
-                        <Bar
-                          label={sp.name.replace(' 🔒', '') + (sp.locked ? ' · Gesperrt' : '')}
-                          value={sp.pct}
-                        />
-                        <p>{sp.requirementsText}</p>
-                        {sp.name.includes('Lachs') && (
-                          <SalmonCascade
-                            unlocked={!sp.locked}
-                            continuity={s.continuity}
-                            variant="compact"
-                            caption={
-                              sp.locked
-                                ? `Durchgängigkeit: ${s.continuity} % / 60 %`
-                                : 'Lachswanderung aktiv über deine Kaskaden'
-                            }
-                          />
-                        )}
-                        {note && <p className="hint">{note}</p>}
-                        {factors.length > 0 && (
-                          <ul className="species-factors">
-                            {factors.map(([label, ok]) => (
-                              <li key={label} data-ok={ok || undefined}>
-                                {ok ? <Check aria-hidden /> : <span className="dot" aria-hidden />}
-                                {label}
-                              </li>
-                            ))}
-                          </ul>
-                        )}
-                        {cta && (
-                          <button className="mission-link" onClick={cta[1]}>
-                            {cta[0]} <ChevronRight size={15} />
-                          </button>
-                        )}
-                      </article>
+                  {(() => {
+                    const statusOf = (sp: Species): 'recovered' | 'endangered' | 'recovering' =>
+                      !sp.locked && sp.pct >= 100
+                        ? 'recovered'
+                        : sp.locked || sp.pct < 50
+                          ? 'endangered'
+                          : 'recovering';
+                    const endangeredCount = p.species.filter((sp) => statusOf(sp) === 'endangered').length;
+                    const recoveredCount = p.species.filter((sp) => statusOf(sp) === 'recovered').length;
+                    const visibleSpecies = p.species.filter((sp) =>
+                      speciesFilter === 'all' ? true : statusOf(sp) === speciesFilter,
                     );
-                  })}
+                    const filters: [typeof speciesFilter, string, number][] = [
+                      ['all', 'Alle', p.species.length],
+                      ['endangered', 'Gefährdet', endangeredCount],
+                      ['recovered', 'Erholt', recoveredCount],
+                    ];
+                    return (
+                      <>
+                        <div className="species-filters" role="group" aria-label="Arten filtern">
+                          {filters.map(([id, label, count]) => (
+                            <button
+                              key={id}
+                              type="button"
+                              aria-pressed={speciesFilter === id}
+                              onClick={() => setSpeciesFilter(id)}
+                            >
+                              {label} <span>{count}</span>
+                            </button>
+                          ))}
+                        </div>
+                        {visibleSpecies.length === 0 ? (
+                          <div className="species-empty" role="status">
+                            <p>
+                              {speciesFilter === 'recovered'
+                                ? 'Aktuell ist noch keine Art vollständig erholt.'
+                                : 'Derzeit gilt keine Art als gefährdet.'}
+                            </p>
+                            <button type="button" className="mission-link" onClick={() => setSpeciesFilter('all')}>
+                              Alle Arten anzeigen
+                            </button>
+                          </div>
+                        ) : (
+                          visibleSpecies.map((sp) => {
+                            const status = statusOf(sp);
+                            const cells = p.grid.flat();
+                            const countId = (id: string) => cells.filter((c) => c.buildingId === id).length;
+                            const upper = cells.filter((c) => reach(c.y) === 'Oberlauf' && c.terrain === 'Water');
+                            const upperAvg = upper.reduce((sum, c) => sum + c.wrrl_quality, 0) / (upper.length || 1);
+                            const forestCount = cells.filter((c) => c.terrain === 'Auwald').length;
+                            const salmonResearch = nodes.some((n) => n.id === 'lachs_nrw' && n.unlocked);
+                            const beaverResearch = nodes.some((n) => n.id === 'biber_management' && n.unlocked);
+                            const zuchtBuilt = countId('lachs_zucht') > 0;
+                            const factoryClean = s.paperFactoryMode !== 'Vollbetrieb';
+                            const openCat = (cat: Filter) => {
+                              p.onAction('act_build');
+                              setFilter(cat);
+                              setSite(null);
+                              setPanel('build');
+                            };
+                            let factors: [string, boolean][] = [];
+                            let cta: [string, () => void] | null = null;
+                            let note: string | null = null;
+                            if (sp.name.includes('Bachforelle')) {
+                              factors = [
+                                ['Oberlauf-Güte < 2,5', upperAvg < 2.5],
+                                [`Kieslaichbetten (${countId('kiesbett')})`, countId('kiesbett') > 0],
+                              ];
+                              cta = ['Kieslaichbett anlegen', () => openCat('ecology')];
+                            } else if (sp.name.includes('Biber')) {
+                              const flood = beaverFloodStats(p.grid);
+                              factors = [
+                                [`Auwald (${forestCount}/5)`, forestCount >= 5],
+                                [`Biber-Station (${countId('biber_station')})`, countId('biber_station') > 0],
+                                ['Forschung Biber-Management', beaverResearch],
+                              ];
+                              if (flood.dams > 0) {
+                                note = `Rückstau-Schutz: ${flood.protectedTiles} Felder lokal entlastet (Ø ${flood.avgImpound} %)`;
+                              }
+                              cta = beaverResearch
+                                ? ['Biber-Schutz bauen', () => openCat('fauna')]
+                                : ['Technologien ansehen', () => setPanel('research')];
+                            } else if (sp.name.includes('Feuerfalter')) {
+                              factors = [
+                                [`Insektenhotels (${countId('insektenhotel')})`, countId('insektenhotel') > 0],
+                                [`Extensive Weiden (${countId('extensive_weide')})`, countId('extensive_weide') > 0],
+                              ];
+                              cta = ['Blühflächen planen', () => openCat('fauna')];
+                            } else if (sp.name.includes('Eisvogel')) {
+                              factors = [
+                                [`Nisthilfen (${countId('eisvogel_nist')})`, countId('eisvogel_nist') > 0],
+                                [`Ufer-Entfesselung (${countId('ufer_entfesselung')})`, countId('ufer_entfesselung') > 0],
+                              ];
+                              cta = ['Nisthilfe bauen', () => openCat('fauna')];
+                            } else if (sp.name.includes('Lachs')) {
+                              factors = [
+                                [`Durchgängigkeit (${s.continuity}/60 %)`, s.continuity >= 60],
+                                ['Forschung Lachsprogramm', salmonResearch],
+                                ['Lachs-Zuchtstation', zuchtBuilt],
+                                ['Fabrik nicht im Vollbetrieb', factoryClean],
+                              ];
+                              if (!sp.locked) {
+                                note = 'Wanderung aktiv: Lachse ziehen flussaufwärts über deine Fischpässe.';
+                              }
+                              cta = !factoryClean
+                                ? ['Fabrik umstellen', () => setPanel('factory')]
+                                : !salmonResearch
+                                  ? ['Technologien ansehen', () => setPanel('research')]
+                                  : s.continuity < 60
+                                    ? ['Fischpass bauen', () => openCat('goal:continuity')]
+                                    : !zuchtBuilt
+                                      ? ['Zuchtstation bauen', () => openCat('fauna')]
+                                      : null;
+                            }
+                            return (
+                              <article key={sp.name} className="species-card" data-status={status}>
+                                <Bar
+                                  label={
+                                    sp.name.replace(' 🔒', '') +
+                                    (sp.locked
+                                      ? ' · Gesperrt'
+                                      : status === 'recovered'
+                                        ? ' · Vollständig erholt'
+                                        : '')
+                                  }
+                                  value={sp.pct}
+                                />
+                                <p>{sp.requirementsText}</p>
+                                {sp.name.includes('Lachs') && (
+                                  <SalmonCascade
+                                    unlocked={!sp.locked}
+                                    continuity={s.continuity}
+                                    variant="compact"
+                                    caption={
+                                      sp.locked
+                                        ? `Durchgängigkeit: ${s.continuity} % / 60 %`
+                                        : 'Lachswanderung aktiv über deine Kaskaden'
+                                    }
+                                  />
+                                )}
+                                {note && <p className="hint">{note}</p>}
+                                {factors.length > 0 && (
+                                  <ul className="species-factors">
+                                    {factors.map(([label, ok]) => (
+                                      <li key={label} data-ok={ok || undefined}>
+                                        {ok ? <Check aria-hidden /> : <span className="dot" aria-hidden />}
+                                        {label}
+                                      </li>
+                                    ))}
+                                  </ul>
+                                )}
+                                {cta && (
+                                  <button className="mission-link" onClick={cta[1]}>
+                                    {cta[0]} <ChevronRight size={15} />
+                                  </button>
+                                )}
+                              </article>
+                            );
+                          })
+                        )}
+                      </>
+                    );
+                  })()}
                 </>
               )}
               {panel === 'research' && (
@@ -1057,7 +1447,24 @@ export function Playfield(p: Props) {
                   onUnlock={p.onUnlock}
                 />
               )}
-              {panel === 'help' && <Rules />}
+              {panel === 'help' && (
+                <>
+                  <section className="rur-shortcuts" aria-label="Tastaturkürzel">
+                    <h3>Tastaturkürzel</h3>
+                    <dl>
+                      <div><dt><kbd>1</kbd> <kbd>2</kbd> <kbd>3</kbd></dt><dd>Bilanz, Missionen, Forschung</dd></div>
+                      <div><dt><kbd>B</kbd></dt><dd>Maßnahmen-Katalog</dd></div>
+                      <div><dt><kbd>T</kbd></dt><dd>Nächster Schritt (Tipp)</dd></div>
+                      <div><dt><kbd>P</kbd></dt><dd>Quartals-Vorschau</dd></div>
+                      <div><dt><kbd>V</kbd></dt><dd>Kartenebene wechseln</dd></div>
+                      <div><dt><kbd>F</kbd></dt><dd>Feedback geben</dd></div>
+                      <div><dt><kbd>Shift</kbd>+<kbd>Enter</kbd></dt><dd>Runde beenden</dd></div>
+                      <div><dt><kbd>Esc</kbd></dt><dd>Ansicht schließen</dd></div>
+                    </dl>
+                  </section>
+                  <Rules />
+                </>
+              )}
             </InfoSheet>
           )
         )}
@@ -1138,16 +1545,117 @@ export function Playfield(p: Props) {
             );
           })}
         </div>
-        <button
-          className="rur-primary next"
-          onClick={() => {
-            setPanel(null);
-            p.onTurn();
-          }}
-        >
-          Runde beenden
-          <ArrowRight />
-        </button>
+        <div className="rur-turn-group">
+          {previewOpen && (
+            <div className="rur-turn-preview" role="dialog" aria-label="Vorschau nächstes Quartal">
+              <header>
+                <strong>Nächstes Quartal · {turnPreview.seasonLabel}</strong>
+                <button type="button" aria-label="Vorschau schließen" onClick={() => setPreviewOpen(false)}>
+                  <X size={15} />
+                </button>
+              </header>
+              <div className="rur-preview-grid">
+                <div data-sign={turnPreview.net > 0 ? 'pos' : turnPreview.net < 0 ? 'neg' : 'flat'}>
+                  <span>Budget</span>
+                  <b>{fmtSigned(turnPreview.net, ' €')}</b>
+                </div>
+                <div data-sign={turnPreview.waterDelta > 0 ? 'pos' : turnPreview.waterDelta < 0 ? 'neg' : 'flat'}>
+                  <span>Güte</span>
+                  <b>{fmtSigned(turnPreview.waterDelta, ' %')}</b>
+                </div>
+                <div data-sign={turnPreview.acceptDelta > 0 ? 'pos' : turnPreview.acceptDelta < 0 ? 'neg' : 'flat'}>
+                  <span>Akzeptanz</span>
+                  <b>{fmtSigned(turnPreview.acceptDelta, ' %')}</b>
+                </div>
+                <div data-sign={turnPreview.researchGain > 0 ? 'pos' : 'flat'}>
+                  <span>Forschung</span>
+                  <b>+{turnPreview.researchGain} FP</b>
+                </div>
+              </div>
+              {(turnPreview.stage || turnPreview.floodedCount > 0 || turnPreview.serviceCost > 0 || turnPreview.newlyCritical > 0) && (
+                <ul className="rur-preview-notes">
+                  {turnPreview.stage && (
+                    <li data-tone={turnPreview.stage.met ? 'ok' : 'warn'}>
+                      Etappenabschluss {turnPreview.stage.year}:{' '}
+                      {turnPreview.stage.met ? 'Ziel erreicht' : 'Ziel noch offen'}
+                    </li>
+                  )}
+                  {turnPreview.floodedCount > 0 && (
+                    <li data-tone="warn">
+                      {turnPreview.floodedCount} {turnPreview.floodedCount === 1 ? 'Feld' : 'Felder'} von Hochwasser betroffen
+                    </li>
+                  )}
+                  {turnPreview.newlyCritical > 0 && (
+                    <li data-tone="warn">
+                      {turnPreview.newlyCritical} {turnPreview.newlyCritical === 1 ? 'Anlage erreicht' : 'Anlagen erreichen'} ≥ 85 % Verschleiß
+                    </li>
+                  )}
+                  {turnPreview.serviceCost > 0 && (
+                    <li>Automatischer Service: −{turnPreview.serviceCost} €</li>
+                  )}
+                </ul>
+              )}
+              <div className="rur-preview-layers" role="group" aria-label="Kartenebene prüfen">
+                {(['wrrl', 'ffh', 'flood'] as const).map((id) => {
+                  const meta = layers.find((l) => l[0] === id)!;
+                  const Icon = meta[1];
+                  return (
+                    <button
+                      key={id}
+                      type="button"
+                      aria-pressed={overlay === id}
+                      onClick={() => {
+                        p.setOverlay(overlay === id ? 'none' : id);
+                        p.onBuild(null);
+                      }}
+                    >
+                      <Icon size={14} aria-hidden />
+                      <span>{meta[3]}</span>
+                    </button>
+                  );
+                })}
+              </div>
+              <button
+                type="button"
+                className="rur-primary rur-preview-confirm"
+                onClick={() => {
+                  setPreviewOpen(false);
+                  setTipOpen(false);
+                  setPanel(null);
+                  p.onTurn();
+                }}
+              >
+                Jetzt beenden <ArrowRight size={15} aria-hidden />
+              </button>
+            </div>
+          )}
+          <button
+            type="button"
+            className="rur-preview-toggle"
+            aria-expanded={previewOpen}
+            aria-label="Vorschau nächstes Quartal"
+            title="Vorschau nächstes Quartal (P)"
+            onClick={() => {
+              setTipOpen(false);
+              setPreviewOpen((v) => !v);
+            }}
+          >
+            <CalendarClock size={18} aria-hidden />
+          </button>
+          <button
+            className="rur-primary next"
+            title="Runde beenden (Shift+Enter)"
+            onClick={() => {
+              setPreviewOpen(false);
+              setTipOpen(false);
+              setPanel(null);
+              p.onTurn();
+            }}
+          >
+            Runde beenden
+            <ArrowRight />
+          </button>
+        </div>
       </footer>
       {p.tour > 0 && (
         <Tour

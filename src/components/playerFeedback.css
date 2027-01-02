@@ -62,7 +62,6 @@
 .feedback-sent { text-align: center; }
 .feedback-sent > svg { width: 36px; height: 36px; margin: 5px auto 15px; color: var(--mint); }
 .feedback-sent button { width: 100%; }
-.game .map-feedback { border-top: 1px solid var(--edge); }
 @media (max-width: 600px) {
   .game .player-feedback {
     margin: auto 0 0;
@@ -84,13 +83,6 @@
   }
   .player-feedback form { padding: 10px 14px max(12px, env(safe-area-inset-bottom)); }
   .feedback-stars { gap: 2px; }
-}
-/* One button at a time: beside the map, or in the header where a flat screen has no room there. */
-@media (max-height: 520px) {
-  .game .rur-tools button.map-feedback { display: none; }
-}
-@media not all and (max-height: 520px) {
-  .game .rur-options button.head-feedback { display: none; }
 }
 .feedback-auth {
   display: flex;
@@ -244,5 +236,145 @@
   background: transparent;
   color: var(--surface);
 }
+@media (min-width: 601px) {
+  .game .player-feedback[data-view='inbox'] {
+    width: min(560px, 94vw);
+  }
+}
+.feedback-summary {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 8px;
+  margin-bottom: 10px;
+}
+.feedback-summary > div {
+  display: grid;
+  justify-items: center;
+  padding: 8px 6px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--raised);
+}
+.feedback-summary strong {
+  font: 700 1.1rem/1.1 var(--title-font);
+  font-variant-numeric: tabular-nums;
+  color: var(--text);
+}
+.feedback-summary span {
+  font-size: 0.72rem;
+  color: var(--muted);
+  margin-top: 2px;
+}
+.feedback-filters {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 12px;
+}
+.feedback-status-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+.game .feedback-status-pills button {
+  min-height: 34px;
+  padding: 4px 9px;
+  border: 1px solid var(--edge);
+  border-radius: 6px;
+  background: var(--raised);
+  color: var(--text);
+  font-size: 0.78rem;
+  font-weight: 600;
+  gap: 5px;
+}
+.game .feedback-status-pills button b {
+  font-weight: 500;
+  color: var(--muted);
+  font-variant-numeric: tabular-nums;
+}
+.game .feedback-status-pills button[aria-pressed='true'] {
+  background: var(--mint);
+  border-color: var(--mint);
+  color: var(--contrast);
+}
+.game .feedback-status-pills button[aria-pressed='true'] b {
+  color: inherit;
+  opacity: 0.85;
+}
+.feedback-filter-row {
+  display: grid;
+  grid-template-columns: 1fr auto;
+  gap: 8px;
+}
+.player-feedback .feedback-search {
+  position: relative;
+  display: flex;
+  align-items: center;
+  margin-top: 0;
+}
+.feedback-search svg {
+  position: absolute;
+  left: 9px;
+  width: 15px;
+  height: 15px;
+  color: var(--muted);
+  pointer-events: none;
+}
+.player-feedback .feedback-search input[type='search'] {
+  display: block;
+  width: 100%;
+  min-height: 40px;
+  padding: 6px 10px 6px 32px;
+  font: inherit;
+  font-size: 16px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: var(--raised);
+  color: var(--text);
+}
+.player-feedback .feedback-filter-row select {
+  margin-top: 0;
+  min-height: 40px;
+  font-size: 0.85rem;
+  padding: 4px 8px;
+  width: auto;
+  max-width: 185px;
+}
+.feedback-empty button {
+  margin-top: 8px;
+  min-height: 36px;
+  padding: 4px 12px;
+  border: 1px solid var(--edge);
+  border-radius: 5px;
+  background: var(--raised);
+  font-weight: 600;
+}
+.feedback-ok {
+  color: var(--mint);
+}
+.feedback-confirm-del {
+  display: flex;
+  gap: 6px;
+}
+.game .feedback-confirm-del button {
+  min-height: 36px;
+  padding: 4px 10px;
+  font-size: 0.8rem;
+  font-weight: 600;
+}
+.game .feedback-confirm-del button.danger {
+  background: #b2412c;
+  border-color: #b2412c;
+  color: #fffaf3;
+}
+@media (max-width: 460px) {
+  .feedback-filter-row {
+    grid-template-columns: 1fr;
+  }
+  .player-feedback .feedback-filter-row select {
+    width: 100%;
+    max-width: none;
+  }
+}
+
 
 

@@ -30,6 +30,7 @@ import {
 } from './gameData';
 import { GameEndScreen } from './components/GameEndScreen';
 import { Playfield } from './components/Playfield';
+import type { MapImpact } from './components/RurMap';
 import { developmentNames } from './components/Development';
 import { regionalDevelopment } from './development';
 import { EventModal } from './components/EventModal';
@@ -113,6 +114,7 @@ export default function App() {
   const [series, setSeries] = useState(false);
   const [instantBuild, setInstantBuild] = useState(false);
   const [lastBuilt, setLastBuilt] = useState<{ gx: number; gy: number; at: number } | null>(null);
+  const [lastImpact, setLastImpact] = useState<MapImpact | null>(null);
   const [selectedBuilding, setSelectedBuilding] = useState<BuildingType | null>(null);
 
   // Undo Cache Stack
@@ -244,6 +246,7 @@ export default function App() {
     setSelectedBuilding(null);
     setSeries(false);
     setLastBuilt(null);
+    setLastImpact(null);
     speciesMilestones.current = {};
     setResearchNodes(RESEARCH_TECH_TREE);
     setSpeciesList(BIOTOP_SPECIES);
@@ -529,6 +532,7 @@ export default function App() {
     setSpeciesList(previous.speciesList);
     setQuests(previous.quests);
     setSelectedBuilding(null);
+    setLastImpact(null);
 
     setUndoHistory((prev) => prev.slice(0, -1));
   };
@@ -618,6 +622,20 @@ export default function App() {
       setLastBuilt({ gx, gy, at: Date.now() });
       const passBefore = stats.continuity;
       const passAfter = continuityScore(result.next);
+      const dw = Number((target.wrrl_quality - cell.wrrl_quality).toFixed(1));
+      const df = target.ffh_value - cell.ffh_value;
+      const dc = passAfter - passBefore;
+      const impactDeltas: MapImpact['deltas'] = [];
+      if (dw !== 0) impactDeltas.push({ text: `Güte ${dw > 0 ? '+' : ''}${String(dw).replace('.', ',')}`, tone: dw > 0 ? 'pos' : 'neg' });
+      if (df !== 0) impactDeltas.push({ text: `Biotop ${df > 0 ? '+' : ''}${df}`, tone: df > 0 ? 'pos' : 'neg' });
+      if (dc > 0) impactDeltas.push({ text: `Durchg. +${dc}%`, tone: 'pos' });
+      if (cost > 0) impactDeltas.push({ text: `−${cost} €`, tone: 'neutral' });
+      const links = result.synergies.length
+        ? neighbors(grid, gx, gy)
+            .filter((n) => n.buildingId || n.cityName)
+            .map((n) => ({ gx: n.x, gy: n.y }))
+        : undefined;
+      setLastImpact({ gx, gy, at: Date.now(), label: building.name.split(' /')[0], deltas: impactDeltas, links });
       const summary = [
         `${building.name} errichtet`,
         `−${cost} €` + (refund ? ` (+${refund} € Rabatt)` : ''),
@@ -751,15 +769,35 @@ export default function App() {
     } else {
       recordUndo();
       const { next, changes, target } = stagedAction.payload;
+      const prevTile = grid[target.y]?.[target.x];
+      const passBefore = stats.continuity;
+      const passAfter = continuityScore(next);
       setGrid(next);
       setStats((prev) => ({ ...prev, ...changes }));
-      setLastBuilt({ gx: target.x, gy: target.y, at: Date.now() });
+      const stamp = Date.now();
+      setLastBuilt({ gx: target.x, gy: target.y, at: stamp });
+      const bName = BUILDINGS_CATALOG.find((b) => b.id === target.buildingId)?.name ?? 'Maßnahme';
+      const impactDeltas: MapImpact['deltas'] = [];
+      if (prevTile) {
+        const dw = Number((target.wrrl_quality - prevTile.wrrl_quality).toFixed(1));
+        const df = target.ffh_value - prevTile.ffh_value;
+        if (dw !== 0) impactDeltas.push({ text: `Güte ${dw > 0 ? '+' : ''}${String(dw).replace('.', ',')}`, tone: dw > 0 ? 'pos' : 'neg' });
+        if (df !== 0) impactDeltas.push({ text: `Biotop ${df > 0 ? '+' : ''}${df}`, tone: df > 0 ? 'pos' : 'neg' });
+      }
+      if (passAfter > passBefore) impactDeltas.push({ text: `Durchg. +${passAfter - passBefore}%`, tone: 'pos' });
+      if (stagedAction.payload.cost > 0) impactDeltas.push({ text: `−${stagedAction.payload.cost} €`, tone: 'neutral' });
+      const links = stagedAction.payload.synergies.length
+        ? neighbors(grid, target.x, target.y)
+            .filter((n) => n.buildingId || n.cityName)
+            .map((n) => ({ gx: n.x, gy: n.y }))
+        : undefined;
+      setLastImpact({ gx: target.x, gy: target.y, at: stamp, label: bName.split(' /')[0], deltas: impactDeltas, links });
       const rotated = rotateActionCard(cards, activeBuildCard.id);
       setCards(rotated);
       const strength = rotated.find((c) => c.id === activeBuildCard.id)!.strength;
       repeat = series && !!selectedBuilding &&
         buildingPrice(selectedBuilding, strength, researchNodes, next).cost <= stagedAction.projectedBudget;
-      setNotice(BUILDINGS_CATALOG.find((b) => b.id === target.buildingId)?.name + ' errichtet');
+      setNotice(bName + ' errichtet');
     }
     if (!repeat) {
       setSelectedBuilding(null);
@@ -1043,6 +1081,7 @@ export default function App() {
           instantBuild={instantBuild}
           toggleInstantBuild={() => setInstantBuild((v) => !v)}
           lastBuilt={lastBuilt}
+          lastImpact={lastImpact}
           building={selectedBuilding}
           activeCard={activeBuildCard}
           overlay={activeOverlay}
@@ -1067,9 +1106,21 @@ export default function App() {
             setGrid(result.grid);
             setStats(result.stats);
             if(action==='upgrade'||action==='remove') setCards(rotateActionCard(cards,build.id));
-            if(action==='upgrade') setLastBuilt({gx:tile.x,gy:tile.y,at:Date.now()});
-            setNotice(({upgrade:'Ausgebaut',remove:'Zurückgebaut',service:'Gewartet',toggle:tile.paused?'In Betrieb':'Pausiert'})[action]
-              +(result.cost?' · −'+result.cost+' €':''));
+            const stamp=Date.now();
+            if(action==='upgrade') setLastBuilt({gx:tile.x,gy:tile.y,at:stamp});
+            const actionLabel=({upgrade:'Ausgebaut',remove:'Zurückgebaut',service:'Gewartet',toggle:tile.paused?'In Betrieb':'Pausiert'})[action];
+            const nextTile=result.grid[tile.y]?.[tile.x];
+            const fDeltas:MapImpact['deltas']=[];
+            if(nextTile){
+              const dw=Number((nextTile.wrrl_quality-tile.wrrl_quality).toFixed(1));
+              const df=nextTile.ffh_value-tile.ffh_value;
+              if(dw!==0) fDeltas.push({text:`Güte ${dw>0?'+':''}${String(dw).replace('.',',')}`,tone:dw>0?'pos':'neg'});
+              if(df!==0) fDeltas.push({text:`Biotop ${df>0?'+':''}${df}`,tone:df>0?'pos':'neg'});
+            }
+            if(result.cost>0) fDeltas.push({text:`−${result.cost} €`,tone:'neutral'});
+            if(action==='service' && nextTile) fDeltas.push({text:'Zustand 100%',tone:'pos'});
+            setLastImpact({gx:tile.x,gy:tile.y,at:stamp,label:actionLabel,deltas:fDeltas});
+            setNotice(actionLabel+(result.cost?' · −'+result.cost+' €':''));
           }}
           onDam={(action) => {
             const next = operateDam(stats, action);

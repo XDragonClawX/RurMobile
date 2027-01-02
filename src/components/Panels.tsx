@@ -12,6 +12,7 @@ import {
   MapPin,
   Star,
   Flag,
+  Lightbulb,
   X,
 } from 'lucide-react';
 import type { ActionCard, BuildingType, GameStats, Quest, ResearchNode, TileData } from '../types';
@@ -58,13 +59,16 @@ export function Bar({
   max?: number;
   color?: string;
 }) {
+  const reached = max !== 100 && value >= max;
+  const gap = max !== 100 && value < max ? max - value : 0;
   return (
-    <div className="rur-bar" data-reached={max !== 100 && value >= max ? true : undefined}>
+    <div className="rur-bar" data-reached={reached ? true : undefined}>
       <div>
         {label}
         <b>
-          {max !== 100 && value >= max && <Check className="target-check" aria-label="Ziel erreicht" />}
+          {reached && <Check className="target-check" aria-label="Ziel erreicht" />}
           {value} % {max !== 100 && ' / ' + max + ' %'}
+          {gap > 0 && <em className="bar-gap">noch {gap} %</em>}
         </b>
       </div>
       <div>
@@ -79,6 +83,61 @@ export const stageTitle = (s: GameStats) => {
   const { year } = BALANCE.stages[stage];
   return stage === BALANCE.stages.length - 1 ? 'Ziele ' + year : 'Etappe ' + (stage + 1) + ' bis ' + year;
 };
+
+export type StageUrgency = 'ok' | 'calm' | 'soon' | 'urgent';
+
+/** Live progress and time pressure for the current stage deadline. */
+export function stageStatus(s: GameStats) {
+  const stage = stageOf(s);
+  const { water, continuity, acceptance } = stage.goals;
+  const quartersLeft = Math.max(1, (stage.year - s.year) * 4 + (4 - s.season));
+  const gaps: { metric: 'water' | 'continuity' | 'acceptance'; label: string; short: string; gap: number }[] = [];
+  if (s.globalWrrl < water) {
+    gaps.push({ metric: 'water', label: 'Gewässergüte', short: 'Güte', gap: water - s.globalWrrl });
+  }
+  if (s.continuity < continuity) {
+    gaps.push({ metric: 'continuity', label: 'Durchgängigkeit', short: 'Durchg.', gap: continuity - s.continuity });
+  }
+  if (s.citizenAcceptance < acceptance) {
+    gaps.push({ metric: 'acceptance', label: 'Akzeptanz', short: 'Akzeptanz', gap: acceptance - s.citizenAcceptance });
+  }
+  gaps.sort((a, b) => b.gap - a.gap);
+  const allMet = gaps.length === 0;
+  const urgency: StageUrgency = allMet
+    ? 'ok'
+    : quartersLeft <= 8
+      ? 'urgent'
+      : quartersLeft <= 16
+        ? 'soon'
+        : 'calm';
+  return { stage, quartersLeft, gaps, weakest: gaps[0] ?? null, allMet, urgency };
+}
+
+export interface HintItem {
+  title: string;
+  body: string;
+  actionLabel?: string;
+  onAction?: () => void;
+  tone?: 'alert' | 'goal' | 'tip' | 'ok';
+}
+
+export function NextMoveHint({ hint, compact = false }: { hint: HintItem; compact?: boolean }) {
+  return (
+    <div className={compact ? 'rur-tip-card' : 'rur-next-hint'} data-tone={hint.tone ?? 'tip'} role="status">
+      <div className="rur-next-hint-head">
+        <Lightbulb size={15} aria-hidden />
+        <strong>{hint.title}</strong>
+      </div>
+      <p>{hint.body}</p>
+      {hint.actionLabel && hint.onAction && (
+        <button type="button" className="rur-next-hint-cta" onClick={hint.onAction}>
+          {hint.actionLabel} <ChevronRight size={15} aria-hidden />
+        </button>
+      )}
+    </div>
+  );
+}
+
 /** The goals of the current stage. */
 export function Goals({ stats: s }: { stats: GameStats }) {
   const { water, continuity, acceptance } = stageOf(s).goals;

@@ -1317,6 +1317,9 @@ export function landscape(
     const beaverSwimmers: {
       group: T.Group;
       tail: T.Mesh;
+      wakeL: T.Mesh;
+      wakeR: T.Mesh;
+      wakeMat: T.MeshBasicMaterial;
       cx: number;
       cy: number;
       cz: number;
@@ -1324,6 +1327,30 @@ export function landscape(
       rz: number;
       phase: number;
       speed: number;
+    }[] = [];
+    const fishShadows: {
+      mesh: T.Mesh;
+      mat: T.MeshBasicMaterial;
+      cx: number;
+      cz: number;
+      y: number;
+      rx: number;
+      rz: number;
+      speed: number;
+      phase: number;
+      baseOpacity: number;
+    }[] = [];
+    const herons: {
+      group: T.Group;
+      left: T.Mesh;
+      right: T.Mesh;
+      cx: number;
+      cz: number;
+      rx: number;
+      rz: number;
+      y: number;
+      speed: number;
+      phase: number;
     }[] = [];
     const lilyPads: { mesh: T.Mesh; baseY: number; phase: number }[] = [];
     const salmonRun: {
@@ -1648,6 +1675,100 @@ export function landscape(
       });
     }
 
+    // 3b. Subtle underwater fish shadows gliding beneath healthy river reaches (fading out on polluted water).
+    const healthyWater = waterTiles
+      .filter((t) => t.wrrl_quality < 3.0)
+      .sort((a, b) => a.wrrl_quality - b.wrrl_quality)
+      .slice(0, compact ? 6 : 14);
+    if (healthyWater.length) {
+      const fishShadowGeo = new T.CircleGeometry(0.11, 10).rotateX(-Math.PI / 2);
+      fishShadowGeo.scale(0.42, 1, 1.45);
+      livingDisposables.push(fishShadowGeo);
+      healthyWater.forEach((t, i) => {
+        const [fx, fz] = center(t.x, t.y);
+        const clarity = T.MathUtils.clamp((3.0 - t.wrrl_quality) / 1.6, 0.25, 1);
+        const baseOpacity = (livingOpts?.salmonHome ? 0.26 : 0.21) * clarity + 0.06;
+        const mat = new T.MeshBasicMaterial({
+          color: t.wrrl_quality < 2.1 ? '#123e4a' : '#264642',
+          transparent: true,
+          opacity: baseOpacity,
+          depthWrite: false,
+        });
+        livingDisposables.push(mat);
+        const mesh = new T.Mesh(fishShadowGeo, mat);
+        const scale = 0.78 + (i % 3) * 0.22 + (livingOpts?.salmonHome ? 0.14 : 0);
+        mesh.scale.setScalar(scale);
+        living.add(mesh);
+        fishShadows.push({
+          mesh,
+          mat,
+          cx: fx,
+          cz: fz,
+          y: 0.012,
+          rx: 0.16 + (i % 3) * 0.055,
+          rz: 0.24 + (i % 2) * 0.075,
+          speed: (0.42 + (i % 4) * 0.07) * (i % 2 === 0 ? 1 : -1),
+          phase: i * 1.73,
+          baseOpacity,
+        });
+      });
+    }
+
+    // 3c. Calm grey herons gliding slowly over healthy oxbows, reed banks and high-FFH reaches.
+    const heronAnchors = grid
+      .flat()
+      .filter(
+        (t) =>
+          (t.terrain === 'Water' && t.wrrl_quality < 2.9 && t.ffh_value >= 55) ||
+          t.buildingId === 'altarm' ||
+          (t.terrain === 'Auwald' && t.ffh_value >= 62),
+      );
+    const heronCount = heronAnchors.length
+      ? Math.min(compact ? 2 : 4, Math.max(1, Math.round(wildlifeScore / 28)))
+      : 0;
+    if (heronCount > 0) {
+      const hBodyGeo = new T.BoxGeometry(0.045, 0.032, 0.18);
+      const hWingGeo = new T.BoxGeometry(0.24, 0.014, 0.078);
+      const hTipGeo = new T.BoxGeometry(0.11, 0.013, 0.055);
+      const hNeckGeo = new T.BoxGeometry(0.024, 0.02, 0.1);
+      const hMat = new T.MeshBasicMaterial({ color: '#7a8a92' });
+      const hTipMat = new T.MeshBasicMaterial({ color: '#424f56' });
+      livingDisposables.push(hBodyGeo, hWingGeo, hTipGeo, hNeckGeo, hMat, hTipMat);
+      for (let i = 0; i < heronCount; i++) {
+        const anchor = heronAnchors[(i * 5 + 1) % heronAnchors.length];
+        const [hx, hz] = center(anchor.x, anchor.y);
+        const heron = new T.Group();
+        const body = new T.Mesh(hBodyGeo, hMat);
+        const neck = new T.Mesh(hNeckGeo, hMat);
+        neck.position.set(0, 0.004, 0.12);
+        const left = new T.Mesh(hWingGeo, hMat);
+        left.position.set(-0.12, 0, 0);
+        const leftTip = new T.Mesh(hTipGeo, hTipMat);
+        leftTip.position.set(-0.17, -0.001, -0.01);
+        left.add(leftTip);
+        const right = new T.Mesh(hWingGeo, hMat);
+        right.position.set(0.12, 0, 0);
+        const rightTip = new T.Mesh(hTipGeo, hTipMat);
+        rightTip.position.set(0.17, -0.001, -0.01);
+        right.add(rightTip);
+        heron.add(body, neck, left, right);
+        heron.scale.setScalar(1.05);
+        living.add(heron);
+        herons.push({
+          group: heron,
+          left,
+          right,
+          cx: hx,
+          cz: hz,
+          rx: 1.55 + (i % 2) * 0.65,
+          rz: 1.25 + ((i + 1) % 2) * 0.55,
+          y: level(anchor) + 1.05 + (i % 2) * 0.25,
+          speed: 0.21 * (i % 2 === 0 ? 1 : -1),
+          phase: i * 2.1,
+        });
+      }
+    }
+
     // 4. Dynamic animated beaver backwater pools & flood-dampening waves around beaver stations.
     const impoundedTiles = grid
       .flat()
@@ -1662,6 +1783,9 @@ export function landscape(
       const beaverBodyGeo = new T.CapsuleGeometry(0.036, 0.085, 4, 8);
       beaverBodyGeo.rotateX(Math.PI / 2);
       const beaverTailGeo = new T.BoxGeometry(0.052, 0.012, 0.09);
+      const wakeBladeGeo = new T.PlaneGeometry(0.032, 0.22).rotateX(-Math.PI / 2);
+      const logGeo = new T.CylinderGeometry(0.026, 0.032, 0.22, 6).rotateZ(Math.PI / 2);
+      const cutEndGeo = new T.CircleGeometry(0.026, 6).rotateY(Math.PI / 2);
 
       const poolMat = new T.MeshBasicMaterial({
         color: '#2d9fb4',
@@ -1681,6 +1805,8 @@ export function landscape(
       });
       const beaverMat = new T.MeshStandardMaterial({ color: '#6b4227', roughness: 0.85 });
       const beaverTailMat = new T.MeshStandardMaterial({ color: '#3b2b22', roughness: 0.9 });
+      const barkMat = new T.MeshStandardMaterial({ color: '#6c4f37', roughness: 0.92 });
+      const cutMat = new T.MeshStandardMaterial({ color: '#cbb183', roughness: 0.85 });
       livingDisposables.push(
         poolGeo,
         coreGeo,
@@ -1690,11 +1816,16 @@ export function landscape(
         padGeo,
         beaverBodyGeo,
         beaverTailGeo,
+        wakeBladeGeo,
+        logGeo,
+        cutEndGeo,
         poolMat,
         coreMat,
         padMat,
         beaverMat,
         beaverTailMat,
+        barkMat,
+        cutMat,
       );
 
       impoundedTiles.forEach((t, i) => {
@@ -1811,16 +1942,32 @@ export function landscape(
             }
           });
 
-          // Tiny swimming beaver circling calmly inside the dam retention pond.
+          // Tiny swimming beaver circling calmly inside the dam retention pond with trailing V-wake.
           const bg = new T.Group();
           const body = new T.Mesh(beaverBodyGeo, beaverMat);
           const tail = new T.Mesh(beaverTailGeo, beaverTailMat);
           tail.position.set(0, -0.008, -0.095);
-          bg.add(body, tail);
+          const wakeMat = new T.MeshBasicMaterial({
+            color: '#d8f6f7',
+            transparent: true,
+            opacity: 0.36,
+            depthWrite: false,
+          });
+          livingDisposables.push(wakeMat);
+          const wakeL = new T.Mesh(wakeBladeGeo, wakeMat);
+          wakeL.position.set(-0.075, -0.011, -0.17);
+          wakeL.rotation.y = 0.42;
+          const wakeR = new T.Mesh(wakeBladeGeo, wakeMat);
+          wakeR.position.set(0.075, -0.011, -0.17);
+          wakeR.rotation.y = -0.42;
+          bg.add(body, tail, wakeL, wakeR);
           living.add(bg);
           beaverSwimmers.push({
             group: bg,
             tail,
+            wakeL,
+            wakeR,
+            wakeMat,
             cx: px - 0.12,
             cy: baseY + 0.022,
             cz: pz - 0.12,
@@ -1829,6 +1976,24 @@ export function landscape(
             phase: i * 1.9,
             speed: 0.62,
           });
+        }
+
+        // Subtle gnawed bank log signs along active beaver stations and mature impounded banks.
+        if (isStation || rawImpound >= 45) {
+          const logCount = isStation ? 2 : 1;
+          for (let l = 0; l < logCount; l++) {
+            const ang = i * 1.7 + l * 1.35 + 0.6;
+            const dist = isStation ? 0.56 + l * 0.12 : 0.48;
+            const lg = new T.Group();
+            const logMesh = new T.Mesh(logGeo, barkMat);
+            const cutEnd = new T.Mesh(cutEndGeo, cutMat);
+            cutEnd.position.set(0.111, 0, 0);
+            lg.add(logMesh, cutEnd);
+            lg.position.set(px + Math.cos(ang) * dist, baseY + 0.018, pz + Math.sin(ang) * dist);
+            lg.rotation.y = ang + 0.8 + l * 0.5;
+            lg.rotation.z = l === 0 ? 0.08 : -0.1;
+            living.add(lg);
+          }
         }
       });
     }
@@ -3028,6 +3193,32 @@ export function landscape(
         bv.group.position.set(nx, bv.cy + Math.sin(seconds * 2.2 + bv.phase) * 0.008, nz);
         bv.group.rotation.y = Math.atan2(dx, dz);
         bv.tail.rotation.x = Math.sin(seconds * 6 + bv.phase) * 0.14;
+        const wp = 0.5 + 0.5 * Math.sin(seconds * 3.1 + bv.phase);
+        bv.wakeL.scale.set(0.9 + wp * 0.2, 1, 0.8 + wp * 0.35);
+        bv.wakeR.scale.set(0.9 + wp * 0.2, 1, 0.8 + wp * 0.35);
+        bv.wakeMat.opacity = 0.2 + wp * 0.22;
+      }
+      for (const fs of fishShadows) {
+        const a = seconds * fs.speed + fs.phase;
+        const nx = fs.cx + Math.sin(a) * fs.rx;
+        const nz = fs.cz + Math.cos(a * 0.85) * fs.rz;
+        const dx = Math.cos(a) * fs.rx * fs.speed;
+        const dz = -Math.sin(a * 0.85) * fs.rz * fs.speed * 0.85;
+        fs.mesh.position.set(nx, fs.y, nz);
+        fs.mesh.rotation.y = Math.atan2(dx, dz);
+        fs.mat.opacity = fs.baseOpacity * (0.72 + 0.28 * Math.sin(seconds * 1.4 + fs.phase));
+      }
+      for (const h of herons) {
+        const a = seconds * h.speed + h.phase;
+        const nx = h.cx + Math.cos(a) * h.rx;
+        const nz = h.cz + Math.sin(a) * h.rz;
+        const dx = -Math.sin(a) * h.rx * h.speed;
+        const dz = Math.cos(a) * h.rz * h.speed;
+        h.group.position.set(nx, h.y + Math.sin(seconds * 0.75 + h.phase) * 0.12, nz);
+        h.group.rotation.y = Math.atan2(dx, dz);
+        const flap = Math.sin(seconds * 2.4 + h.phase * 2) * 0.34;
+        h.left.rotation.z = flap;
+        h.right.rotation.z = -flap;
       }
       // Upstream Atlantic salmon migration along the Rur spline (north -> south).
       if (salmonRun.length && routePoints.length > 4) {
@@ -3348,6 +3539,7 @@ export function landscape(
       livingOpts?.salmonHome,
       livingOpts?.wildlife,
       livingOpts?.drought,
+      grid.flat().filter((t) => t.terrain === 'Water' && t.wrrl_quality < 3.0).length,
       ...grid.flat().map((t) => t.impound ?? 0),
     ].join();
   let mood = moodOf();

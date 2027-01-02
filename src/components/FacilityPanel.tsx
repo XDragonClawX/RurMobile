@@ -41,6 +41,8 @@ function Model({ id, level }: { id: string; level: number }) {
   return src ? <img alt={`Modell Stufe ${level}`} width={88} height={66} src={src} /> : <ArrowUpCircle />;
 }
 
+/** Wear from which a facility warns early about upcoming maintenance and repair costs. */
+export const WEAR_EARLY = 70;
 /** Wear from which a facility asks for service, here and in the list of facilities. */
 export const WEAR_WARNING = 85;
 export const wearWarning = (wear = 0) =>
@@ -49,6 +51,25 @@ export const wearWarning = (wear = 0) =>
     : wear >= WEAR_WARNING
       ? `Wartung bald nötig: ${wear} % Verschleiß`
       : '';
+export const wearNotice = (wear = 0) => {
+  if (wear >= 100) return { severity: 'critical' as const, quartersLeft: 0, text: 'Wartung fällig: Leistung auf Stufe 1 gefallen' };
+  const quartersLeft = Math.max(1, Math.ceil((100 - wear) / 5));
+  if (wear >= WEAR_WARNING) {
+    return {
+      severity: 'urgent' as const,
+      quartersLeft,
+      text: `Wartung bald nötig: ${wear} % · ca. ${quartersLeft} Q bis Leistungsabfall`,
+    };
+  }
+  if (wear >= WEAR_EARLY) {
+    return {
+      severity: 'early' as const,
+      quartersLeft,
+      text: `Verschleiß steigt: ${wear} % · ca. ${quartersLeft} Q bis Wartung`,
+    };
+  }
+  return null;
+};
 
 const num = (n: number, digits = 2) => n.toFixed(digits).replace('.', ',');
 const signed = (n: number) => (n > 0 ? '+' : n < 0 ? '−' : '') + Math.abs(n) + ' €';
