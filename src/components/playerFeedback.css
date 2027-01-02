@@ -220,4 +220,25 @@
   border-radius: 5px;
   background: var(--surface);
 }
+.feedback-admin-row {
+  display: flex;
+  justify-content: flex-end;
+  margin-top: 10px;
+}
+.game .feedback-admin-row button {
+  min-height: 32px;
+  padding: 2px 6px;
+  gap: 5px;
+  border: 0;
+  background: transparent;
+  box-shadow: none;
+  color: var(--surface);
+  font-size: .78rem;
+  font-weight: 500;
+}
+.game .feedback-admin-row button:hover {
+  background: transparent;
+  color: var(--surface);
+}
+
 

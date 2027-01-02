@@ -3,6 +3,7 @@ import {
   GoogleAuthProvider,
   getAuth,
   onAuthStateChanged,
+  signInAnonymously,
   signInWithPopup,
   signOut,
   type User,
@@ -143,9 +144,10 @@ export async function signOutFeedback() {
 
 export async function deliver(data: Feedback & { version: string }) {
   await auth.authStateReady();
-  const activeUser = auth.currentUser ?? (await signInWithPopup(auth, googleProvider)).user;
-  const user = toFeedbackUser(activeUser);
-  if (!user) {
+  const activeUser = auth.currentUser ?? (await signInAnonymously(auth)).user;
+  const isAnonymous = activeUser.isAnonymous;
+  const verifiedUser = toFeedbackUser(activeUser);
+  if (!isAnonymous && !verifiedUser) {
     throw new Error('Bitte melde dich mit einem bestätigten Google-Konto an.');
   }
 
@@ -166,7 +168,7 @@ export async function deliver(data: Feedback & { version: string }) {
   const batch = writeBatch(db);
   const created = serverTimestamp();
 
-  batch.set(doc(db, 'feedbackLimits', user.uid), {
+  batch.set(doc(db, 'feedbackLimits', activeUser.uid), {
     created,
     entry: entry.id,
   });
@@ -177,9 +179,9 @@ export async function deliver(data: Feedback & { version: string }) {
     contact: safeContact,
     context: safeContext,
     version: safeVersion,
-    authorUid: user.uid,
-    authorEmail: user.email.slice(0, FEEDBACK_LIMITS.authorEmailMax),
-    authorName: user.displayName,
+    authorUid: activeUser.uid,
+    authorEmail: isAnonymous ? '' : verifiedUser!.email.slice(0, FEEDBACK_LIMITS.authorEmailMax),
+    authorName: isAnonymous ? '' : verifiedUser!.displayName,
     status: 'pending',
     created,
   });

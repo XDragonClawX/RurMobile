@@ -23,12 +23,21 @@ service cloud.firestore {
       return request.auth != null;
     }
 
+    function isAnonymousUser() {
+      return isSignedIn()
+        && request.auth.token.firebase.sign_in_provider == 'anonymous';
+    }
+
     function isVerifiedUser() {
       return isSignedIn()
         && request.auth.token.email is string
         && request.auth.token.email.size() > 0
         && request.auth.token.email.size() <= 160
         && request.auth.token.email_verified == true;
+    }
+
+    function isFeedbackSender() {
+      return isVerifiedUser() || isAnonymousUser();
     }
 
     function isAdmin() {
@@ -88,7 +97,7 @@ service cloud.firestore {
         && data.version is string && data.version.size() <= 40
         && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
         && data.authorUid.matches('^[a-zA-Z0-9_\\-]+$')
-        && data.authorEmail is string && data.authorEmail.size() >= 1 && data.authorEmail.size() <= 160
+        && data.authorEmail is string && data.authorEmail.size() <= 160
         && data.authorName is string && data.authorName.size() <= 120
         && data.status is string && data.status.size() >= 1 && data.status.size() <= 20 && isValidStatus(data.status)
         && data.created is timestamp
@@ -114,11 +123,11 @@ service cloud.firestore {
     match /feedbackLimits/{uid} {
       allow get: if isAdmin() && isValidId(uid);
       allow list: if isAdmin();
-      allow create: if isVerifiedUser()
+      allow create: if isFeedbackSender()
         && isValidId(uid)
         && request.auth.uid == uid
         && isValidLimit(incoming());
-      allow update: if isVerifiedUser()
+      allow update: if isFeedbackSender()
         && isValidId(uid)
         && request.auth.uid == uid
         && isValidLimit(incoming())
@@ -130,7 +139,7 @@ service cloud.firestore {
     match /feedback/{feedbackId} {
       allow get: if isAdmin() && isValidId(feedbackId);
       allow list: if isAdmin();
-      allow create: if isVerifiedUser()
+      allow create: if isFeedbackSender()
         && isValidId(feedbackId)
         && isValidFeedback(incoming())
         && incoming().keys().hasOnly([
@@ -147,7 +156,10 @@ service cloud.firestore {
           'created'
         ])
         && incoming().authorUid == request.auth.uid
-        && incoming().authorEmail == request.auth.token.email
+        && (
+          (isAnonymousUser() && incoming().authorEmail == '' && incoming().authorName == '')
+          || (isVerifiedUser() && incoming().authorEmail == request.auth.token.email)
+        )
         && incoming().status == 'pending'
         && incoming().created == request.time
         && allowedEntry(feedbackId);

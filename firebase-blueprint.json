@@ -52,12 +52,12 @@
         },
         "authorEmail": {
           "type": "string",
-          "description": "Verified Google account email of the submitting user.",
+          "description": "Verified Google account email of the submitting user, or empty string for anonymous submissions.",
           "maxLength": 160
         },
         "authorName": {
           "type": "string",
-          "description": "Optional display name of the submitting Google account.",
+          "description": "Optional display name of the submitting Google account, or empty string for anonymous submissions.",
           "maxLength": 120
         },
         "status": {

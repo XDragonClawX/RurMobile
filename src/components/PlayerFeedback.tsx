@@ -41,6 +41,9 @@ function parseErrorCode(error: unknown): string {
   if (raw.includes('permission-denied') || raw.includes('Missing or insufficient permissions')) {
     return 'permission-denied';
   }
+  if (raw.includes('operation-not-allowed') || raw.includes('admin-restricted-operation')) {
+    return 'anonymous-disabled';
+  }
   if (raw.includes('popup-closed-by-user')) return 'popup-closed';
   if (raw.includes('popup-blocked')) return 'popup-blocked';
   if (raw.includes('Quota exceeded')) return 'quota-exceeded';
@@ -183,13 +186,11 @@ export function PlayerFeedback({ stats, design, close }: Props) {
       setNotice(
         code === 'permission-denied'
           ? 'Versand abgelehnt. Bitte eine Minute warten oder den Text kopieren.'
-          : code === 'popup-closed'
-            ? 'Anmeldung abgebrochen. Dein Text bleibt erhalten.'
-            : code === 'popup-blocked'
-              ? 'Anmeldefenster blockiert. Bitte Pop-ups erlauben oder den Text kopieren.'
-              : code === 'quota-exceeded'
-                ? 'Das tägliche Datenbank-Kontingent wurde erreicht. Bitte Text kopieren.'
-                : 'Versand nicht bestätigt. Bitte später erneut versuchen oder den Text kopieren.',
+          : code === 'anonymous-disabled'
+            ? 'Anonymer Versand ist in der Firebase-Konsole noch nicht aktiviert (Authentication → Anmeldemethode → Anonym). Bitte den Text kopieren.'
+            : code === 'quota-exceeded'
+              ? 'Das tägliche Datenbank-Kontingent wurde erreicht. Bitte Text kopieren.'
+              : 'Versand nicht bestätigt. Bitte später erneut versuchen oder den Text kopieren.',
       );
     } finally {
       setBusy(false);
@@ -314,7 +315,7 @@ export function PlayerFeedback({ stats, design, close }: Props) {
                   </div>
                   <p className="feedback-entry-msg">{entry.message}</p>
                   <div className="feedback-entry-meta">
-                    <span>{entry.authorName || entry.authorEmail}</span>
+                    <span>{entry.authorName || entry.authorEmail || 'Anonym'}</span>
                     {entry.createdAt && (
                       <span>
                         {entry.createdAt.toLocaleString('de-DE', {
@@ -375,23 +376,12 @@ export function PlayerFeedback({ stats, design, close }: Props) {
         </div>
       ) : (
         <form onSubmit={send}>
-          {enabled && authReady && (
+          {enabled && authReady && user && (
             <div className="feedback-auth">
-              {user ? (
-                <>
-                  <span>Angemeldet: {user.email}</span>
-                  <button type="button" onClick={() => void handleSignOut()} disabled={busy}>
-                    <LogOut aria-hidden /> Abmelden
-                  </button>
-                </>
-              ) : (
-                <>
-                  <span>Zum Senden kurz mit Google anmelden</span>
-                  <button type="button" onClick={() => void handleSignIn()} disabled={busy}>
-                    <LogIn aria-hidden /> Anmelden
-                  </button>
-                </>
-              )}
+              <span>Angemeldet: {user.email}</span>
+              <button type="button" onClick={() => void handleSignOut()} disabled={busy}>
+                <LogOut aria-hidden /> Abmelden
+              </button>
             </div>
           )}
 
@@ -455,12 +445,12 @@ export function PlayerFeedback({ stats, design, close }: Props) {
           </fieldset>
           <p>
             {enabled
-              ? 'Deine Angaben und die Spielversion werden sicher in Google Firebase gespeichert. Nur der Entwickler kann sie lesen. Kein Spielstand wird übertragen.'
+              ? 'Deine Angaben und die Spielversion werden anonym in Google Firebase gespeichert. Nur der Entwickler kann sie lesen. Kein Spielstand wird übertragen.'
               : 'Der Versand ist noch nicht eingerichtet. Du kannst dein Feedback kopieren.'}
           </p>
           {notice && <p role="status">{notice}</p>}
           <footer>
-            {(!enabled || notice || !user) && (
+            {(!enabled || notice) && (
               <button type="button" onClick={copy} disabled={!message.trim() || busy}>
                 <Copy /> Kopieren
               </button>
@@ -474,6 +464,13 @@ export function PlayerFeedback({ stats, design, close }: Props) {
               </button>
             )}
           </footer>
+          {enabled && authReady && !user && (
+            <div className="feedback-admin-row">
+              <button type="button" onClick={() => void handleSignIn()} disabled={busy}>
+                <LogIn aria-hidden /> Entwickler-Eingang (Google)
+              </button>
+            </div>
+          )}
         </form>
       )}
     </dialog>
