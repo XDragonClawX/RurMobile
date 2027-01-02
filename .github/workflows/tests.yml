@@ -1,0 +1,51 @@
+# The tests that draw the map need a graphics card, which GitHub's machines lack. They run locally with npm test.
+name: Tests
+
+on:
+  push:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push replaces the run of the older one.
+concurrency:
+  group: tests-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  rules:
+    name: Typprüfung, Regeln und Bau
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npm run lint
+      - run: npm run test:rules
+      - run: npm run build
+      - name: Das gebaute Spiel startet
+        run: |
+          NODE_ENV=production PORT=3100 npm start &
+          curl --fail --silent --show-error --output /dev/null --retry 20 --retry-delay 1 --retry-connrefused http://127.0.0.1:3100/
+
+  balance:
+    name: Balance ${{ matrix.part }}/3
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright test tests/balance --shard=${{ matrix.part }}/3 --workers=4
