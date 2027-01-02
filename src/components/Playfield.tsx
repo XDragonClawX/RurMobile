@@ -34,6 +34,7 @@ import {
   Wrench,
   Volume2,
   VolumeX,
+  Menu,
   Repeat2,
   Zap,
   MessageSquarePlus,
@@ -285,6 +286,7 @@ export function Playfield(p: Props) {
   const [focusSite, setFocusSite] = useState<TileData | null>(null);
   const [tipOpen, setTipOpen] = useState(false);
   const [previewOpen, setPreviewOpen] = useState(false);
+  const [navMenuOpen, setNavMenuOpen] = useState(false);
   const [muted, setMutedState] = useState(() => isMuted());
   React.useEffect(() => subscribeMuted(() => setMutedState(isMuted())), []);
   const t = p.selected && p.grid[p.selected.gy][p.selected.gx];
@@ -306,7 +308,8 @@ export function Playfield(p: Props) {
           target.tagName === 'SELECT' ||
           target.isContentEditable);
       if (e.key === 'Escape') {
-        if (previewOpen) setPreviewOpen(false);
+        if (navMenuOpen) setNavMenuOpen(false);
+        else if (previewOpen) setPreviewOpen(false);
         else if (tipOpen) setTipOpen(false);
         else if (panel) setPanel(null);
         else if (building) p.onBuild(null);
@@ -368,6 +371,7 @@ export function Playfield(p: Props) {
   });
   const open = (next: Panel) => {
     sfx.click();
+    setNavMenuOpen(false);
     p.onBuild(null);
     setPanel(panel === next ? null : next);
   };
@@ -956,7 +960,10 @@ export function Playfield(p: Props) {
                 aria-expanded={tipOpen}
                 aria-label="Nächsten Schritt anzeigen"
                 title="Nächster Schritt"
-                onClick={() => setTipOpen((v) => !v)}
+                onClick={() => {
+                  setNavMenuOpen(false);
+                  setTipOpen((v) => !v);
+                }}
               >
                 <Lightbulb size={16} />
                 <span>Tipp</span>
@@ -1340,11 +1347,32 @@ export function Playfield(p: Props) {
         )}
       </main>
       <footer className="rur-foot" inert={p.confirming}>
-        <nav>
-          {nav('stats')}
-          {nav('quests')}
-          {nav('research')}
-        </nav>
+        <div className="rur-nav-wrap" data-open={navMenuOpen || undefined}>
+          <button
+            type="button"
+            className="rur-nav-toggle"
+            aria-expanded={navMenuOpen}
+            aria-label={navMenuOpen ? 'Menü schließen' : 'Bilanz, Missionen und Technologien öffnen'}
+            onClick={() => {
+              sfx.click();
+              setPreviewOpen(false);
+              setTipOpen(false);
+              setNavMenuOpen((v) => !v);
+            }}
+          >
+            {navMenuOpen ? <X size={18} aria-hidden /> : <Menu size={18} aria-hidden />}
+            <span>
+              {panel === 'stats' || panel === 'quests' || panel === 'research'
+                ? panels[panel][1]
+                : 'Menü'}
+            </span>
+          </button>
+          <nav aria-label="Hauptbereiche">
+            {nav('stats')}
+            {nav('quests')}
+            {nav('research')}
+          </nav>
+        </div>
         <div className="rur-actions">
           {p.cards.map((c) => {
             const [Icon, label, tint] = actions[c.type];
@@ -1374,6 +1402,7 @@ export function Playfield(p: Props) {
                 }
                 aria-pressed={(panel === 'build' || !!building) && card.id === c.id}
                 onClick={() => {
+                  setNavMenuOpen(false);
                   setFilter('all');
                   setSite(null);
                   p.onBuild(null);
@@ -1420,6 +1449,7 @@ export function Playfield(p: Props) {
           forecast={turnPreview}
           overlay={overlay}
           onToggle={() => {
+            setNavMenuOpen(false);
             setTipOpen(false);
             setPreviewOpen((v) => !v);
           }}
@@ -1429,6 +1459,7 @@ export function Playfield(p: Props) {
             p.onBuild(null);
           }}
           onEndTurn={() => {
+            setNavMenuOpen(false);
             setPreviewOpen(false);
             setTipOpen(false);
             setPanel(null);

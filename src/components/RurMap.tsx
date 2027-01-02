@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import React, { useEffect, useRef, useState } from 'react';
-import { LocateFixed, Map as MapIcon, Minus, Plus } from 'lucide-react';
+import { Map as MapIcon } from 'lucide-react';
 import { Tilt } from './Icons';
 import * as T from 'three';
 import { landscape, level, makeGrain } from '../landscape';
@@ -1707,22 +1707,6 @@ export function RurMap(props: Props) {
             </label>
           )}
         </div>
-        <button title="Vergrößern" onClick={() => view.current?.magnify(1.22)}>
-          <Plus />
-        </button>
-        <button
-          title={props.confirming ? 'Bauplatz zentrieren' : 'Karte zentrieren'}
-          onClick={() => {
-            if (!props.confirming) changeAngle(null);
-            view.current?.reset();
-          }}
-        >
-          <LocateFixed />
-          {props.confirming ? 'Bauplatz' : 'Mitte'}
-        </button>
-        <button title="Verkleinern" onClick={() => view.current?.magnify(1 / 1.22)}>
-          <Minus />
-        </button>
       </div>
     </>
   );

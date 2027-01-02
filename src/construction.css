@@ -2519,6 +2519,102 @@
   }
 }
 
+/* --- Collapsible mobile footer menu (Bilanz, Missionen, Technologien) --- */
+.rur-nav-wrap {
+  position: relative;
+  display: flex;
+  align-items: stretch;
+}
+.game .rur-nav-toggle {
+  display: none;
+}
+@media (max-width: 890px) {
+  .rur-nav-wrap {
+    flex: 1 1 auto;
+    min-width: 0;
+  }
+  .game .rur-nav-toggle {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 6px;
+    min-height: 44px;
+    height: 44px;
+    padding: 0 12px;
+    border-radius: 6px;
+    border: 1px solid var(--edge);
+    background: var(--surface);
+    color: var(--text);
+    font-size: 0.84rem;
+    font-weight: 700;
+    white-space: nowrap;
+  }
+  .game .rur-nav-toggle[aria-expanded='true'] {
+    border-color: var(--mint);
+    color: var(--mint);
+  }
+  .rur-nav-wrap > nav {
+    display: none;
+  }
+  .rur-nav-wrap[data-open] > nav {
+    position: absolute;
+    left: 0;
+    bottom: calc(100% + 8px);
+    z-index: 22;
+    display: flex;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 4px;
+    min-width: 196px;
+    padding: 6px;
+    border-radius: 8px;
+    border: 1px solid var(--edge);
+    background: var(--surface);
+    box-shadow: 0 12px 28px rgba(9, 28, 30, 0.3);
+  }
+  .game .rur-nav-wrap[data-open] > nav button {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    justify-content: flex-start;
+    gap: 10px;
+    width: 100%;
+    height: 44px;
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 6px;
+    font-size: 0.875rem;
+    text-align: left;
+  }
+  .game .rur-nav-wrap[data-open] > nav button svg {
+    width: 18px;
+    height: 18px;
+    flex: none;
+  }
+  .rur-foot .rur-turn-group {
+    flex: 0 0 auto;
+    margin-left: auto;
+  }
+  .rur-foot {
+    align-items: center;
+  }
+}
+@media (max-width: 400px) {
+  .game .rur-nav-toggle {
+    max-width: 100%;
+    padding: 0 9px;
+    font-size: 0.78rem;
+  }
+  .game .rur-nav-toggle span {
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .rur-nav-wrap {
+    flex: 0 1 auto;
+  }
+}
+
+
 
 
 
