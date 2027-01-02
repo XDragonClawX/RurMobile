@@ -1438,32 +1438,6 @@ function createView(
     opts,
   );
   update(props);
-  // Allow the tester feedback dialog to capture a downscaled JPEG directly after rendering a fresh frame.
-  window.addEventListener(
-    'rurnova-capture',
-    (ev) => {
-      const detail = (ev as CustomEvent<{ done?: (url: string | null) => void }>).detail;
-      if (!detail?.done) return;
-      try {
-        render();
-        const targetW = Math.min(640, canvas.width || 640);
-        const ratio = canvas.height && canvas.width ? canvas.height / canvas.width : 0.62;
-        const off = document.createElement('canvas');
-        off.width = targetW;
-        off.height = Math.round(targetW * ratio);
-        const octx = off.getContext('2d');
-        if (!octx) {
-          detail.done(null);
-          return;
-        }
-        octx.drawImage(canvas, 0, 0, off.width, off.height);
-        detail.done(off.toDataURL('image/jpeg', 0.72));
-      } catch {
-        detail.done(null);
-      }
-    },
-    opts,
-  );
   // A canvas does not redraw itself once the font has arrived.
   document.fonts.load(labelFont).then(
     () => events.signal.aborted || drawHUD(),

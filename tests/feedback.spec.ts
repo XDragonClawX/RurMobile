@@ -24,12 +24,29 @@ for (const width of [390, 1366]) test('Feedback in Menü und Karte ' + width, as
   });
   await page.route(/\/src\/feedbackFirebase\.ts(\?|$)/, route => route.fulfill({
     contentType: 'text/javascript',
-    body: "export async function deliver(d) { window.submitted = d; if (!window.retry) throw Error(); return '12345678' }"
+    body: `
+      let changed;
+      export function subscribeFeedbackAuth(cb) { changed = cb; cb(null); return () => {}; }
+      export async function signInForFeedback() { changed({ uid: 'tester', email: 'admin@example.org' }); }
+      export async function signOutFeedback() { changed(null); }
+      export async function listFeedbackEntries() {
+        return [{id:'12345678', topic:'Balancing', message:'Test', status:'reviewed', delivery:'Telegram'}];
+      }
+      export async function updateFeedbackStatus(id, status) { window.savedStatus = [id, status]; }
+      export async function deliver(d) { window.submitted = d; if (!window.retry) throw Error(); return '12345678'; }
+    `
   }));
   await page.goto('http://127.0.0.1:3000/?design=premium');
   await page.locator('.main-menu').getByText('Feedback geben').click();
   const dialog = page.locator('.player-feedback');
   await expect(dialog).toBeVisible();
+  await dialog.getByText('Entwickler-Eingang (Google)').click();
+  await dialog.getByRole('tab', {name: 'Eingang'}).click();
+  await expect(dialog).toContainText('Telegram');
+  await dialog.getByRole('combobox').selectOption('done');
+  await expect.poll(() => page.evaluate(() => (window as any).savedStatus)).toEqual(['12345678', 'done']);
+  await dialog.getByTitle('Abmelden').click();
+  await expect(dialog.getByRole('tab')).toHaveCount(0);
   await dialog.getByTitle('Feedback schließen').click();
   await enter(page);
   await page.getByTitle('Feedback geben', { exact: true }).click();
@@ -74,9 +91,12 @@ test('Telegram, Ersatzmail und Quittung nach unterbrochenem Rückschreiben', () 
   mock.sendTelegram_ = () => { telegram++; throw Error('unreachable'); };
   mock.pending_ = () => [{ name: 'feedback/abc' }];
   mock.format_ = () => 'Test';
-  mock.firestore_ = (_: string, method: string, payload: any) => {
+  mock.firestore_ = (path: string, method: string, payload: any) => {
     if (++writes === 1) throw Error('offline');
     expect(method).toBe('patch');
+    expect(path).not.toContain('fieldPaths=status');
+    expect(payload.fields).not.toHaveProperty('status');
+    expect(payload.fields.delivery.stringValue).toBe('sent');
     expect(payload.fields.channel.stringValue).toBe('gmail');
   };
   expect(() => mock.processFeedback()).toThrow();
@@ -88,4 +108,20 @@ test('Telegram, Ersatzmail und Quittung nach unterbrochenem Rückschreiben', () 
   mock.sendMail_ = () => { throw Error('quota'); };
   expect(() => mock.processFeedback()).toThrow();
   expect(writes).toBe(2);
+});
+
+test('Apps Script fragt den Versandstatus in der Datenbank des Spiels ab', () => {
+  const config = JSON.parse(readFileSync('firebase-applet-config.json', 'utf8'));
+  const settings: Record<string,string> = { FIREBASE_PROJECT_ID: config.projectId };
+  const script: any = { PropertiesService: { getScriptProperties: () => ({ getProperty: (k: string) => settings[k] }) } };
+  runInNewContext(readFileSync('tools/feedback/Code.gs', 'utf8'), script);
+  expect(script.database_()).toBe('projects/' + config.projectId + '/databases/' + config.firestoreDatabaseId);
+  settings.FIRESTORE_DATABASE_ID = '(default)';
+  expect(script.database_()).toContain('/databases/(default)');
+  script.firestore_ = (_: string, method: string, data: any) => {
+    expect(method).toBe('post');
+    expect(data.structuredQuery.where.fieldFilter.field.fieldPath).toBe('delivery');
+    return [{ document: { name: 'feedback/one' } }];
+  };
+  expect(script.pending_()).toHaveLength(1);
 });

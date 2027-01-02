@@ -45,9 +45,18 @@ function sendMail_(text) {
 function testTelegram() { sendTelegram_('RurNova · Telegram-Test erfolgreich.'); }
 function testGmail() { sendMail_('RurNova · E-Mail-Test erfolgreich.'); }
 
+function database_() {
+  const project = setting_('FIREBASE_PROJECT_ID');
+  const configured = PropertiesService.getScriptProperties().getProperty('FIRESTORE_DATABASE_ID');
+  const database = configured && configured.trim() || (project === 'fundamental-aggregator-v52jj'
+    ? 'ai-studio-rurnova-ec9b6571-9779-4c44-87bd-58e2cc1b78f8' : '');
+  if (!database || !/^(?:\(default\)|[a-z][a-z0-9-]*[a-z0-9])$/.test(database))
+    throw new Error('FIRESTORE_DATABASE_ID fehlt oder ist ungültig.');
+  return 'projects/' + encodeURIComponent(project) + '/databases/' + database;
+}
+
 function firestore_(path, method, data) {
-  const url = 'https://firestore.googleapis.com/v1/projects/' + setting_('FIREBASE_PROJECT_ID') +
-    '/databases/(default)/documents' + path;
+  const url = 'https://firestore.googleapis.com/v1/' + database_() + '/documents' + path;
   const response = UrlFetchApp.fetch(url, {
     method: method, contentType: 'application/json', payload: JSON.stringify(data),
     headers: { Authorization: 'Bearer ' + ScriptApp.getOAuthToken() }, muteHttpExceptions: true
@@ -61,21 +70,21 @@ function pending_() {
   const result = firestore_(':runQuery', 'post', {
     structuredQuery: {
       from: [{ collectionId: 'feedback' }],
-      where: { fieldFilter: { field: { fieldPath: 'status' }, op: 'EQUAL', value: { stringValue: 'pending' } } },
+      where: { fieldFilter: { field: { fieldPath: 'delivery' }, op: 'EQUAL', value: { stringValue: 'pending' } } },
       limit: 5
     }
   });
   return result.filter(row => row.document).map(row => row.document);
 }
 
-function testFirestore() { console.log('Offen im Testabruf: ' + pending_().length); }
+function testFirestore() { console.log(database_() + ' · Offen im Testabruf: ' + pending_().length); }
 
 function format_(id, data) {
-  const value = key => (data[key].stringValue || '').replace(/[\r\n\t]+/g, ' ').trim();
+  const value = key => (data[key]?.stringValue || '').replace(/[\r\n\t]+/g, ' ').trim();
   return [
     'RurNova · RN-' + id.slice(0, 8),
     value('topic') + ' · Version ' + value('version'),
-    Number(data.rating.integerValue) ? 'Bewertung: ' + data.rating.integerValue + '/5' : '',
+    Number(data.rating?.integerValue) ? 'Bewertung: ' + data.rating.integerValue + '/5' : '',
     value('context'),
     value('contact') ? 'Kontakt: ' + value('contact') : '',
     '\nNachricht:\n' + data.message.stringValue
@@ -108,10 +117,10 @@ function processFeedback() {
         channel = notify_(format_(id, doc.fields));
         props.setProperty(key, channel);
       }
-      firestore_('/feedback/' + id +
-        '?updateMask.fieldPaths=status&updateMask.fieldPaths=channel&updateMask.fieldPaths=sentAt&currentDocument.exists=true',
+      firestore_('/feedback/' + encodeURIComponent(id) +
+        '?updateMask.fieldPaths=delivery&updateMask.fieldPaths=channel&updateMask.fieldPaths=sentAt&currentDocument.exists=true',
         'patch', { fields: {
-          status: { stringValue: 'sent' }, channel: { stringValue: channel },
+          delivery: { stringValue: 'sent' }, channel: { stringValue: channel },
           sentAt: { timestampValue: new Date().toISOString() }
         } });
       props.deleteProperty(key);

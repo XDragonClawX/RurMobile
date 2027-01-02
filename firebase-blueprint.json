@@ -2,7 +2,7 @@
   "entities": {
     "Feedback": {
       "title": "Feedback",
-      "description": "A tester feedback submission sent from inside RurNova. Contains PII (authorEmail, optional contact email) and is readable only by the verified admin.",
+      "description": "Anonymous player feedback with optional contact address, readable only by authorized administrators.",
       "type": "object",
       "properties": {
         "topic": {
@@ -69,6 +69,13 @@
             "done"
           ]
         },
+        "delivery": {
+          "type": "string",
+          "enum": ["pending", "sent"],
+          "description": "Notification state, independent of review status."
+        },
+        "channel": { "type": "string", "enum": ["telegram", "gmail"] },
+        "sentAt": { "type": "string", "format": "date-time" },
         "created": {
           "type": "string",
           "format": "date-time",
@@ -91,6 +98,7 @@
         "authorEmail",
         "authorName",
         "status",
+        "delivery",
         "created"
       ]
     },
@@ -121,7 +129,7 @@
   "firestore": {
     "/feedback/{feedbackId}": {
       "schema": { "$ref": "#/entities/Feedback" },
-      "description": "Player feedback reports. Verified users may only create entries paired atomically with their feedbackLimits doc; only the verified admin can read, list, update status, or delete."
+      "description": "Anonymous submissions require an atomic feedbackLimits write. Google users with feedbackAdmins/{uid}.enabled = true may read, change workflow status or delete."
     },
     "/feedbackLimits/{uid}": {
       "schema": { "$ref": "#/entities/FeedbackLimit" },

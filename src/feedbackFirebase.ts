@@ -1,141 +1,56 @@
 import { getApps, initializeApp } from 'firebase/app';
+import { initializeAppCheck, ReCaptchaEnterpriseProvider } from 'firebase/app-check';
+import { GoogleAuthProvider, getAuth, onAuthStateChanged, signInAnonymously, signInWithPopup, signOut } from 'firebase/auth';
 import {
-  GoogleAuthProvider,
-  getAuth,
-  onAuthStateChanged,
-  signInAnonymously,
-  signInWithPopup,
-  signOut,
-  type User,
-} from 'firebase/auth';
+  collection, deleteDoc, doc, getDoc, getDocs, getFirestore, limit, orderBy, query,
+  serverTimestamp, setLogLevel, updateDoc, writeBatch,
+} from 'firebase/firestore/lite';
 import {
-  collection,
-  deleteDoc,
-  doc,
-  getDocFromServer,
-  getDocs,
-  getFirestore,
-  limit,
-  orderBy,
-  query,
-  serverTimestamp,
-  updateDoc,
-  writeBatch,
-  type Timestamp,
-} from 'firebase/firestore';
-import firebaseConfig from '../firebase-applet-config.json';
-import {
-  ADMIN_EMAIL,
-  CONTACT_PATTERN,
-  FEEDBACK_LIMITS,
-  topics,
-  type Feedback,
-  type FeedbackEntry,
-  type FeedbackStatus,
-  type FeedbackUser,
+  config, siteKey, CONTACT_PATTERN, FEEDBACK_LIMITS, topics,
+  type Feedback, type FeedbackEntry, type FeedbackStatus, type FeedbackUser,
 } from './feedback';
 
-enum OperationType {
-  CREATE = 'create',
-  UPDATE = 'update',
-  DELETE = 'delete',
-  LIST = 'list',
-  GET = 'get',
-  WRITE = 'write',
+function feedbackApp(name: string) {
+  const app = getApps().find(existing => existing.name === name) ?? initializeApp(config, name);
+  if (siteKey) {
+    initializeAppCheck(app, {
+      provider: new ReCaptchaEnterpriseProvider(siteKey),
+      isTokenAutoRefreshEnabled: true,
+    });
+  }
+  return { auth: getAuth(app), db: getFirestore(app, config.firestoreDatabaseId) };
 }
 
-interface FirestoreErrorInfo {
-  error: string;
-  operationType: OperationType;
-  path: string | null;
-  authInfo: {
-    userId?: string | null;
-    email?: string | null;
-    emailVerified?: boolean | null;
-    isAnonymous?: boolean | null;
-    tenantId?: string | null;
-    providerInfo?: {
-      providerId?: string | null;
-      email?: string | null;
-    }[];
-  };
-}
+// Never attach a Google account to a player's submission, even on an admin device.
+setLogLevel('silent');
+const { auth, db } = feedbackApp('rurnova-feedback');
+let writer: ReturnType<typeof feedbackApp> | undefined;
+const provider = new GoogleAuthProvider();
+provider.setCustomParameters({ prompt: 'select_account' });
 
-// A named app keeps feedback auth isolated cleanly.
-const app =
-  getApps().find((existing) => existing.name === 'rurnova-feedback') ??
-  initializeApp(firebaseConfig, 'rurnova-feedback');
-
-export const db = getFirestore(app, firebaseConfig.firestoreDatabaseId);
-export const auth = getAuth(app);
-
-const googleProvider = new GoogleAuthProvider();
-googleProvider.setCustomParameters({ prompt: 'select_account' });
-
-function handleFirestoreError(
-  error: unknown,
-  operationType: OperationType,
-  path: string | null,
-): never {
-  const errInfo: FirestoreErrorInfo = {
-    error: error instanceof Error ? error.message : String(error),
-    authInfo: {
-      userId: auth.currentUser?.uid,
-      email: auth.currentUser?.email,
-      emailVerified: auth.currentUser?.emailVerified,
-      isAnonymous: auth.currentUser?.isAnonymous,
-      tenantId: auth.currentUser?.tenantId,
-      providerInfo:
-        auth.currentUser?.providerData?.map((provider) => ({
-          providerId: provider.providerId,
-          email: provider.email,
-        })) || [],
-    },
-    operationType,
-    path,
-  };
-  console.error('Firestore Error: ', JSON.stringify(errInfo));
-  throw new Error(JSON.stringify(errInfo));
-}
-
-let connectionTested = false;
-async function testConnection() {
-  if (connectionTested) return;
-  connectionTested = true;
-  try {
-    await getDocFromServer(doc(db, 'test', 'connection'));
-  } catch (error) {
-    if (error instanceof Error && error.message.includes('the client is offline')) {
-      console.error('Please check your Firebase configuration.');
+export function subscribeFeedbackAuth(callback: (user: FeedbackUser | null) => void, failed: () => void) {
+  let active = true;
+  const unsubscribe = onAuthStateChanged(auth, async user => {
+    if (!user || user.isAnonymous) return callback(null);
+    try {
+      const grant = await getDoc(doc(db, 'feedbackAdmins', user.uid));
+      if (!active || auth.currentUser !== user) return;
+      if (!user.emailVerified || !user.email || grant.data()?.enabled !== true) {
+        failed();
+        await signOut(auth);
+      } else callback({ uid: user.uid, email: user.email });
+    } catch {
+      if (active && auth.currentUser === user) {
+        callback(null);
+        failed();
+      }
     }
-  }
-}
-void testConnection();
-
-function toFeedbackUser(user: User | null): FeedbackUser | null {
-  if (!user || !user.email || !user.emailVerified) return null;
-  const email = user.email.trim();
-  return {
-    uid: user.uid,
-    email,
-    displayName: (user.displayName ?? '').trim().slice(0, FEEDBACK_LIMITS.authorNameMax),
-    isAdmin: email.toLowerCase() === ADMIN_EMAIL,
-  };
-}
-
-export function subscribeFeedbackAuth(callback: (user: FeedbackUser | null) => void) {
-  return onAuthStateChanged(auth, (user) => {
-    callback(toFeedbackUser(user));
   });
+  return () => { active = false; unsubscribe(); };
 }
 
-export async function signInForFeedback(): Promise<FeedbackUser> {
-  const credential = await signInWithPopup(auth, googleProvider);
-  const mapped = toFeedbackUser(credential.user);
-  if (!mapped) {
-    throw new Error('Bitte melde dich mit einem bestätigten Google-Konto an.');
-  }
-  return mapped;
+export async function signInForFeedback() {
+  await signInWithPopup(auth, provider);
 }
 
 export async function signOutFeedback() {
@@ -143,107 +58,66 @@ export async function signOutFeedback() {
 }
 
 export async function deliver(data: Feedback & { version: string }) {
-  await auth.authStateReady();
-  const activeUser = auth.currentUser ?? (await signInAnonymously(auth)).user;
-  const isAnonymous = activeUser.isAnonymous;
-  const verifiedUser = toFeedbackUser(activeUser);
-  if (!isAnonymous && !verifiedUser) {
-    throw new Error('Bitte melde dich mit einem bestätigten Google-Konto an.');
-  }
+  const sender = writer ??= feedbackApp('rurnova-submissions');
+  await sender.auth.authStateReady();
+  const activeUser = sender.auth.currentUser ?? (await signInAnonymously(sender.auth)).user;
+  if (!activeUser.isAnonymous) throw new Error('Anonyme Anmeldung erforderlich.');
 
-  const safeTopic = (topics as readonly string[]).includes(data.topic) ? data.topic : 'Sonstiges';
-  const safeRating = Math.min(5, Math.max(0, Math.round(Number(data.rating) || 0)));
-  const safeMessage = data.message.trim().slice(0, FEEDBACK_LIMITS.messageMax);
-  if (safeMessage.length < FEEDBACK_LIMITS.messageMin) {
-    throw new Error('Bitte schreibe mindestens 3 Zeichen.');
-  }
-  const safeContact = data.contact.trim().slice(0, FEEDBACK_LIMITS.contactMax);
-  if (!CONTACT_PATTERN.test(safeContact)) {
-    throw new Error('Bitte gib eine gültige E-Mail-Adresse ein oder lasse das Feld leer.');
-  }
-  const safeContext = (data.context ?? '').slice(0, FEEDBACK_LIMITS.contextMax);
-  const safeVersion = (data.version ?? '2.1').slice(0, FEEDBACK_LIMITS.versionMax);
+  const message = data.message.trim().slice(0, FEEDBACK_LIMITS.messageMax);
+  if (message.length < FEEDBACK_LIMITS.messageMin) throw new Error('Bitte schreibe mindestens 3 Zeichen.');
+  const contact = data.contact.trim().slice(0, FEEDBACK_LIMITS.contactMax);
+  if (!CONTACT_PATTERN.test(contact)) throw new Error('Ungültige E-Mail-Adresse.');
 
-  const entry = doc(collection(db, 'feedback'));
-  const batch = writeBatch(db);
+  const entry = doc(collection(sender.db, 'feedback'));
+  const batch = writeBatch(sender.db);
   const created = serverTimestamp();
-
-  batch.set(doc(db, 'feedbackLimits', activeUser.uid), {
-    created,
-    entry: entry.id,
-  });
+  batch.set(doc(sender.db, 'feedbackLimits', activeUser.uid), { created, entry: entry.id });
   batch.set(entry, {
-    topic: safeTopic,
-    rating: safeRating,
-    message: safeMessage,
-    contact: safeContact,
-    context: safeContext,
-    version: safeVersion,
+    topic: (topics as readonly string[]).includes(data.topic) ? data.topic : 'Sonstiges',
+    rating: Math.min(5, Math.max(0, Math.round(Number(data.rating) || 0))),
+    message, contact,
+    context: data.context.slice(0, FEEDBACK_LIMITS.contextMax),
+    version: data.version.slice(0, FEEDBACK_LIMITS.versionMax),
     authorUid: activeUser.uid,
-    authorEmail: isAnonymous ? '' : verifiedUser!.email.slice(0, FEEDBACK_LIMITS.authorEmailMax),
-    authorName: isAnonymous ? '' : verifiedUser!.displayName,
+    authorEmail: '',
+    authorName: '',
+    delivery: 'pending',
     status: 'pending',
     created,
   });
-
-  try {
-    await batch.commit();
-  } catch (error) {
-    handleFirestoreError(error, OperationType.WRITE, 'feedback');
-  }
+  await batch.commit();
   return entry.id.slice(0, 8);
 }
 
 export async function listFeedbackEntries(): Promise<FeedbackEntry[]> {
-  await auth.authStateReady();
-  const user = toFeedbackUser(auth.currentUser);
-  if (!user?.isAdmin) return [];
-  const path = 'feedback';
-  try {
-    const q = query(collection(db, path), orderBy('created', 'desc'), limit(50));
-    const snap = await getDocs(q);
-    return snap.docs.map((item) => {
-      const d = item.data();
-      const ts = d.created as Timestamp | undefined;
-      return {
-        id: item.id,
-        topic: typeof d.topic === 'string' ? d.topic : 'Sonstiges',
-        rating: typeof d.rating === 'number' ? d.rating : 0,
-        message: typeof d.message === 'string' ? d.message : '',
-        contact: typeof d.contact === 'string' ? d.contact : '',
-        context: typeof d.context === 'string' ? d.context : '',
-        version: typeof d.version === 'string' ? d.version : '',
-        authorEmail: typeof d.authorEmail === 'string' ? d.authorEmail : '',
-        authorName: typeof d.authorName === 'string' ? d.authorName : '',
-        status:
-          d.status === 'reviewed' || d.status === 'done' || d.status === 'pending'
-            ? d.status
-            : 'pending',
-        createdAt: ts && typeof ts.toDate === 'function' ? ts.toDate() : null,
-      };
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.LIST, path);
-  }
+  const q = query(collection(db, 'feedback'), orderBy('created', 'desc'), limit(50));
+  const snap = await getDocs(q);
+  return snap.docs.map(item => {
+    const d = item.data();
+    const text = (key: string) => typeof d[key] === 'string' ? d[key] : '';
+    return {
+      id: item.id,
+      topic: text('topic') || 'Sonstiges',
+      rating: typeof d.rating === 'number' ? d.rating : 0,
+      message: text('message'),
+      contact: text('contact'),
+      context: text('context'),
+      version: text('version'),
+      authorEmail: text('authorEmail'),
+      authorName: text('authorName'),
+      status: d.status === 'reviewed' || d.status === 'done' ? d.status : 'pending',
+      delivery: d.delivery === 'sent' || d.status === 'sent' || d.sentAt
+        ? (d.channel === 'gmail' ? 'Gmail' : d.channel === 'telegram' ? 'Telegram' : 'Versendet')
+        : d.delivery === 'pending' ? 'Versand offen' : 'Altbestand',
+      createdAt: d.created?.toDate?.() ?? null,
+    };
+  });
 }
 
 export async function updateFeedbackStatus(id: string, status: FeedbackStatus) {
-  const path = `feedback/${id}`;
-  try {
-    await updateDoc(doc(db, 'feedback', id), {
-      status,
-      updatedAt: serverTimestamp(),
-    });
-  } catch (error) {
-    handleFirestoreError(error, OperationType.UPDATE, path);
-  }
+  await updateDoc(doc(db, 'feedback', id), { status, updatedAt: serverTimestamp() });
 }
 
 export async function deleteFeedbackEntry(id: string) {
-  const path = `feedback/${id}`;
-  try {
-    await deleteDoc(doc(db, 'feedback', id));
-  } catch (error) {
-    handleFirestoreError(error, OperationType.DELETE, path);
-  }
+  await deleteDoc(doc(db, 'feedback', id));
 }

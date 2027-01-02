@@ -2,176 +2,60 @@ rules_version = '2';
 
 service cloud.firestore {
   match /databases/{database}/documents {
-    // Global safety net: deny all access unless explicitly permitted below.
-    match /{document=**} {
-      allow read, write: if false;
+    function anonymous() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'anonymous';
     }
 
-    function incoming() {
-      return request.resource.data;
-    }
-
-    function existing() {
-      return resource.data;
-    }
-
-    function isValidId(id) {
-      return id is string && id.size() >= 1 && id.size() <= 128 && id.matches('^[a-zA-Z0-9_\\-]+$');
-    }
-
-    function isSignedIn() {
-      return request.auth != null;
-    }
-
-    function isAnonymousUser() {
-      return isSignedIn()
-        && request.auth.token.firebase.sign_in_provider == 'anonymous';
-    }
-
-    function isVerifiedUser() {
-      return isSignedIn()
-        && request.auth.token.email is string
-        && request.auth.token.email.size() > 0
-        && request.auth.token.email.size() <= 160
+    function verifiedGoogle() {
+      return request.auth != null && request.auth.token.firebase.sign_in_provider == 'google.com'
         && request.auth.token.email_verified == true;
     }
 
-    function isFeedbackSender() {
-      return isVerifiedUser() || isAnonymousUser();
+    // Only the project operator may provision grants, via the Firebase console.
+    match /feedbackAdmins/{uid} {
+      allow get: if verifiedGoogle() && request.auth.uid == uid;
     }
-
     function isAdmin() {
-      return isVerifiedUser()
-        && request.auth.token.email.lower() == 'christian.von.styp@gmail.com';
+      return verifiedGoogle()
+        && get(/databases/$(database)/documents/feedbackAdmins/$(request.auth.uid)).data.enabled == true;
     }
 
-    function isValidTopic(topic) {
-      return topic in [
-        'Fehler melden',
-        'Verbesserungsvorschlag',
-        'Balancing',
-        'Grafik und Performance',
-        'Bedienung',
-        'Sonstiges'
-      ];
-    }
-
-    function isValidStatus(status) {
-      return status in ['pending', 'reviewed', 'done'];
-    }
-
-    function isValidFeedback(data) {
-      return data.keys().hasAll([
-          'topic',
-          'rating',
-          'message',
-          'contact',
-          'context',
-          'version',
-          'authorUid',
-          'authorEmail',
-          'authorName',
-          'status',
-          'created'
-        ])
-        && data.keys().hasOnly([
-          'topic',
-          'rating',
-          'message',
-          'contact',
-          'context',
-          'version',
-          'authorUid',
-          'authorEmail',
-          'authorName',
-          'status',
-          'created',
-          'updatedAt'
-        ])
-        && data.topic is string && data.topic.size() >= 1 && data.topic.size() <= 40 && isValidTopic(data.topic)
-        && data.rating is int && data.rating >= 0 && data.rating <= 5
-        && data.message is string && data.message.size() >= 3 && data.message.size() <= 1000
-        && data.contact is string && data.contact.size() <= 160
-        && (data.contact == '' || data.contact.matches('^[^@\\s]+@[^@\\s]+[.][^@\\s]+$'))
-        && data.context is string && data.context.size() <= 300
-        && data.version is string && data.version.size() <= 40
-        && data.authorUid is string && data.authorUid.size() >= 1 && data.authorUid.size() <= 128
-        && data.authorUid.matches('^[a-zA-Z0-9_\\-]+$')
-        && data.authorEmail is string && data.authorEmail.size() <= 160
-        && data.authorName is string && data.authorName.size() <= 120
-        && data.status is string && data.status.size() >= 1 && data.status.size() <= 20 && isValidStatus(data.status)
-        && data.created is timestamp
-        && (!('updatedAt' in data) || data.updatedAt is timestamp);
-    }
-
-    function isValidLimit(data) {
-      return data.keys().hasAll(['entry', 'created'])
-        && data.keys().hasOnly(['entry', 'created'])
-        && data.created is timestamp
+    function validLimit(data) {
+      return data.keys().hasOnly(['entry', 'created'])
         && data.created == request.time
-        && data.entry is string
-        && data.entry.size() == 20
-        && data.entry.matches('^[a-zA-Z0-9]{20}$');
+        && data.entry is string && data.entry.matches('[a-zA-Z0-9]{20}');
     }
-
-    function allowedEntry(id) {
-      return existsAfter(/databases/$(database)/documents/feedbackLimits/$(request.auth.uid))
-        && getAfter(/databases/$(database)/documents/feedbackLimits/$(request.auth.uid)).data.created == request.time
-        && getAfter(/databases/$(database)/documents/feedbackLimits/$(request.auth.uid)).data.entry == id;
-    }
-
     match /feedbackLimits/{uid} {
-      allow get: if isAdmin() && isValidId(uid);
-      allow list: if isAdmin();
-      allow create: if isFeedbackSender()
-        && isValidId(uid)
-        && request.auth.uid == uid
-        && isValidLimit(incoming());
-      allow update: if isFeedbackSender()
-        && isValidId(uid)
-        && request.auth.uid == uid
-        && isValidLimit(incoming())
-        && incoming().diff(existing()).affectedKeys().hasOnly(['entry', 'created'])
-        && request.time >= existing().created + duration.value(60, 's');
-      allow delete: if isAdmin() && isValidId(uid);
+      allow create: if anonymous() && request.auth.uid == uid && validLimit(request.resource.data);
+      allow update: if anonymous() && request.auth.uid == uid && validLimit(request.resource.data)
+        && request.time >= resource.data.created + duration.value(60, 's');
+    }
+    function allowedEntry(id) {
+      let marker = getAfter(/databases/$(database)/documents/feedbackLimits/$(request.auth.uid)).data;
+      return marker.created == request.time && marker.entry == id;
     }
 
-    match /feedback/{feedbackId} {
-      allow get: if isAdmin() && isValidId(feedbackId);
-      allow list: if isAdmin();
-      allow create: if isFeedbackSender()
-        && isValidId(feedbackId)
-        && isValidFeedback(incoming())
-        && incoming().keys().hasOnly([
-          'topic',
-          'rating',
-          'message',
-          'contact',
-          'context',
-          'version',
-          'authorUid',
-          'authorEmail',
-          'authorName',
-          'status',
-          'created'
-        ])
-        && incoming().authorUid == request.auth.uid
-        && (
-          (isAnonymousUser() && incoming().authorEmail == '' && incoming().authorName == '')
-          || (isVerifiedUser() && incoming().authorEmail == request.auth.token.email)
-        )
-        && incoming().status == 'pending'
-        && incoming().created == request.time
-        && allowedEntry(feedbackId);
+    function validFeedback(d) {
+      return d.keys().hasOnly(['topic','rating','message','contact','context','version','created',
+          'authorUid','authorEmail','authorName','status','delivery'])
+        && d.created == request.time && d.status == 'pending' && d.delivery == 'pending'
+        && d.authorUid == request.auth.uid && d.authorEmail == '' && d.authorName == ''
+        && d.topic in ['Fehler melden', 'Verbesserungsvorschlag', 'Balancing', 'Grafik und Performance', 'Bedienung', 'Sonstiges']
+        && d.rating is int && d.rating >= 0 && d.rating <= 5
+        && d.message is string && d.message.size() >= 3 && d.message.size() <= 1000
+        && d.contact is string && d.contact.size() <= 160
+        && (d.contact == '' || d.contact.matches('[^@\\s]+@[^@\\s]+[.][^@\\s]+'))
+        && d.context is string && d.context.size() <= 300
+        && d.version is string && d.version.size() <= 40;
+    }
+    match /feedback/{id} {
+      allow create: if anonymous() && validFeedback(request.resource.data) && allowedEntry(id);
+      allow read, delete: if isAdmin();
+      // Keep old submissions editable. Only Apps Script (IAM) may write delivery receipts.
       allow update: if isAdmin()
-        && isValidId(feedbackId)
-        && isValidFeedback(incoming())
-        && incoming().diff(existing()).affectedKeys().hasOnly(['status', 'updatedAt'])
-        && incoming().authorUid == existing().authorUid
-        && incoming().authorEmail == existing().authorEmail
-        && incoming().created == existing().created
-        && incoming().updatedAt == request.time;
-      allow delete: if isAdmin() && isValidId(feedbackId);
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['status', 'updatedAt'])
+        && request.resource.data.status in ['pending', 'reviewed', 'done']
+        && request.resource.data.updatedAt == request.time;
     }
   }
 }

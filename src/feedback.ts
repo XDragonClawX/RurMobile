@@ -14,29 +14,26 @@ export const topics = [
 
 export type FeedbackStatus = 'pending' | 'reviewed' | 'done';
 
-export const ADMIN_EMAIL = 'christian.von.styp@gmail.com';
 export const FEEDBACK_LIMITS = {
   messageMin: 3,
   messageMax: 1000,
   contactMax: 160,
   contextMax: 300,
   versionMax: 40,
-  authorNameMax: 120,
-  authorEmailMax: 160,
 } as const;
 export const CONTACT_PATTERN = /^$|^[^@\s]+@[^@\s]+[.][^@\s]+$/;
 
 const env = import.meta.env;
 
 export const config = {
-  apiKey: firebaseConfig.apiKey?.trim(),
-  appId: firebaseConfig.appId?.trim(),
-  projectId: firebaseConfig.projectId?.trim(),
-  authDomain: firebaseConfig.authDomain?.trim(),
-  firestoreDatabaseId: firebaseConfig.firestoreDatabaseId?.trim(),
-  storageBucket: firebaseConfig.storageBucket?.trim(),
-  messagingSenderId: firebaseConfig.messagingSenderId?.trim(),
+  apiKey: env.VITE_FEEDBACK_API_KEY?.trim() || firebaseConfig.apiKey,
+  appId: env.VITE_FEEDBACK_APP_ID?.trim() || firebaseConfig.appId,
+  projectId: env.VITE_FEEDBACK_PROJECT_ID?.trim() || firebaseConfig.projectId,
+  authDomain: env.VITE_FEEDBACK_AUTH_DOMAIN?.trim() || firebaseConfig.authDomain,
+  firestoreDatabaseId: env.VITE_FEEDBACK_DATABASE_ID?.trim() || firebaseConfig.firestoreDatabaseId,
 };
+
+export const siteKey = env.VITE_FEEDBACK_SITE_KEY?.trim() || firebaseConfig.recaptchaSiteKey?.trim();
 
 export const enabled = !!(config.apiKey && config.appId && config.projectId && config.firestoreDatabaseId);
 
@@ -88,8 +85,6 @@ export interface Feedback {
 export interface FeedbackUser {
   uid: string;
   email: string;
-  displayName: string;
-  isAdmin: boolean;
 }
 
 export interface FeedbackEntry extends Feedback {
@@ -98,6 +93,7 @@ export interface FeedbackEntry extends Feedback {
   authorEmail: string;
   authorName: string;
   status: FeedbackStatus;
+  delivery: string;
   createdAt: Date | null;
 }
 

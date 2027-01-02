@@ -46,7 +46,7 @@ function parseErrorCode(error: unknown): string {
   }
   if (raw.includes('popup-closed-by-user')) return 'popup-closed';
   if (raw.includes('popup-blocked')) return 'popup-blocked';
-  if (raw.includes('Quota exceeded')) return 'quota-exceeded';
+  if (raw.includes('Quota exceeded') || (error as {code?: string})?.code === 'resource-exhausted') return 'quota-exceeded';
   return (error as { code?: string })?.code ?? '';
 }
 
@@ -89,6 +89,11 @@ export function PlayerFeedback({ stats, design, close }: Props) {
           if (!active) return;
           setUser(nextUser);
           setAuthReady(true);
+        }, () => {
+          if (active) {
+            setAuthReady(true);
+            setNotice('Kein Zugriff auf den Entwickler-Eingang. Google-Konto und Freigabe prüfen.');
+          }
         });
       })
       .catch(() => {
@@ -119,10 +124,13 @@ export function PlayerFeedback({ stats, design, close }: Props) {
   };
 
   useEffect(() => {
-    if (view === 'inbox' && user?.isAdmin) {
+    if (view === 'inbox' && user) {
       void loadInbox();
+    } else if (!user) {
+      setEntries([]);
+      setView('write');
     }
-  }, [view, user?.uid, user?.isAdmin]);
+  }, [view, user?.uid]);
 
   async function handleSignIn() {
     if (busy || !enabled) return;
@@ -130,8 +138,7 @@ export function PlayerFeedback({ stats, design, close }: Props) {
     setNotice('');
     try {
       const { signInForFeedback } = await import('../feedbackFirebase');
-      const signedIn = await signInForFeedback();
-      setUser(signedIn);
+      await signInForFeedback();
     } catch (error) {
       const code = parseErrorCode(error);
       setNotice(
@@ -258,7 +265,7 @@ export function PlayerFeedback({ stats, design, close }: Props) {
         </button>
       </header>
 
-      {enabled && user?.isAdmin && (
+      {enabled && user && (
         <div className="feedback-tabs" role="tablist" aria-label="Feedback-Ansicht">
           <button
             type="button"
@@ -279,7 +286,7 @@ export function PlayerFeedback({ stats, design, close }: Props) {
         </div>
       )}
 
-      {view === 'inbox' && user?.isAdmin ? (
+      {view === 'inbox' && user ? (
         <div className="feedback-inbox">
           <div className="feedback-inbox-bar">
             <span>{user.email}</span>
@@ -316,6 +323,7 @@ export function PlayerFeedback({ stats, design, close }: Props) {
                   <p className="feedback-entry-msg">{entry.message}</p>
                   <div className="feedback-entry-meta">
                     <span>{entry.authorName || entry.authorEmail || 'Anonym'}</span>
+                    <span>{entry.delivery}</span>
                     {entry.createdAt && (
                       <span>
                         {entry.createdAt.toLocaleString('de-DE', {
@@ -445,7 +453,7 @@ export function PlayerFeedback({ stats, design, close }: Props) {
           </fieldset>
           <p>
             {enabled
-              ? 'Deine Angaben und die Spielversion werden anonym in Google Firebase gespeichert. Nur der Entwickler kann sie lesen. Kein Spielstand wird übertragen.'
+              ? 'Firebase speichert deine Angaben, Spielversion und eine anonyme Kennung. Der Entwickler erhält den Inhalt einschließlich optionaler E-Mail per Telegram oder ersatzweise per E-Mail. Dein Google-Konto und dein Spielstand werden nicht mitgesendet.'
               : 'Der Versand ist noch nicht eingerichtet. Du kannst dein Feedback kopieren.'}
           </p>
           {notice && <p role="status">{notice}</p>}

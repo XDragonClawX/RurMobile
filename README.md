@@ -21,4 +21,4 @@ View your app in AI Studio: https://ai.studio/apps/ec9b6571-9779-4c44-87bd-58e2c
 
 ## RurNova Feedback
 
-[Firebase Spark, Telegram und Gmail einrichten und testen](tools/feedback/README.md). Ohne Konfiguration bleibt der Versand deaktiviert.
+[Firebase Spark, Entwickler-Eingang, Telegram und Gmail einrichten und testen](tools/feedback/README.md). Bei bestehenden Installationen zuerst die Update-Schritte für Regeln, Apps Script und Entwickler-UID beachten.
