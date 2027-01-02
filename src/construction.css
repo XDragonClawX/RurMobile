@@ -2614,6 +2614,207 @@
   }
 }
 
+/* --- Research tree filters, prerequisite & downstream highlights --- */
+.tech-filters {
+  margin-top: 8px;
+}
+.tech-item {
+  border-radius: 7px;
+  border-left: 3px solid transparent;
+  transition: opacity 0.14s ease, border-color 0.14s ease, background-color 0.14s ease;
+}
+.tech-item + .tech-item {
+  margin-top: 4px;
+}
+.game .stage[data-stage='0'] .tech-item {
+  margin-bottom: 8px;
+  border: 1px solid var(--mint);
+  border-left-width: 3px;
+  background: var(--raised);
+}
+.game .stage[data-stage='0'] .tech-item .technology {
+  margin-bottom: 0;
+  border: 0;
+  background: transparent;
+}
+.tech-item[data-rel='self'] {
+  border-left-color: var(--mint);
+  background: var(--raised);
+}
+.tech-item[data-rel='prereq'] {
+  border-left-color: #c97324;
+  background: color-mix(in srgb, #c97324 10%, var(--surface));
+}
+.tech-item[data-rel='prereq-met'] {
+  border-left-color: #2f8e68;
+  background: color-mix(in srgb, #2f8e68 9%, var(--surface));
+}
+.tech-item[data-rel='unlocks'] {
+  border-left-color: var(--mint);
+  outline: 1px dashed color-mix(in srgb, var(--mint) 55%, transparent);
+  outline-offset: -1px;
+}
+.tech-item[data-rel='dim'] {
+  opacity: 0.48;
+}
+.tech-item[data-pulse] {
+  outline: 2px solid var(--mint);
+  outline-offset: 0;
+}
+.tech-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 6px;
+  padding: 0 10px 8px;
+}
+.tech-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px;
+}
+.game .tech-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-height: 24px;
+  padding: 2px 7px;
+  border-radius: 5px;
+  border: 1px solid var(--edge);
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.72rem;
+  font-weight: 600;
+  line-height: 1.2;
+}
+.game .tech-chip:hover,
+.game .tech-chip:focus-visible {
+  border-color: var(--mint);
+  color: var(--text);
+}
+.game .tech-chip[data-met] {
+  border-color: #2f8e68;
+  color: #227051;
+}
+.game:not([data-design='premium']):not([data-design='atlas']):not([data-design='morgen'])
+  .tech-chip[data-met] {
+  color: #7ee3a2;
+}
+.game .tech-chip[data-kind='unlock'] {
+  border-style: dashed;
+}
+@media (max-width: 720px) {
+  .game .tech-filters button,
+  .game .tech-chip {
+    min-height: 36px;
+  }
+  .game .tech-filters button {
+    min-height: 44px;
+  }
+}
+
+/* --- Interactive minimap cue & valley fast-jump popover (Orte) --- */
+.rur-mini {
+  cursor: pointer;
+}
+.rur-mini:hover {
+  outline: 1.5px solid var(--mint);
+  outline-offset: 1px;
+}
+.rur-places-popover {
+  position: absolute;
+  right: calc(100% + 8px);
+  bottom: 0;
+  z-index: 25;
+  width: 230px;
+  max-height: min(64dvh, 420px);
+  overflow-y: auto;
+  display: grid;
+  gap: 6px;
+  padding: 8px;
+  border-radius: 8px;
+  border: 1px solid var(--edge);
+  background: var(--surface);
+  color: var(--text);
+  box-shadow: 0 12px 28px rgba(9, 28, 30, 0.3);
+}
+.rur-places-popover section {
+  display: grid;
+  gap: 2px;
+}
+.rur-places-popover h4 {
+  margin: 2px 4px 1px;
+  font-size: 0.68rem;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: 0.05em;
+  color: var(--muted);
+}
+.game .rur-places-popover button {
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  width: 100%;
+  min-height: 34px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 0;
+  background: transparent;
+  color: var(--text);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-align: left;
+}
+.game .rur-places-popover button:hover,
+.game .rur-places-popover button:focus-visible {
+  background: var(--raised);
+  color: var(--mint);
+}
+.rur-places-popover .place-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.rur-places-popover .place-badges {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  flex: none;
+}
+.rur-places-popover .place-badges small {
+  font-size: 0.72rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+.rur-places-popover .place-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  display: inline-block;
+}
+.rur-places-popover .place-dot[data-tone='flood'] {
+  background: #2b8be0;
+}
+.rur-places-popover .place-dot[data-tone='wear'] {
+  background: #c97324;
+}
+@media (max-width: 720px) {
+  .rur-places-popover {
+    position: fixed;
+    right: 8px;
+    left: 8px;
+    bottom: calc(134px + env(safe-area-inset-bottom));
+    width: auto;
+    max-height: 52dvh;
+  }
+  .game .rur-places-popover button {
+    min-height: 44px;
+    font-size: 0.85rem;
+  }
+}
+
 
 
 

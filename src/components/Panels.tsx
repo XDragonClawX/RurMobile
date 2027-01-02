@@ -1,4 +1,4 @@
-import type { ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import {
   Check,
   ChevronRight,
@@ -13,6 +13,7 @@ import {
   Star,
   Flag,
   Lightbulb,
+  ArrowRight,
   X,
 } from 'lucide-react';
 import type { ActionCard, BuildingType, GameStats, Quest, ResearchNode, TileData } from '../types';
@@ -754,6 +755,8 @@ export function FactoryPanel({
 
 const stages = ['Jetzt möglich', 'Als Nächstes', 'Noch gesperrt', 'Erforscht'];
 
+type ResearchFilter = 'all' | 'ready' | 'locked' | 'done';
+
 export function ResearchPanel({
   stats: s,
   nodes,
@@ -765,10 +768,102 @@ export function ResearchPanel({
   card: ActionCard;
   onUnlock: (id: string) => void;
 }) {
-  const open = (n: ResearchNode) => nodes.filter((r) => n.requirements.includes(r.id) && !r.unlocked);
-  const stage = (n: ResearchNode) =>
-    n.unlocked ? 3 : open(n).length ? 2 : s.researchPoints >= n.cost ? 0 : 1;
+  const [filter, setFilter] = useState<ResearchFilter>('all');
+  const [focusedId, setFocusedId] = useState<string | null>(null);
+  const [pulseId, setPulseId] = useState<string | null>(null);
+
+  const byId = useMemo(() => new Map(nodes.map((n) => [n.id, n])), [nodes]);
+  const openReqs = (n: ResearchNode) =>
+    nodes.filter((r) => n.requirements.includes(r.id) && !r.unlocked);
+  const stageOf = (n: ResearchNode) =>
+    n.unlocked ? 3 : openReqs(n).length ? 2 : s.researchPoints >= n.cost ? 0 : 1;
+
+  // Transitive ancestor prerequisites and direct downstream unlocks for clear path reading.
+  const ancestorsOf = useMemo(() => {
+    const cache = new Map<string, Set<string>>();
+    const walk = (id: string): Set<string> => {
+      if (cache.has(id)) return cache.get(id)!;
+      const set = new Set<string>();
+      const node = byId.get(id);
+      if (node) {
+        for (const reqId of node.requirements) {
+          set.add(reqId);
+          for (const anc of walk(reqId)) set.add(anc);
+        }
+      }
+      cache.set(id, set);
+      return set;
+    };
+    for (const n of nodes) walk(n.id);
+    return cache;
+  }, [byId, nodes]);
+
+  const directUnlocksOf = useMemo(() => {
+    const map = new Map<string, ResearchNode[]>();
+    for (const n of nodes) {
+      for (const reqId of n.requirements) {
+        const list = map.get(reqId) ?? [];
+        list.push(n);
+        map.set(reqId, list);
+      }
+    }
+    return map;
+  }, [nodes]);
+
+  const activeId = pulseId ?? focusedId;
+  const activeAncestors = activeId ? ancestorsOf.get(activeId) : undefined;
+  const activeUnlocks = activeId
+    ? new Set((directUnlocksOf.get(activeId) ?? []).map((n) => n.id))
+    : undefined;
+
+  useEffect(() => {
+    if (!pulseId) return;
+    const timer = window.setTimeout(() => setPulseId(null), 1500);
+    return () => window.clearTimeout(timer);
+  }, [pulseId]);
+
+  const jumpToTech = (id: string) => {
+    setFilter('all');
+    setFocusedId(id);
+    setPulseId(id);
+    requestAnimationFrame(() => {
+      document.getElementById(`tech-node-${id}`)?.scrollIntoView({
+        behavior: 'smooth',
+        block: 'nearest',
+      });
+    });
+  };
+
+  const relOf = (n: ResearchNode): string | undefined => {
+    if (!activeId) return undefined;
+    if (n.id === activeId) return 'self';
+    if (activeAncestors?.has(n.id)) return n.unlocked ? 'prereq-met' : 'prereq';
+    if (activeUnlocks?.has(n.id)) return 'unlocks';
+    return 'dim';
+  };
+
+  const readyCount = nodes.filter((n) => stageOf(n) <= 1).length;
+  const lockedCount = nodes.filter((n) => stageOf(n) === 2).length;
+  const doneCount = nodes.filter((n) => stageOf(n) === 3).length;
+
+  const filters: [ResearchFilter, string, number][] = [
+    ['all', 'Alle', nodes.length],
+    ['ready', 'Frei', readyCount],
+    ['locked', 'Gesperrt', lockedCount],
+    ['done', 'Erforscht', doneCount],
+  ];
+
+  const matchesFilter = (n: ResearchNode) => {
+    const st = stageOf(n);
+    if (filter === 'ready') return st === 0 || st === 1;
+    if (filter === 'locked') return st === 2;
+    if (filter === 'done') return st === 3;
+    return true;
+  };
+
+  const visibleNodes = nodes.filter(matchesFilter);
   const used = card.usedInRound === s.round;
+
   return (
     <>
       <p>
@@ -777,50 +872,124 @@ export function ResearchPanel({
           ? ' · „Forschung“ ist ab dem nächsten Quartal wieder spielbar.'
           : ' · „Forschung“ bringt jetzt +' + researchReward(card) + '.'}
       </p>
-      {stages.map((title, i) => {
-        const group = nodes.filter((n) => stage(n) === i).sort((a, b) => a.cost - b.cost);
-        return (
-          group.length > 0 && (
-            <div key={title} className="stage" data-stage={i}>
-              <h3>{title}</h3>
-              {group.map((n) => (
-                <button
-                  className="rur-row technology"
-                  key={n.id}
-                  disabled={i > 0}
-                  onClick={() => onUnlock(n.id)}
-                  aria-pressed={n.unlocked}
-                >
-                  <span>
-                    <strong>{n.name}</strong>
-                    <small>{n.effect}</small>
-                    {i === 0 && <small className="state">Jetzt erforschen</small>}
-                    {i === 1 && <small className="state">Noch {n.cost - s.researchPoints} Punkte</small>}
-                    {i === 2 && (
-                      <span className="requirements">
-                        {nodes
-                          .filter((r) => n.requirements.includes(r.id))
-                          .map((r) => (
-                            <small key={r.id}>
-                              {r.unlocked ? <Check /> : <LockKeyhole />} {r.name}
+      <div className="species-filters tech-filters" role="group" aria-label="Forschung filtern">
+        {filters.map(([id, label, count]) => (
+          <button
+            key={id}
+            type="button"
+            aria-pressed={filter === id}
+            onClick={() => setFilter(id)}
+          >
+            {label} <span>{count}</span>
+          </button>
+        ))}
+      </div>
+      {visibleNodes.length === 0 ? (
+        <div className="species-empty" role="status">
+          <p>Keine Technologie in dieser Ansicht.</p>
+          <button type="button" onClick={() => setFilter('all')}>
+            Alle anzeigen
+          </button>
+        </div>
+      ) : (
+        stages.map((title, i) => {
+          const group = visibleNodes
+            .filter((n) => stageOf(n) === i)
+            .sort((a, b) => a.cost - b.cost);
+          return (
+            group.length > 0 && (
+              <div key={title} className="stage" data-stage={i}>
+                <h3>{title}</h3>
+                {group.map((n) => {
+                  const reqs = nodes.filter((r) => n.requirements.includes(r.id));
+                  const unlocks = directUnlocksOf.get(n.id) ?? [];
+                  const rel = relOf(n);
+                  return (
+                    <div
+                      key={n.id}
+                      id={`tech-node-${n.id}`}
+                      className="tech-item"
+                      data-rel={rel}
+                      data-pulse={pulseId === n.id || undefined}
+                      onPointerEnter={() => setFocusedId(n.id)}
+                      onPointerLeave={() => setFocusedId((cur) => (cur === n.id ? null : cur))}
+                      onFocus={() => setFocusedId(n.id)}
+                      onBlur={(e) => {
+                        if (!e.currentTarget.contains(e.relatedTarget as Node | null)) {
+                          setFocusedId((cur) => (cur === n.id ? null : cur));
+                        }
+                      }}
+                    >
+                      <button
+                        className="rur-row technology"
+                        disabled={i > 0}
+                        onClick={() => onUnlock(n.id)}
+                        aria-pressed={n.unlocked}
+                      >
+                        <span>
+                          <strong>{n.name}</strong>
+                          <small>{n.effect}</small>
+                          {i === 0 && <small className="state">Jetzt erforschen</small>}
+                          {i === 1 && (
+                            <small className="state">
+                              Noch {n.cost - s.researchPoints} Punkte
                             </small>
-                          ))}
-                      </span>
-                    )}
-                  </span>
-                  {n.unlocked ? (
-                    <Check />
-                  ) : (
-                    <b>
-                      {n.cost} <FlaskConical size={16} />
-                    </b>
-                  )}
-                </button>
-              ))}
-            </div>
-          )
-        );
-      })}
+                          )}
+                        </span>
+                        {n.unlocked ? (
+                          <Check />
+                        ) : (
+                          <b>
+                            {n.cost} <FlaskConical size={16} />
+                          </b>
+                        )}
+                      </button>
+                      {(reqs.length > 0 || unlocks.length > 0) && (
+                        <div className="tech-meta">
+                          {reqs.length > 0 && (
+                            <div className="tech-links" aria-label="Voraussetzungen">
+                              {reqs.map((r) => (
+                                <button
+                                  key={r.id}
+                                  type="button"
+                                  className="tech-chip"
+                                  data-met={r.unlocked || undefined}
+                                  onClick={() => jumpToTech(r.id)}
+                                  title={`Zu „${r.name}“ springen`}
+                                >
+                                  {r.unlocked ? <Check size={12} /> : <LockKeyhole size={12} />}
+                                  <span>{r.name}</span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                          {unlocks.length > 0 && (
+                            <div className="tech-links" aria-label="Schaltet frei">
+                              {unlocks.map((u) => (
+                                <button
+                                  key={u.id}
+                                  type="button"
+                                  className="tech-chip"
+                                  data-kind="unlock"
+                                  onClick={() => jumpToTech(u.id)}
+                                  title={`Abhängige Technologie „${u.name}“ zeigen`}
+                                >
+                                  <ArrowRight size={12} />
+                                  <span>{u.name}</span>
+                                </button>
+                              ))}
+                            </div>
+                          )}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })}
+              </div>
+            )
+          );
+        })
+      )}
     </>
   );
 }

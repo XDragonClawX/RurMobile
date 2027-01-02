@@ -1,6 +1,6 @@
 /// <reference types="vite/client" />
 import React, { useEffect, useRef, useState } from 'react';
-import { Map as MapIcon } from 'lucide-react';
+import { Map as MapIcon, MapPin } from 'lucide-react';
 import { Tilt } from './Icons';
 import * as T from 'three';
 import { landscape, level, makeGrain } from '../landscape';
@@ -12,7 +12,7 @@ import { eifelLandscape } from '../eifel';
 import { SEASONS } from '../seasons';
 import { createWeather } from '../weather';
 import { placementProblem, tileForecast, tileName } from '../rules';
-import { center, COLS, DAM, FACTORY, isDam, placeAt, ROWS, START, W } from '../rurtal';
+import { center, COLS, DAM, FACTORY, isDam, placeAt, PLACES, reach, ROWS, START, W } from '../rurtal';
 const labelFont = '600 13px Vollkorn, Georgia, serif';
 const IsometricMap = React.lazy(() => import('./IsometricMap').then((m) => ({ default: m.IsometricMap })));
 import type { GameStats, ResearchNode, TileData } from '../types';
@@ -1501,19 +1501,40 @@ function createView(
     },
     { ...opts, passive: false },
   );
+  const panMini = (e: PointerEvent) => {
+    const rect = mini.getBoundingClientRect();
+    const frame = parseFloat(getComputedStyle(mini).paddingLeft);
+    const localX = e.clientX - rect.left;
+    const localY = e.clientY - rect.top;
+    trip = undefined;
+    previousView = undefined;
+    x = (((localX - frame) / Math.max(1, mini.clientWidth - 2 * frame)) * (COLS + 0.5) - 0.5) * W;
+    z = (((localY - frame) / Math.max(1, mini.clientHeight - 2 * frame)) * ROWS - 0.5) * 1.5;
+    move();
+  };
+  let miniDragging = false;
   mini.addEventListener(
     'pointerdown',
     (e) => {
-      trip = undefined;
-      previousView = undefined;
-      // The map is drawn inside the padding of the frame.
-      const frame = parseFloat(getComputedStyle(mini).paddingLeft);
-      x = (((e.offsetX - frame) / (mini.clientWidth - 2 * frame)) * (COLS + 0.5) - 0.5) * W;
-      z = (((e.offsetY - frame) / (mini.clientHeight - 2 * frame)) * ROWS - 0.5) * 1.5;
-      move();
+      miniDragging = true;
+      mini.setPointerCapture(e.pointerId);
+      panMini(e);
     },
     opts,
   );
+  mini.addEventListener(
+    'pointermove',
+    (e) => {
+      if (!miniDragging) return;
+      panMini(e);
+    },
+    opts,
+  );
+  const stopMini = () => {
+    miniDragging = false;
+  };
+  mini.addEventListener('pointerup', stopMini, opts);
+  mini.addEventListener('pointercancel', stopMini, opts);
   hud.addEventListener(
     'keydown',
     (e) => {
@@ -1576,6 +1597,15 @@ function createView(
       }
       move();
     },
+    /** Smoothly flies to a map tile for quick valley navigation. */
+    jumpTo(gx: number, gy: number) {
+      vx = vz = 0;
+      previousView = undefined;
+      const [tx, tz] = center(gx, gy);
+      const nextZoom = Math.max(1.05, Math.min(1.6, zoom < overviewScale ? 1.15 : zoom));
+      flyTo([tx, tz, nextZoom]);
+      move();
+    },
     dispose() {
       finishTilt();
       cancelAnimationFrame(frame);
@@ -1603,9 +1633,11 @@ function createView(
 export function RurMap(props: Props) {
   const [fallback, setFallback] = useState(false);
   const [tiltOpen, setTiltOpen] = useState(false);
+  const [placesOpen, setPlacesOpen] = useState(false);
   const [preferredTilt, setPreferredTilt] = useState(savedTilt);
   const angle = preferredTilt ?? homeAngle(props.design);
   const tiltTools = useRef<HTMLDivElement>(null);
+  const placesTools = useRef<HTMLDivElement>(null);
   const canvas = useRef<HTMLCanvasElement>(null),
     hud = useRef<HTMLCanvasElement>(null),
     mini = useRef<HTMLCanvasElement>(null),
@@ -1639,19 +1671,67 @@ export function RurMap(props: Props) {
   useEffect(() => view.current?.update(props), [props]);
   useEffect(() => {
     view.current?.drawHUD();
-    if (!tiltOpen) return;
+    if (!tiltOpen && !placesOpen) return;
     const close = (e: PointerEvent) => {
       if (e.button === 1 && e.target === hud.current) return;
-      if (!tiltTools.current?.contains(e.target as Node)) setTiltOpen(false);
+      if (tiltOpen && !tiltTools.current?.contains(e.target as Node)) setTiltOpen(false);
+      if (placesOpen && !placesTools.current?.contains(e.target as Node)) setPlacesOpen(false);
     };
     document.addEventListener('pointerdown', close);
     return () => document.removeEventListener('pointerdown', close);
-  }, [tiltOpen]);
+  }, [tiltOpen, placesOpen]);
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return;
+      const target = e.target as HTMLElement | null;
+      const typing =
+        target &&
+        (target.tagName === 'INPUT' ||
+          target.tagName === 'TEXTAREA' ||
+          target.tagName === 'SELECT' ||
+          target.isContentEditable);
+      if (e.key === 'Escape' && placesOpen) {
+        e.stopPropagation();
+        setPlacesOpen(false);
+        return;
+      }
+      if (typing || e.metaKey || e.ctrlKey || e.altKey || props.confirming) return;
+      if (e.key.toLowerCase() === 'o') {
+        e.preventDefault();
+        setTiltOpen(false);
+        setPlacesOpen((v) => !v);
+      }
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [placesOpen, props.confirming]);
   const changeAngle = (value: number | null) => {
     setPreferredTilt(value);
     saveTilt(value);
   };
   useEffect(() => view.current?.tilt(angle), [angle]);
+  const majorGroups = React.useMemo(() => {
+    const cells = props.grid.flat();
+    const order = ['Unterlauf', 'Mittellauf', 'Oberlauf'] as const;
+    const places = PLACES.filter((p) => p.major).sort((a, b) => a.y - b.y);
+    return order.map((zone) => ({
+      zone,
+      items: places
+        .filter((p) => reach(p.y) === zone)
+        .map((place) => {
+          const nearby = cells.filter(
+            (t) => Math.abs(t.x - place.x) <= 2 && Math.abs(t.y - place.y) <= 2,
+          );
+          const flooded = nearby.some((t) => t.flooded);
+          const worn = nearby.some((t) => t.buildingId && (t.wear ?? 0) >= 70);
+          const meta =
+            place.x === DAM.x && place.y === DAM.y
+              ? `${Math.round(props.stats?.reservoir ?? 70)} %`
+              : undefined;
+          return { place, flooded, worn, meta };
+        }),
+    }));
+  }, [props.grid, props.stats?.reservoir]);
   if (fallback)
     return (
       <React.Suspense fallback={null}>
@@ -1670,7 +1750,14 @@ export function RurMap(props: Props) {
       <i ref={spot} className="rur-spot" hidden />
       <aside ref={forecast} className="rur-forecast" hidden aria-hidden="true" />
       <aside ref={impact} className="rur-impact" hidden aria-hidden="true" />
-      <canvas ref={mini} width={mapWidth} height={mapHeight} className="rur-mini" aria-label="Minikarte" />
+      <canvas
+        ref={mini}
+        width={mapWidth}
+        height={mapHeight}
+        className="rur-mini"
+        aria-label="Minikarte – klicken oder ziehen zum Navigieren"
+        title="Klicken oder ziehen, um direkt ins Tal zu springen"
+      />
       <div className="rur-tools zoom">
         {!props.confirming && (
           <button title="Ganzes Tal zeigen" onClick={() => view.current?.overview()}>
@@ -1678,6 +1765,67 @@ export function RurMap(props: Props) {
             Tal
           </button>
         )}
+        <div
+          hidden={props.confirming}
+          ref={placesTools}
+          onKeyDown={(e) => {
+            if (e.key !== 'Escape' || !placesOpen) return;
+            e.stopPropagation();
+            setPlacesOpen(false);
+          }}
+        >
+          <button
+            title="Schnell zu Orten im Rurtal springen (O)"
+            aria-expanded={placesOpen}
+            onClick={() => {
+              setTiltOpen(false);
+              setPlacesOpen((v) => !v);
+            }}
+          >
+            <MapPin />
+            Orte
+          </button>
+          {placesOpen && (
+            <div className="rur-places-popover" role="region" aria-label="Orte im Rurtal">
+              {majorGroups.map(({ zone, items }) => (
+                <section key={zone}>
+                  <h4>{zone}</h4>
+                  {items.map(({ place, flooded, worn, meta }) => (
+                    <button
+                      key={`${place.x}-${place.y}`}
+                      type="button"
+                      onClick={() => {
+                        view.current?.jumpTo(place.x, place.y);
+                        setPlacesOpen(false);
+                      }}
+                    >
+                      <span className="place-name">{place.name}</span>
+                      <span className="place-badges">
+                        {meta && <small>{meta}</small>}
+                        {flooded && (
+                          <i
+                            className="place-dot"
+                            data-tone="flood"
+                            title="Hochwasser in der Nähe"
+                            aria-label="Hochwasser in der Nähe"
+                          />
+                        )}
+                        {worn && (
+                          <i
+                            className="place-dot"
+                            data-tone="wear"
+                            title="Anlage wartungsbedürftig"
+                            aria-label="Anlage wartungsbedürftig"
+                          />
+                        )}
+                      </span>
+                    </button>
+                  ))}
+                </section>
+              ))}
+            </div>
+          )}
+        </div>
         <div
           hidden={props.confirming}
           ref={tiltTools}
@@ -1688,7 +1836,14 @@ export function RurMap(props: Props) {
             setTiltOpen(false);
           }}
         >
-          <button title="Karte neigen" aria-expanded={tiltOpen} onClick={() => setTiltOpen(!tiltOpen)}>
+          <button
+            title="Karte neigen"
+            aria-expanded={tiltOpen}
+            onClick={() => {
+              setPlacesOpen(false);
+              setTiltOpen(!tiltOpen);
+            }}
+          >
             <Tilt />
             Neigen
           </button>

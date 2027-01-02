@@ -1333,6 +1333,7 @@ export function Playfield(p: Props) {
                       <div><dt><kbd>T</kbd></dt><dd>Nächster Schritt (Tipp)</dd></div>
                       <div><dt><kbd>P</kbd></dt><dd>Quartals-Vorschau</dd></div>
                       <div><dt><kbd>V</kbd></dt><dd>Kartenebene wechseln</dd></div>
+                      <div><dt><kbd>O</kbd></dt><dd>Orte im Tal anspringen</dd></div>
                       <div><dt><kbd>M</kbd></dt><dd>Ton ein/aus</dd></div>
                       <div><dt><kbd>F</kbd></dt><dd>Feedback geben</dd></div>
                       <div><dt><kbd>Shift</kbd>+<kbd>Enter</kbd></dt><dd>Runde beenden</dd></div>
