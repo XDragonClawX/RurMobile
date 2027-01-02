@@ -1545,8 +1545,14 @@ export function landscape(
     }[] = [];
     const cleanWashes: { mesh: T.Mesh; mat: T.MeshBasicMaterial; phase: number }[] = [];
     const damBuoys: T.Mesh[] = [];
+    const riverMists: { mesh: T.Mesh; mat: T.MeshBasicMaterial; cx: number; cz: number; y: number; phase: number; speed: number; baseOpacity: number }[] = [];
+    const rainRipples: { mesh: T.Mesh; mat: T.MeshBasicMaterial; phase: number; speed: number }[] = [];
+    const rainStreaks: { mesh: T.Mesh; bx: number; bz: number; phase: number; speed: number }[] = [];
+    const droughtHaze: { mesh: T.Mesh; mat: T.MeshBasicMaterial; cx: number; cz: number; y: number; phase: number; speed: number; baseOpacity: number }[] = [];
     const solarSeasonPeak = season === 1 ? 0.28 : season === 0 ? 0.22 : season === 2 ? 0.14 : 0.09;
     const drought = !!livingOpts?.drought;
+    const stormy = !!livingOpts?.storm;
+    const wetSeason = stormy || season === 2 || season === 3;
     let routePoints: [number, number][] = [];
 
     // 1. Schoellershammer chimney smoke/steam plumes matching the active factory mode.
@@ -1673,6 +1679,115 @@ export function landscape(
           maxScale: livingOpts?.salmonHome ? 2.1 : 1.6,
         });
       });
+    }
+
+    // 3a. Subtle river-valley atmosphere: drifting mist ribbons, rain streaks/ripples, and drought haze.
+    if (wetSeason && !drought && waterTiles.length) {
+      const mistGeo = new T.CircleGeometry(1.15, 14).rotateX(-Math.PI / 2);
+      mistGeo.scale(1.35, 1, 0.72);
+      livingDisposables.push(mistGeo);
+      const mistCount = stormy ? (compact ? 7 : 12) : compact ? 4 : 7;
+      for (let i = 0; i < mistCount; i++) {
+        const anchor = waterTiles[(i * 9 + 2) % waterTiles.length];
+        const [mx, mz] = center(anchor.x, anchor.y);
+        const baseOpacity = stormy ? 0.14 : season === 2 ? 0.11 : 0.09;
+        const mMat = new T.MeshBasicMaterial({
+          color: stormy ? '#c9d7da' : season === 3 ? '#e4edf4' : '#e2eadf',
+          transparent: true,
+          opacity: baseOpacity,
+          depthWrite: false,
+        });
+        livingDisposables.push(mMat);
+        const mesh = new T.Mesh(mistGeo, mMat);
+        mesh.scale.setScalar(0.85 + (i % 3) * 0.28);
+        mesh.rotation.y = (i * 0.7) % Math.PI;
+        living.add(mesh);
+        riverMists.push({
+          mesh,
+          mat: mMat,
+          cx: mx,
+          cz: mz,
+          y: 0.24 + (i % 3) * 0.14,
+          phase: i * 1.37,
+          speed: stormy ? 0.22 : 0.11,
+          baseOpacity,
+        });
+      }
+
+      if (stormy) {
+        const rainRingGeo = new T.RingGeometry(0.055, 0.08, 12).rotateX(-Math.PI / 2);
+        const rainStreakGeo = new T.BoxGeometry(0.012, 0.42, 0.012);
+        const rainStreakMat = new T.MeshBasicMaterial({
+          color: '#d4e6f0',
+          transparent: true,
+          opacity: 0.28,
+          depthWrite: false,
+        });
+        livingDisposables.push(rainRingGeo, rainStreakGeo, rainStreakMat);
+        const dropCount = compact ? 10 : 20;
+        for (let i = 0; i < dropCount; i++) {
+          const anchor = waterTiles[(i * 5 + 1) % waterTiles.length];
+          const [rx, rz] = center(anchor.x, anchor.y);
+          const ox = ((i * 17) % 10 - 5) * 0.075;
+          const oz = ((i * 11) % 10 - 5) * 0.075;
+          const rMat = new T.MeshBasicMaterial({
+            color: '#e1f2fa',
+            transparent: true,
+            opacity: 0,
+            depthWrite: false,
+          });
+          livingDisposables.push(rMat);
+          const ring = new T.Mesh(rainRingGeo, rMat);
+          ring.position.set(rx + ox, 0.032, rz + oz);
+          living.add(ring);
+          rainRipples.push({ mesh: ring, mat: rMat, phase: (i * 0.29) % 1, speed: 0.95 + (i % 3) * 0.18 });
+
+          if (i < (compact ? 8 : 16)) {
+            const streak = new T.Mesh(rainStreakGeo, rainStreakMat);
+            streak.rotation.z = 0.18;
+            living.add(streak);
+            rainStreaks.push({
+              mesh: streak,
+              bx: rx + ox * 2.2,
+              bz: rz + oz * 2.2,
+              phase: (i * 0.31) % 1,
+              speed: 1.55 + (i % 4) * 0.15,
+            });
+          }
+        }
+      }
+    }
+
+    if ((drought || (livingOpts?.waterLevel ?? 100) < 90) && waterTiles.length) {
+      const hazeGeo = new T.CircleGeometry(0.92, 12).rotateX(-Math.PI / 2);
+      hazeGeo.scale(1.2, 1, 0.78);
+      livingDisposables.push(hazeGeo);
+      const hazeCount = drought ? (compact ? 6 : 11) : compact ? 3 : 6;
+      for (let i = 0; i < hazeCount; i++) {
+        const anchor = waterTiles[(i * 7 + 4) % waterTiles.length];
+        const [hx, hz] = center(anchor.x, anchor.y);
+        const baseOpacity = drought ? 0.14 : 0.08;
+        const hMat = new T.MeshBasicMaterial({
+          color: i % 2 === 0 ? '#e3c78d' : '#c9a66b',
+          transparent: true,
+          opacity: baseOpacity,
+          depthWrite: false,
+        });
+        livingDisposables.push(hMat);
+        const mesh = new T.Mesh(hazeGeo, hMat);
+        mesh.scale.setScalar(0.75 + (i % 3) * 0.2);
+        living.add(mesh);
+        droughtHaze.push({
+          mesh,
+          mat: hMat,
+          cx: hx + ((i % 2 === 0 ? 1 : -1) * 0.24),
+          cz: hz,
+          y: drought ? 0.042 : 0.026,
+          phase: i * 1.13,
+          speed: drought ? 0.32 : 0.18,
+          baseOpacity,
+        });
+      }
     }
 
     // 3b. Subtle underwater fish shadows gliding beneath healthy river reaches (fading out on polluted water).
@@ -3516,6 +3631,26 @@ export function landscape(
           cg.mat.opacity = Math.sin(t * Math.PI) * (livingOpts?.salmonHome ? 0.42 : 0.28);
         }
       }
+      for (const m of riverMists) {
+        const drift = Math.sin(seconds * m.speed + m.phase) * 0.45;
+        m.mesh.position.set(m.cx + drift, m.y + Math.sin(seconds * 0.4 + m.phase) * 0.03, m.cz + drift * 0.35);
+        m.mat.opacity = m.baseOpacity * (0.72 + 0.28 * Math.sin(seconds * 0.55 + m.phase));
+      }
+      for (const rr of rainRipples) {
+        const t = (seconds * rr.speed + rr.phase) % 1;
+        rr.mesh.scale.setScalar(0.35 + t * 1.9);
+        rr.mat.opacity = Math.sin(t * Math.PI) * 0.42 * (1 - t * 0.4);
+      }
+      for (const rs of rainStreaks) {
+        const t = (seconds * rs.speed + rs.phase) % 1;
+        const y = 3.2 - t * 3.1;
+        rs.mesh.position.set(rs.bx - t * 0.55, y, rs.bz);
+      }
+      for (const dh of droughtHaze) {
+        const shimmer = Math.sin(seconds * dh.speed + dh.phase);
+        dh.mesh.position.set(dh.cx + shimmer * 0.06, dh.y, dh.cz + Math.cos(seconds * dh.speed * 0.8 + dh.phase) * 0.04);
+        dh.mat.opacity = dh.baseOpacity * (0.78 + 0.22 * shimmer);
+      }
       rowboat.position.y = lakeHeight() + .04 + Math.sin(seconds * 1.9 + 2.1) * .013;
       rowboat.rotation.z = Math.sin(seconds * 1.45) * .045;
       for (let i = 0; i < damBuoys.length; i++) {
@@ -3539,6 +3674,8 @@ export function landscape(
       livingOpts?.salmonHome,
       livingOpts?.wildlife,
       livingOpts?.drought,
+      livingOpts?.storm,
+      Math.floor((livingOpts?.waterLevel ?? 100) / 10),
       grid.flat().filter((t) => t.terrain === 'Water' && t.wrrl_quality < 3.0).length,
       ...grid.flat().map((t) => t.impound ?? 0),
     ].join();
